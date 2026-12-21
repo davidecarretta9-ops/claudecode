@@ -1,0 +1,233 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono Variable', ui-monospace, monospace;
+
+  /* Neutri: tutta l'interfaccia. */
+  --color-ink: #1b1c1d;
+  --color-side: #151617;
+  --color-raised: #242627;
+  --color-hover: #2d3032;
+  --color-line: #36393c;
+  --color-text: #ececeb;
+  --color-muted: #a8abad;
+  --color-faint: #8b8f92;
+  --color-danger: #f0918b;
+
+  /* Gli unici due colori: dicono sempre e solo chi sta parlando. */
+  --color-gpt: #52bda6;
+  --color-claude: #dd8c6a;
+
+  --animate-think: think 1.8s ease-in-out infinite;
+  --animate-meet-l: meet-l 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-meet-r: meet-r 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+
+  @keyframes think {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @keyframes meet-l {
+    from {
+      transform: translateX(-9px);
+      opacity: 0;
+    }
+  }
+  @keyframes meet-r {
+    from {
+      transform: translateX(9px);
+      opacity: 0;
+    }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-ink);
+  }
+  body {
+    @apply bg-ink font-sans text-text antialiased;
+  }
+  button:not(:disabled),
+  [role='button'],
+  select,
+  label:has(input[type='radio']) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: #4a4f53;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
+  }
+  dialog::backdrop {
+    background: rgb(8 9 9 / 0.65);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Testo dei modelli */
+.prose-council {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.prose-council > * {
+  max-width: 75ch;
+}
+.prose-council > .wide {
+  max-width: none;
+}
+.prose-council > * + * {
+  margin-top: 0.9em;
+}
+.prose-council h1,
+.prose-council h2,
+.prose-council h3,
+.prose-council h4 {
+  font-weight: 650;
+  line-height: 1.3;
+  margin-top: 1.6em;
+}
+.prose-council > :first-child {
+  margin-top: 0;
+}
+.prose-council h1 {
+  font-size: 1.4em;
+}
+.prose-council h2 {
+  font-size: 1.22em;
+}
+.prose-council h3 {
+  font-size: 1.08em;
+}
+.prose-council strong {
+  font-weight: 680;
+}
+.prose-council ul,
+.prose-council ol {
+  padding-left: 1.5em;
+}
+.prose-council ul {
+  list-style: disc;
+}
+.prose-council ol {
+  list-style: decimal;
+}
+.prose-council li + li,
+.prose-council li > ul,
+.prose-council li > ol {
+  margin-top: 0.35em;
+}
+.prose-council li::marker {
+  color: var(--color-faint);
+}
+.prose-council li:has(> input) {
+  list-style: none;
+  margin-left: -1.4em;
+}
+.prose-council a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--color-faint);
+}
+.prose-council a:hover {
+  text-decoration-color: currentColor;
+}
+.prose-council blockquote {
+  border-left: 2px solid var(--color-line);
+  padding-left: 1em;
+  color: var(--color-muted);
+}
+.prose-council hr {
+  border-color: var(--color-line);
+  margin-block: 1.6em;
+}
+.prose-council :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--color-hover);
+  border-radius: 4px;
+  padding: 0.12em 0.35em;
+}
+.prose-council table {
+  border-collapse: collapse;
+  font-size: 0.94em;
+}
+.prose-council th,
+.prose-council td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.5em 1.1em 0.5em 0;
+  border-bottom: 1px solid var(--color-line);
+  overflow-wrap: normal;
+}
+.prose-council th {
+  font-weight: 650;
+}
+
+/* Evidenziazione del codice: tinte fredde e neutre, lontane dai colori dei due modelli. */
+.hljs-comment,
+.hljs-quote {
+  color: #8b8f92;
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-doctag {
+  color: #b9a5f0;
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition {
+  color: #d5cf8f;
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet {
+  color: #f0b5d0;
+}
+.hljs-title,
+.hljs-section,
+.hljs-name,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: #93bdf5;
+}
+.hljs-built_in,
+.hljs-type,
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-template-variable {
+  color: #a6d3ea;
+}
+.hljs-meta,
+.hljs-params {
+  color: #c3c7ca;
+}
+.hljs-deletion {
+  color: var(--color-danger);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 680;
+}

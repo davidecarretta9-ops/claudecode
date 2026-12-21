@@ -1,0 +1,215 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { closeOpenSteps } from '@/lib/turn';
+import type { ChatSummary, KeyInfo, Provider, SessionConfig, Turn, User } from '@/lib/types';
+
+export const dataDir = () => path.resolve(/* turbopackIgnore: true */ process.env.COUNCIL_DATA_DIR || 'data');
+
+// In sviluppo Next ricarica i moduli: la connessione resta su globalThis per non riaprirla ogni volta.
+const g = globalThis as unknown as { __councilDb?: DatabaseSync };
+
+function db(): DatabaseSync {
+  if (g.__councilDb) return g.__councilDb;
+  mkdirSync(dataDir(), { recursive: true, mode: 0o700 });
+  const d = new DatabaseSync(path.join(dataDir(), 'council.db'));
+  d.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 3000;
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      demo INTEGER NOT NULL DEFAULT 0,
+      onboarded INTEGER NOT NULL DEFAULT 0,
+      show_metrics INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS logins (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS api_keys (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      secret TEXT NOT NULL,
+      last4 TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, provider)
+    );
+    CREATE TABLE IF NOT EXISTS chats (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      config TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS chats_user ON chats(user_id, updated_at DESC);
+    CREATE TABLE IF NOT EXISTS turns (
+      id TEXT PRIMARY KEY,
+      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      data TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat_id, created_at);
+  `);
+  g.__councilDb = d;
+  return d;
+}
+
+type Row = Record<string, string | number>;
+const one = (sql: string, ...args: (string | number)[]) => db().prepare(sql).get(...args) as Row | undefined;
+const all = (sql: string, ...args: (string | number)[]) => db().prepare(sql).all(...args) as Row[];
+const run = (sql: string, ...args: (string | number)[]) => db().prepare(sql).run(...args);
+
+// ---------- Utenti e accessi ----------
+
+/** Restituisce false se l'email è già registrata. */
+export function createUser(id: string, email: string, passwordHash: string): boolean {
+  return (
+    run(
+      'INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(email) DO NOTHING',
+      id,
+      email,
+      passwordHash,
+      Date.now(),
+    ).changes === 1
+  );
+}
+
+export function findCredentials(email: string): { id: string; passwordHash: string } | null {
+  const r = one('SELECT id, password_hash FROM users WHERE email = ?', email);
+  return r ? { id: String(r.id), passwordHash: String(r.password_hash) } : null;
+}
+
+export function getUser(id: string): User | null {
+  const r = one('SELECT * FROM users WHERE id = ?', id);
+  if (!r) return null;
+  const keys: Record<Provider, KeyInfo | null> = { openai: null, anthropic: null };
+  for (const k of all('SELECT provider, last4, updated_at FROM api_keys WHERE user_id = ?', id)) {
+    keys[k.provider as Provider] = { last4: String(k.last4), updatedAt: Number(k.updated_at) };
+  }
+  return {
+    email: String(r.email),
+    demo: !!r.demo,
+    onboarded: !!r.onboarded,
+    showMetrics: !!r.show_metrics,
+    keys,
+  };
+}
+
+export function updateUser(id: string, patch: Partial<Pick<User, 'demo' | 'onboarded' | 'showMetrics'>>) {
+  if (patch.demo !== undefined) run('UPDATE users SET demo = ? WHERE id = ?', +patch.demo, id);
+  if (patch.onboarded !== undefined) run('UPDATE users SET onboarded = ? WHERE id = ?', +patch.onboarded, id);
+  if (patch.showMetrics !== undefined) run('UPDATE users SET show_metrics = ? WHERE id = ?', +patch.showMetrics, id);
+}
+
+export function createLogin(tokenHash: string, userId: string, expiresAt: number) {
+  run('DELETE FROM logins WHERE expires_at < ?', Date.now());
+  run('INSERT INTO logins (token_hash, user_id, expires_at) VALUES (?, ?, ?)', tokenHash, userId, expiresAt);
+}
+export function findLogin(tokenHash: string): string | null {
+  const r = one('SELECT user_id FROM logins WHERE token_hash = ? AND expires_at > ?', tokenHash, Date.now());
+  return r ? String(r.user_id) : null;
+}
+export function deleteLogin(tokenHash: string) {
+  run('DELETE FROM logins WHERE token_hash = ?', tokenHash);
+}
+
+// ---------- Chiavi API (già cifrate) ----------
+
+export function saveKeyRow(userId: string, provider: Provider, secret: string, last4: string) {
+  run(
+    `INSERT INTO api_keys (user_id, provider, secret, last4, updated_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, provider) DO UPDATE SET secret = excluded.secret, last4 = excluded.last4, updated_at = excluded.updated_at`,
+    userId,
+    provider,
+    secret,
+    last4,
+    Date.now(),
+  );
+}
+export function getKeyRow(userId: string, provider: Provider): string | null {
+  const r = one('SELECT secret FROM api_keys WHERE user_id = ? AND provider = ?', userId, provider);
+  return r ? String(r.secret) : null;
+}
+export function deleteKeyRow(userId: string, provider: Provider) {
+  run('DELETE FROM api_keys WHERE user_id = ? AND provider = ?', userId, provider);
+}
+
+// ---------- Sessioni di chat ----------
+
+const toChat = (r: Row): ChatSummary => ({
+  id: String(r.id),
+  title: String(r.title),
+  config: JSON.parse(String(r.config)) as SessionConfig,
+  createdAt: Number(r.created_at),
+  updatedAt: Number(r.updated_at),
+});
+
+export function listChats(userId: string): ChatSummary[] {
+  return all('SELECT * FROM chats WHERE user_id = ? ORDER BY updated_at DESC', userId).map(toChat);
+}
+/** Le query filtrano sempre per utente: nessuno può aprire sessioni altrui. */
+export function getChat(userId: string, id: string): ChatSummary | null {
+  const r = one('SELECT * FROM chats WHERE id = ? AND user_id = ?', id, userId);
+  return r ? toChat(r) : null;
+}
+export function createChat(userId: string, id: string, title: string, config: SessionConfig): ChatSummary {
+  const now = Date.now();
+  run(
+    'INSERT INTO chats (id, user_id, title, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    id,
+    userId,
+    title,
+    JSON.stringify(config),
+    now,
+    now,
+  );
+  return { id, title, config, createdAt: now, updatedAt: now };
+}
+export function updateChat(id: string, patch: { title?: string; config?: SessionConfig; touch?: boolean }) {
+  if (patch.title !== undefined) run('UPDATE chats SET title = ? WHERE id = ?', patch.title, id);
+  if (patch.config) run('UPDATE chats SET config = ? WHERE id = ?', JSON.stringify(patch.config), id);
+  if (patch.touch) run('UPDATE chats SET updated_at = ? WHERE id = ?', Date.now(), id);
+}
+export function deleteChat(id: string) {
+  run('DELETE FROM chats WHERE id = ?', id);
+}
+
+// ---------- Domande e risposte ----------
+
+/** Salva solo se la sessione esiste ancora: potrebbe essere stata eliminata mentre i modelli lavoravano. */
+export function saveTurn(turn: Turn) {
+  run(
+    `INSERT INTO turns (id, chat_id, data, created_at)
+     SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM chats WHERE id = ?)
+     ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
+    turn.id,
+    turn.chatId,
+    JSON.stringify(turn),
+    turn.createdAt,
+    turn.chatId,
+  );
+}
+export function deleteTurn(id: string) {
+  run('DELETE FROM turns WHERE id = ?', id);
+}
+/** `live` restituisce lo stato aggiornato delle domande ancora in corso. */
+export function listTurns(chatId: string, live: (id: string) => Turn | undefined): Turn[] {
+  return all('SELECT data FROM turns WHERE chat_id = ? ORDER BY created_at, rowid', chatId).map((r) => {
+    const turn = JSON.parse(String(r.data)) as Turn;
+    if (turn.status !== 'running') return turn;
+    // Era in corso ma nessuno la sta elaborando: il server è stato riavviato.
+    return (
+      live(turn.id) ?? {
+        ...closeOpenSteps(turn),
+        status: 'stopped',
+        error: { code: 'stopped', message: 'Il server è stato riavviato prima della fine della discussione.' },
+      }
+    );
+  });
+}

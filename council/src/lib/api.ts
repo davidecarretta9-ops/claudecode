@@ -1,0 +1,49 @@
+import type { ChatSummary, Provider, SessionConfig, Turn, User } from './types';
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(method: string, path: string, data?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      headers: data === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: data === undefined ? undefined : JSON.stringify(data),
+    });
+  } catch {
+    throw new ApiError(0, 'Il server di Council non risponde. Controlla la connessione e riprova.');
+  }
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, json?.error ?? 'Richiesta non riuscita. Riprova.');
+  return json as T;
+}
+
+export const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Richiesta non riuscita. Riprova.');
+
+type UserRes = { user: User };
+
+export const api = {
+  login: (email: string, password: string) => call<UserRes>('POST', '/auth/login', { email, password }),
+  register: (email: string, password: string) => call<UserRes>('POST', '/auth/register', { email, password }),
+  logout: () => call('POST', '/auth/logout'),
+  updateMe: (patch: Partial<Pick<User, 'demo' | 'onboarded' | 'showMetrics'>>) => call<UserRes>('PATCH', '/me', patch),
+  saveKey: (p: Provider, key: string) => call<UserRes>('PUT', `/keys/${p}`, { key }),
+  checkKey: (p: Provider) => call('POST', `/keys/${p}`),
+  removeKey: (p: Provider) => call<UserRes>('DELETE', `/keys/${p}`),
+  createChat: (config: SessionConfig, question: string) =>
+    call<{ chat: ChatSummary; turn: Turn }>('POST', '/chats', { config, question }),
+  chat: (id: string) => call<{ chat: ChatSummary; turns: Turn[] }>('GET', `/chats/${id}`),
+  updateChat: (id: string, patch: { title?: string; config?: SessionConfig }) =>
+    call<{ chat: ChatSummary }>('PATCH', `/chats/${id}`, patch),
+  deleteChat: (id: string) => call('DELETE', `/chats/${id}`),
+  ask: (id: string, body: { question: string } | { retry: true }) =>
+    call<{ turn: Turn; replaced?: string }>('POST', `/chats/${id}/turns`, body),
+  stop: (turnId: string) => call('POST', `/turns/${turnId}/stop`),
+};

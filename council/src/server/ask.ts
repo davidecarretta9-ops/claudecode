@@ -1,0 +1,51 @@
+import { randomUUID } from 'node:crypto';
+import { finalStep } from '@/lib/turn';
+import { MAX_QUESTION } from '@/lib/validation';
+import type { ChatSummary, Provider, Turn } from '@/lib/types';
+import { getUser, listTurns } from './db';
+import { demoCaller } from './demo';
+import { HttpError } from './http';
+import { loadKey } from './keys';
+import { liveCaller, type Caller } from './providers';
+import { liveTurn, startRun } from './runs';
+
+export function parseQuestion(raw: unknown): string {
+  const q = typeof raw === 'string' ? raw.trim() : '';
+  if (!q) throw new HttpError(400, 'Scrivi una domanda.');
+  if (q.length > MAX_QUESTION) throw new HttpError(400, 'La domanda è troppo lunga.');
+  return q;
+}
+
+/** Sceglie tra modelli reali e demo. La demo non parte mai di nascosto: senza chiavi c'è un errore chiaro. */
+export function callerFor(userId: string): { call: Caller; demo: boolean } {
+  if (getUser(userId)?.demo) return { call: demoCaller, demo: true };
+  const openai = loadKey(userId, 'openai');
+  const anthropic = loadKey(userId, 'anthropic');
+  if (!openai || !anthropic) {
+    const missing = [!openai && 'OpenAI', !anthropic && 'Anthropic'].filter(Boolean).join(' e ');
+    throw new HttpError(409, `Manca la chiave API di ${missing}. Aggiungila dalle impostazioni o attiva la modalità demo.`);
+  }
+  return { call: liveCaller({ openai, anthropic } satisfies Record<Provider, string>), demo: false };
+}
+
+/** Avvia la discussione su una domanda e restituisce subito: il seguito arriva dallo stream. */
+export function ask(chat: ChatSummary, question: string, { call, demo }: { call: Caller; demo: boolean }): Turn {
+  const history = listTurns(chat.id, liveTurn).flatMap((t) => {
+    const answer = t.status === 'done' ? finalStep(t)?.text : undefined;
+    // Le risposte demo non devono finire nel contesto dei modelli veri.
+    return answer && t.demo === demo ? [{ question: t.question, answer }] : [];
+  });
+  const turn: Turn = {
+    id: randomUUID(),
+    chatId: chat.id,
+    question,
+    config: chat.config,
+    demo,
+    status: 'running',
+    steps: [],
+    notices: [],
+    createdAt: Date.now(),
+  };
+  startRun(turn, history, call);
+  return turn;
+}

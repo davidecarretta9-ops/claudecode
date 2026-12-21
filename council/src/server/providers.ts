@@ -1,0 +1,188 @@
+import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
+import { modelInfo } from '@/lib/catalog';
+import type { Effort, Provider, StepRole, Usage } from '@/lib/types';
+import { CouncilError, RefusalError, toAppError } from './errors';
+
+export interface CallRequest {
+  provider: Provider;
+  model: string;
+  effort: Effort;
+  role: StepRole;
+  /** Giro di revisione, da 1 (solo avvocato del diavolo). */
+  round?: number;
+  system: string;
+  /** Domande precedenti con la relativa risposta finale. */
+  history: { question: string; answer: string }[];
+  question: string;
+  /** Compito di questa fase, in coda alla domanda. */
+  instruction: string;
+  signal: AbortSignal;
+  onText: (text: string) => void;
+}
+
+export interface CallResult {
+  text: string;
+  usage: Usage;
+  truncated: boolean;
+  servedBy?: string;
+}
+
+/** Tutto ciò che sa far parlare un modello: API reali, demo, oppure un finto modello nei test. */
+export type Caller = (req: CallRequest) => Promise<CallResult>;
+
+const MAX_OUTPUT_TOKENS = 64_000;
+const stepTimeout = () => Number(process.env.COUNCIL_STEP_TIMEOUT_MS) || 15 * 60_000;
+
+async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal): Promise<CallResult> {
+  const client = new OpenAI({ apiKey, timeout: stepTimeout() });
+  const stream = await client.responses.create(
+    {
+      model: req.model,
+      instructions: req.system,
+      input: [
+        ...req.history.flatMap((h) => [
+          { role: 'user' as const, content: h.question },
+          { role: 'assistant' as const, content: h.answer },
+        ]),
+        { role: 'user', content: `${req.question}\n\n${req.instruction}` },
+      ],
+      reasoning: { effort: req.effort },
+      max_output_tokens: MAX_OUTPUT_TOKENS,
+      store: false, // OpenAI non conserva la conversazione
+      stream: true,
+    },
+    { signal },
+  );
+
+  let text = '';
+  let refusal = '';
+  for await (const ev of stream) {
+    switch (ev.type) {
+      case 'response.output_text.delta':
+        text += ev.delta;
+        req.onText(ev.delta);
+        break;
+      case 'response.refusal.delta':
+        refusal += ev.delta;
+        break;
+      case 'response.completed':
+      case 'response.incomplete': {
+        const truncated = ev.response.incomplete_details?.reason === 'max_output_tokens';
+        if (refusal || (ev.type === 'response.incomplete' && !truncated)) throw new RefusalError(refusal);
+        const u = ev.response.usage;
+        const cacheRead = u?.input_tokens_details?.cached_tokens ?? 0;
+        const cacheWrite = u?.input_tokens_details?.cache_write_tokens ?? 0;
+        return {
+          text,
+          truncated,
+          usage: {
+            // OpenAI include i token in cache nel totale in ingresso, Anthropic no: qui li allineiamo.
+            input: Math.max(0, (u?.input_tokens ?? 0) - cacheRead - cacheWrite),
+            cacheRead,
+            cacheWrite,
+            output: u?.output_tokens ?? 0,
+          },
+        };
+      }
+      case 'response.failed':
+        throw new OpenAI.APIError(undefined, ev.response.error ?? undefined, undefined, undefined);
+      case 'error':
+        throw new OpenAI.APIError(undefined, ev, ev.message, undefined);
+    }
+  }
+  throw new TypeError('Flusso interrotto prima della fine');
+}
+
+async function callAnthropic(apiKey: string, req: CallRequest, signal: AbortSignal): Promise<CallResult> {
+  const client = new Anthropic({ apiKey, timeout: stepTimeout() });
+  const stream = client.beta.messages.stream(
+    {
+      model: req.model,
+      max_tokens: MAX_OUTPUT_TOKENS,
+      thinking: { type: 'adaptive' },
+      output_config: { effort: req.effort },
+      system: req.system,
+      messages: [
+        ...req.history.flatMap((h) => [
+          { role: 'user' as const, content: h.question },
+          { role: 'assistant' as const, content: h.answer },
+        ]),
+        {
+          role: 'user',
+          content: [
+            // Le fasi di una stessa domanda condividono tutto fino a qui: la cache fa
+            // pagare questa parte circa un ventesimo dalla seconda chiamata in poi.
+            { type: 'text', text: req.question, cache_control: { type: 'ephemeral' } },
+            { type: 'text', text: req.instruction },
+          ],
+        },
+      ],
+      // Se i filtri di sicurezza bloccano la richiesta, Anthropic la ripete su un altro suo modello.
+      ...(modelInfo('anthropic', req.model)?.serverFallback && {
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default' as const,
+      }),
+    },
+    { signal },
+  );
+  stream.on('text', req.onText);
+  const msg = await stream.finalMessage();
+
+  if (msg.stop_reason === 'refusal') throw new RefusalError(msg.stop_details?.explanation ?? '');
+  return {
+    text: msg.content.map((b) => (b.type === 'text' ? b.text : '')).join(''),
+    truncated: msg.stop_reason === 'max_tokens' || msg.stop_reason === 'model_context_window_exceeded',
+    usage: {
+      input: msg.usage.input_tokens,
+      cacheRead: msg.usage.cache_read_input_tokens ?? 0,
+      cacheWrite: msg.usage.cache_creation_input_tokens ?? 0,
+      output: msg.usage.output_tokens,
+    },
+    servedBy: msg.model === req.model ? undefined : msg.model,
+  };
+}
+
+/** Modelli reali, con le chiavi dell'utente. */
+export function liveCaller(keys: Record<Provider, string>): Caller {
+  return async (req) => {
+    const timeout = AbortSignal.timeout(stepTimeout());
+    const signal = AbortSignal.any([req.signal, timeout]);
+    try {
+      const result = await (req.provider === 'openai' ? callOpenAI : callAnthropic)(keys[req.provider], req, signal);
+      if (!result.text.trim()) {
+        // Tutto il limite di token è finito nel ragionamento: non c'è nulla da mostrare.
+        throw new CouncilError({
+          code: 'internal',
+          message: 'Il modello non ha prodotto testo. Prova con un livello di sforzo più basso.',
+          provider: req.provider,
+        });
+      }
+      return result;
+    } catch (e) {
+      if (req.signal.aborted) throw new CouncilError({ code: 'stopped', message: 'Intervento interrotto.' });
+      if (timeout.aborted) {
+        const app = toAppError(new OpenAI.APIConnectionTimeoutError(), req.provider);
+        throw new CouncilError(app);
+      }
+      throw new CouncilError(toAppError(e, req.provider));
+    }
+  };
+}
+
+/**
+ * Controlla una chiave chiedendo l'elenco dei modelli: è gratis e non consuma token.
+ * Lancia CouncilError se la chiave non è utilizzabile.
+ */
+export async function verifyKey(provider: Provider, apiKey: string): Promise<void> {
+  const options = { apiKey, timeout: 15_000, maxRetries: 1 };
+  try {
+    if (provider === 'openai') await new OpenAI(options).models.list();
+    else await new Anthropic(options).models.list({ limit: 1 });
+  } catch (e) {
+    const app = toAppError(e, provider);
+    // Una chiave OpenAI con permessi limitati può non poter elencare i modelli ma funzionare lo stesso.
+    if (provider === 'openai' && app.code === 'forbidden') return;
+    throw new CouncilError(app);
+  }
+}

@@ -1,0 +1,124 @@
+// Tipi condivisi tra server e interfaccia.
+
+export type Provider = 'openai' | 'anthropic';
+export type Effort = 'low' | 'medium' | 'high';
+export type Mode = 'debate' | 'devil';
+export type Writer = Provider | 'auto';
+
+export interface SessionConfig {
+  openaiModel: string;
+  openaiEffort: Effort;
+  anthropicModel: string;
+  anthropicEffort: Effort;
+  mode: Mode;
+  writer: Writer;
+}
+
+/** Token conteggiati da un singolo intervento. `input` esclude la parte letta/scritta in cache. */
+export interface Usage {
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+  output: number;
+}
+
+/** Ruolo dell'intervento: determina il titolo mostrato nella tavola rotonda. */
+export type StepRole =
+  | 'analysis' // fase 1: proposta indipendente
+  | 'criteria' // fase 1, avvocato del diavolo: criteri e trappole, senza vedere la proposta
+  | 'critique' // fase 2: critica della proposta altrui
+  | 'review' // fase 2, avvocato del diavolo: verdetto
+  | 'revision' // fase 2, avvocato del diavolo: proposta corretta
+  | 'synthesis'; // fase 3
+
+export type ErrorCode =
+  | 'missing_key'
+  | 'invalid_key'
+  | 'forbidden'
+  | 'no_credit'
+  | 'model_unavailable'
+  | 'rate_limit'
+  | 'timeout'
+  | 'overloaded'
+  | 'network'
+  | 'refusal'
+  | 'too_long'
+  | 'bad_request'
+  | 'stopped'
+  | 'internal';
+
+export interface AppError {
+  code: ErrorCode;
+  message: string;
+  provider?: Provider;
+}
+
+export interface Step {
+  id: string;
+  phase: 1 | 2 | 3;
+  role: StepRole;
+  provider: Provider;
+  model: string;
+  effort: Effort;
+  status: 'running' | 'done' | 'error';
+  text: string;
+  startedAt: number;
+  ms?: number;
+  usage?: Usage;
+  cost?: number;
+  /** Solo per role = 'review'. */
+  agrees?: boolean;
+  /** La risposta ha raggiunto il limite di lunghezza. */
+  truncated?: boolean;
+  /** Modello che ha risposto davvero, se diverso da quello scelto. */
+  servedBy?: string;
+  error?: AppError;
+}
+
+export interface Turn {
+  id: string;
+  chatId: string;
+  question: string;
+  config: SessionConfig;
+  demo: boolean;
+  status: 'running' | 'done' | 'error' | 'stopped';
+  steps: Step[];
+  /** Chi redige la risposta finale e perché. */
+  writer?: { provider: Provider; reason: string };
+  /** Avvisi per l'utente, ad esempio quando un modello non ha risposto. */
+  notices: string[];
+  error?: AppError;
+  createdAt: number;
+  ms?: number;
+}
+
+export interface ChatSummary {
+  id: string;
+  title: string;
+  config: SessionConfig;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface KeyInfo {
+  last4: string;
+  updatedAt: number;
+}
+
+export interface User {
+  email: string;
+  demo: boolean;
+  onboarded: boolean;
+  showMetrics: boolean;
+  keys: Record<Provider, KeyInfo | null>;
+}
+
+/** Eventi inviati dal server mentre i modelli lavorano. */
+export type TurnEvent =
+  | { type: 'step_start'; step: Step }
+  | { type: 'delta'; id: string; text: string }
+  | { type: 'step_done'; id: string; patch: Partial<Step> }
+  | { type: 'step_error'; id: string; error: AppError; ms: number }
+  | { type: 'writer'; writer: NonNullable<Turn['writer']> }
+  | { type: 'notice'; text: string }
+  | { type: 'end'; status: Exclude<Turn['status'], 'running'>; error?: AppError; ms: number };
