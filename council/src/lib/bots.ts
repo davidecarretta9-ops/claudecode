@@ -1,4 +1,5 @@
 import { effortsFor, estimateCost, modelInfo, otherProvider, PROVIDER_NAME } from './catalog';
+import { EYES, isColor, isScene, type Eyes } from './look';
 import type { AppError, Effort, Provider, Usage } from './types';
 
 // Bot: assistenti che lavorano in background e scrivono per primi.
@@ -18,6 +19,11 @@ export type Schedule =
 export interface BotConfig {
   name: string;
   shape: Shape;
+  eyes?: Eyes;
+  /** "#rrggbb". Assente: il colore di chi lo guida. */
+  color?: string;
+  /** Ambiente della sua chat. Assente: quello dell'app. */
+  scene?: string;
   /** Incarico, scritto dall'utente. */
   instructions: string;
   /** Chi lo guida. Se lavorano insieme, chi scrive la risposta. */
@@ -297,11 +303,14 @@ export function parseBotConfig(raw: unknown): BotConfig | string {
   return {
     name,
     shape: SHAPES.find((s) => s === c.shape) ?? 'disco',
+    // Questi tre e `partner` sono sempre presenti, anche vuoti: togliendoli si deve cancellare la scelta di prima.
+    eyes: EYES.find((e) => e === c.eyes),
+    color: isColor(c.color) ? c.color : undefined,
+    scene: isScene(c.scene) ? c.scene : undefined,
     instructions,
     provider,
     model: c.model,
     effort,
-    // Sempre presente, anche vuoto: chi passa a un modello solo deve cancellare l'altro.
     partner,
     web: c.web === true,
     schedule,

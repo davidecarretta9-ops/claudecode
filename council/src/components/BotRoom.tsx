@@ -95,7 +95,7 @@ export function BotRoom({
           data-slide
           className="press glass flex min-h-12 min-w-0 items-center gap-3 rounded-[24px] py-1.5 pr-5 pl-3 text-left"
         >
-          <BotFace shape={bot.shape} provider={bot.provider} both={!!bot.partner} working={working} asleep={!bot.active} />
+          <BotFace bot={bot} working={working} asleep={!bot.active} />
           <span className="min-w-0">
             <span className="block truncate leading-tight font-medium">{bot.name}</span>
             <span className={cx('block truncate text-[13px]', bot.problem ? 'text-danger' : 'text-muted')} aria-live="polite">
@@ -283,7 +283,7 @@ function Row({
   const running = e.status === 'running';
   return (
     <li className="flex animate-rise gap-3 sm:gap-4">
-      <BotFace shape={bot.shape} provider={bot.provider} both={!!bot.partner} size={34} working={running} asleep={!running && !!e.error} />
+      <BotFace bot={bot} size={34} working={running} asleep={!running && !!e.error} />
       <div className="min-w-0 flex-1 pt-1">
         {running ? (
           <p className="flex items-center gap-2 py-0.5 text-muted">

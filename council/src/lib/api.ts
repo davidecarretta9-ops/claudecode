@@ -12,11 +12,12 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, data?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, data?: unknown, keepalive?: boolean): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method,
+      keepalive,
       headers: data === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: data === undefined ? undefined : JSON.stringify(data),
     });
@@ -42,7 +43,9 @@ export const api = {
   register: (email: string, password: string) => call<UserRes>('POST', '/auth/register', { email, password }),
   logout: () => call('POST', '/auth/logout'),
   unlinkSocial: (p: Social) => call<UserRes>('DELETE', `/auth/oauth/${p}`),
-  updateMe: (patch: Partial<Pick<User, 'demo' | 'onboarded' | 'showMetrics'>>) => call<UserRes>('PATCH', '/me', patch),
+  /** `keepalive`: arriva al server anche se la pagina si sta chiudendo. */
+  updateMe: (patch: Partial<Pick<User, 'demo' | 'onboarded' | 'showMetrics' | 'look'>>) =>
+    call<UserRes>('PATCH', '/me', patch, true),
   saveKey: (p: Provider, key: string) => call<UserRes>('PUT', `/keys/${p}`, { key }),
   checkKey: (p: Provider) => call('POST', `/keys/${p}`),
   removeKey: (p: Provider) => call<UserRes>('DELETE', `/keys/${p}`),

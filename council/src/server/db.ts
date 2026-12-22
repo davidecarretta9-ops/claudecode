@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { closeOpenSteps } from '@/lib/turn';
 import type { Bot, BotEntry } from '@/lib/bots';
 import { closeTask, type CodeSession, type CodeTask } from '@/lib/code';
+import { DEFAULT_LOOK, parseLook } from '@/lib/look';
 import type { Social } from '@/lib/social';
 import type { ChatSummary, KeyInfo, Provider, SessionConfig, Turn, User } from '@/lib/types';
 
@@ -98,6 +99,10 @@ function db(): DatabaseSync {
     );
     CREATE INDEX IF NOT EXISTS code_tasks_session ON code_tasks(session_id, seq);
   `);
+  // Colonna aggiunta dopo: chi aveva già Council la riceve al primo avvio.
+  if (!d.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'look')) {
+    d.exec('ALTER TABLE users ADD COLUMN look TEXT');
+  }
   g.__councilDb = d;
   return d;
 }
@@ -146,16 +151,18 @@ export function getUser(id: string): User | null {
     demo: !!r.demo,
     onboarded: !!r.onboarded,
     showMetrics: !!r.show_metrics,
+    look: (r.look && parseLook(JSON.parse(String(r.look)))) || DEFAULT_LOOK,
     keys,
     hasPassword: r.password_hash !== '',
     socials: all('SELECT provider FROM identities WHERE user_id = ?', id).map((i) => i.provider as Social),
   };
 }
 
-export function updateUser(id: string, patch: Partial<Pick<User, 'demo' | 'onboarded' | 'showMetrics'>>) {
+export function updateUser(id: string, patch: Partial<Pick<User, 'demo' | 'onboarded' | 'showMetrics' | 'look'>>) {
   if (patch.demo !== undefined) run('UPDATE users SET demo = ? WHERE id = ?', +patch.demo, id);
   if (patch.onboarded !== undefined) run('UPDATE users SET onboarded = ? WHERE id = ?', +patch.onboarded, id);
   if (patch.showMetrics !== undefined) run('UPDATE users SET show_metrics = ? WHERE id = ?', +patch.showMetrics, id);
+  if (patch.look) run('UPDATE users SET look = ? WHERE id = ?', JSON.stringify(patch.look), id);
 }
 
 export function findIdentity(provider: Social, subject: string): string | null {

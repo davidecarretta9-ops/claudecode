@@ -1,9 +1,14 @@
+'use client';
+
+import { useEffect } from 'react';
+import { lookVars, type Look } from '@/lib/look';
+
 export type Mood = 'door' | 'idle' | 'live' | 'calm';
 
 /** Lo sfondo: una luce per ciascun modello. Aspetto e movimento sono in globals.css. */
-export function Lights({ mood }: { mood: Mood }) {
+export function Lights({ mood, still }: { mood: Mood; still?: boolean }) {
   return (
-    <div className="lights" data-mood={mood} aria-hidden>
+    <div className="lights" data-mood={mood} data-still={still || undefined} aria-hidden>
       <div className="deep">
         <i />
       </div>
@@ -20,5 +25,20 @@ export function Lights({ mood }: { mood: Mood }) {
         </>
       )}
     </div>
+  );
+}
+
+/** Applica a tutta la pagina i colori scelti. È già nell'HTML del server, quindi non si vede il cambio al caricamento. */
+export function LookStyle({ look, scene }: { look: Look; scene: string }) {
+  const vars = lookVars(look, scene);
+  const ink = vars['--color-ink'];
+  useEffect(() => {
+    // La barra del browser su telefono.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', ink);
+  }, [ink]);
+  return (
+    <style>{`:root{${Object.entries(vars)
+      .map(([k, v]) => `${k}:${v}`)
+      .join(';')}}`}</style>
   );
 }

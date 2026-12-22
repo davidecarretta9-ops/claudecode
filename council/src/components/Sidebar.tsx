@@ -1,6 +1,6 @@
 'use client';
 
-import { PanelLeftClose, Pencil, Plus, Settings, Trash2 } from 'lucide-react';
+import { Palette, PanelLeftClose, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { modelName } from '@/lib/catalog';
 import { dayGroup, shortDate } from '@/lib/format';
@@ -34,6 +34,7 @@ export function Sidebar({
   onRename,
   onDelete,
   onSettings,
+  onLook,
   onCollapse,
 }: {
   area: Area;
@@ -56,6 +57,7 @@ export function Sidebar({
   onRename: (id: string, title: string) => void;
   onDelete: (chat: ChatSummary) => void;
   onSettings: () => void;
+  onLook: () => void;
   onCollapse: () => void;
 }) {
   // Le date dipendono dal fuso orario del browser: si calcolano solo dopo il caricamento.
@@ -177,20 +179,24 @@ export function Sidebar({
           ))}
       </nav>
 
-      <button
-        type="button"
-        onClick={onSettings}
-        className="press m-2.5 flex items-center gap-3 rounded-[20px] p-2.5 text-left"
-      >
-        <span className="grid chip size-9 shrink-0 place-items-center rounded-full font-semibold uppercase">
-          {user.email[0]}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px]">{user.email}</span>
-          <span className="block text-sm text-muted">Profilo e impostazioni</span>
-        </span>
-        <Settings size={18} className="shrink-0 text-muted" />
-      </button>
+      <div className="m-2.5 flex items-center gap-1">
+        <button
+          type="button"
+          onClick={onSettings}
+          className="press flex min-w-0 flex-1 items-center gap-3 rounded-[20px] p-2.5 text-left"
+        >
+          <span className="grid chip size-9 shrink-0 place-items-center rounded-full font-semibold uppercase">
+            {user.email[0]}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[15px]">{user.email}</span>
+            <span className="block truncate text-sm text-muted">Profilo e impostazioni</span>
+          </span>
+        </button>
+        <IconButton label="Aspetto" onClick={onLook}>
+          <Palette size={18} />
+        </IconButton>
+      </div>
     </div>
   );
 }
@@ -225,7 +231,7 @@ function BotItem({ bot, active, onOpen }: { bot: BotSummary; active: boolean; on
         aria-current={active ? 'page' : undefined}
         className="press flex w-full items-center gap-3 rounded-[18px] px-3 py-2 text-left"
       >
-        <BotFace shape={bot.shape} provider={bot.provider} both={!!bot.partner} size={30} working={!!bot.doing} asleep={!bot.active} />
+        <BotFace bot={bot} size={30} working={!!bot.doing} asleep={!bot.active} />
         <span className="min-w-0 flex-1">
           <span className={cx('block truncate text-[15px]', bot.unread > 0 && 'font-semibold')}>{bot.name}</span>
           <span className="block truncate text-[13px] text-muted">{line || '\u00a0'}</span>

@@ -1,6 +1,6 @@
 'use client';
 
-import { Trash2 } from 'lucide-react';
+import { ChevronDown, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import {
   DAYS,
@@ -23,7 +23,9 @@ import { errorText } from '@/lib/api';
 import { formatCost } from '@/lib/format';
 import type { Effort, Provider, User } from '@/lib/types';
 import { BotFace } from './BotFace';
+import { EYES } from '@/lib/look';
 import { Group, ModelFields, Segmented } from './form';
+import { ColorPicker, ScenePicker } from './look-fields';
 import { Button, cx, Dialog, ErrorText, IconButton, Mark, Switch } from './ui';
 
 /** Punto di partenza: i bot lavorano spesso, quindi si propone il modello che bilancia qualità e costo. */
@@ -239,7 +241,7 @@ export function BotDialog({
                   onClick={() => use(t)}
                   className="press chip flex items-center gap-2 rounded-full py-2 pr-4 pl-2.5 text-[15px]"
                 >
-                  <BotFace shape={t.shape} provider={c.provider} both={!!c.partner} size={22} /> {t.label}
+                  <BotFace bot={{ ...c, shape: t.shape }} size={22} /> {t.label}
                 </button>
               ))}
             </div>
@@ -258,7 +260,7 @@ export function BotDialog({
             <input value={c.name} maxLength={40} onChange={(e) => set({ name: e.target.value })} className="field" />
           </label>
           <fieldset>
-            <legend className="sr-only">Aspetto</legend>
+            <legend className="sr-only">Forma</legend>
             <div className="flex gap-1">
               {SHAPES.map((s) => (
                 <label
@@ -276,12 +278,69 @@ export function BotDialog({
                     checked={c.shape === s}
                     onChange={() => set({ shape: s })}
                   />
-                  <BotFace shape={s} provider={c.provider} both={!!c.partner} size={30} asleep={!active} />
+                  <BotFace bot={{ ...c, shape: s }} size={30} asleep={!active} />
                 </label>
               ))}
             </div>
           </fieldset>
         </div>
+
+        <details className="group pane overflow-hidden rounded-[20px]">
+          <summary className="press flex min-h-14 cursor-pointer list-none items-center gap-3.5 rounded-[20px] px-4 py-2.5 [&::-webkit-details-marker]:hidden">
+            <BotFace bot={c} size={34} />
+            <span className="flex-1">
+              <span className="block font-medium">Personalizza</span>
+              <span className="block text-sm text-muted">Occhi, colore e ambiente della chat</span>
+            </span>
+            <ChevronDown size={18} className="shrink-0 text-faint transition-[rotate] duration-300 group-open:rotate-180" />
+          </summary>
+          <div className="space-y-6 border-t border-line px-4 pt-4 pb-4">
+            <Group title="Occhi">
+              <div className="flex flex-wrap gap-1">
+                {EYES.map((e) => (
+                  <label
+                    key={e}
+                    className={cx(
+                      'press grid size-12 place-items-center rounded-2xl has-focus-visible:outline-2',
+                      (c.eyes ?? 'tondi') === e && 'bg-fill-strong ring-[1.5px] ring-white/55 ring-inset',
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="eyes"
+                      aria-label={e}
+                      className="sr-only"
+                      checked={(c.eyes ?? 'tondi') === e}
+                      onChange={() => set({ eyes: e })}
+                    />
+                    <BotFace bot={{ ...c, eyes: e }} size={32} />
+                  </label>
+                ))}
+              </div>
+            </Group>
+            <Group title="Colore">
+              <ColorPicker
+                label="Colore del bot"
+                value={c.color}
+                onChange={(color) => set({ color })}
+                auto={{
+                  label: 'Come chi lo guida',
+                  background: c.partner
+                    ? 'linear-gradient(90deg, var(--color-gpt) 50%, var(--color-claude) 50%)'
+                    : `var(--color-${c.provider === 'openai' ? 'gpt' : 'claude'})`,
+                }}
+              />
+            </Group>
+            <Group title="Ambiente della sua chat">
+              <ScenePicker
+                look={user.look}
+                value={c.scene ?? null}
+                onChange={(scene) => set({ scene: scene ?? undefined })}
+                same={{ label: 'Come l’app', scene: user.look.scene }}
+              />
+            </Group>
+          </div>
+        </details>
 
         <label className="block space-y-2">
           <span className="block text-[17px] font-semibold">Cosa deve fare</span>

@@ -1,5 +1,6 @@
 // Tipi condivisi tra server e interfaccia.
 
+import type { Look } from './look';
 import type { Social } from './social';
 
 export type Provider = 'openai' | 'anthropic';
@@ -114,6 +115,7 @@ export interface User {
   demo: boolean;
   onboarded: boolean;
   showMetrics: boolean;
+  look: Look;
   keys: Record<Provider, KeyInfo | null>;
   /** Falso per chi si è registrato con Google o GitHub. */
   hasPassword: boolean;

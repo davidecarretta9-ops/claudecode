@@ -93,6 +93,7 @@ function fadeOut(ghost: HTMLElement) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const dim = document.createElement('div');
   dim.className = 'sheet-dim sheet-dim-out fixed inset-0 z-40 pointer-events-none';
+  if (ghost.classList.contains('sheet-clear')) dim.classList.add('sheet-clear');
   for (const el of ghost.querySelectorAll('[id], [name]')) {
     el.removeAttribute('id');
     el.removeAttribute('name');
@@ -113,12 +114,15 @@ export function Dialog({
   onClose,
   footer,
   width = 'max-w-lg',
+  clear,
   children,
 }: {
   title: string;
   onClose: () => void;
   footer?: ReactNode;
   width?: string;
+  /** Non scurisce la pagina dietro. */
+  clear?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -146,6 +150,7 @@ export function Dialog({
       onMouseDown={(e) => e.target === ref.current && onClose()}
       className={cx(
         'sheet glass glass-dense fixed inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] overflow-hidden rounded-[30px] text-text outline-none open:flex max-sm:mb-3',
+        clear && 'sheet-clear',
         width,
       )}
     >

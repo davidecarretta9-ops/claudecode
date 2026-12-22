@@ -566,3 +566,12 @@ it('insieme in demo: mostra tutti i passaggi', async () => {
   expect(lastOf(bot.id).steps!.map((s) => s.kind)).toEqual(['draft', 'draft', 'final', 'review']);
   expect(seen).toHaveLength(0);
 }, 15_000);
+
+it('aspetto del bot: si sceglie, si toglie e non accetta valori strani', async () => {
+  const bot = await make({ eyes: 'felici', color: '#72b8f2', scene: 'oceano' });
+  expect(get(bot.id)).toMatchObject({ eyes: 'felici', color: '#72b8f2', scene: 'oceano' });
+  const odd = parseBotConfig({ ...CONFIG, eyes: 'x', color: 'red;}', scene: 'url(x)' }) as BotConfig;
+  expect([odd.eyes, odd.color, odd.scene]).toEqual([undefined, undefined, undefined]);
+  bots.configure(bot.id, odd, ROME);
+  expect([get(bot.id).eyes, get(bot.id).color, get(bot.id).scene]).toEqual([undefined, undefined, undefined]);
+});

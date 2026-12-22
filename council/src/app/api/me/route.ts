@@ -1,3 +1,4 @@
+import { parseLook, type Look } from '@/lib/look';
 import { getUser, updateUser } from '@/server/db';
 import { authed, body, HttpError } from '@/server/http';
 
@@ -9,6 +10,11 @@ export const PATCH = authed(async (req, userId) => {
     if (typeof data[k] !== 'boolean') throw new HttpError(400, 'Richiesta non valida.');
     patch[k] = data[k];
   }
-  updateUser(userId, patch);
+  let look: Look | undefined;
+  if (data.look !== undefined) {
+    look = parseLook(data.look) ?? undefined;
+    if (!look) throw new HttpError(400, 'Aspetto non valido.');
+  }
+  updateUser(userId, { ...patch, look });
   return Response.json({ user: getUser(userId) });
 });

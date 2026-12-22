@@ -16,7 +16,8 @@ import { BotRoom } from './BotRoom';
 import { CodeRoom } from './CodeRoom';
 import { Composer } from './Composer';
 import { ConfigDialog } from './ConfigDialog';
-import { Lights } from './Lights';
+import { Lights, LookStyle } from './Lights';
+import { LookDialog } from './LookDialog';
 import { glide } from './motion';
 import { Settings } from './Settings';
 import { Sidebar, type Area } from './Sidebar';
@@ -26,10 +27,12 @@ import { useBots } from './useBots';
 import { useChats } from './useChats';
 import { useCode } from './useCode';
 import { useFollow } from './useFollow';
+import { useLook } from './useLook';
 
 type OpenDialog =
   | { kind: 'config'; editing: boolean; sendAfter?: boolean }
   | { kind: 'settings' }
+  | { kind: 'look'; area: Area }
   | { kind: 'delete'; chat: ChatSummary }
   | { kind: 'delete-code'; session: CodeSessionSummary }
   | { kind: 'bot'; id?: string }
@@ -81,6 +84,8 @@ export function Workspace({
   const [error, setError] = useState('');
   // Su desktop la barra è aperta all'inizio, su telefono è chiusa.
   const [sidebar, setSidebar] = useState<{ desktop: boolean; mobile: boolean }>({ desktop: true, mobile: false });
+
+  const { change: changeLook, error: lookError } = useLook(user, onUser);
 
   const running = !!activeId && runningIds.has(activeId);
   const config = activeId ? chat?.config : draft;
@@ -214,9 +219,18 @@ export function Workspace({
   const coding = !!codeSession?.runningId;
   const editedBot = dialog?.kind === 'bot' && dialog.id ? bots.find((b) => b.id === dialog.id) : undefined;
 
+  /** L'ambiente del posto in cui ci si trova, o di quello che si sta personalizzando. */
+  const { look } = user;
+  const place = dialog?.kind === 'look' ? dialog.area : area;
+  const scene =
+    place === 'code' ? (look.codeScene ?? look.scene) : ((dialog?.kind !== 'look' && bot?.scene) || look.scene);
+
   return (
     <div className="h-dvh overflow-hidden">
-      <Lights mood={running || coding ? 'live' : empty && !bot && !codeSession ? 'idle' : 'calm'} />
+      <LookStyle look={user.look} scene={scene} />
+      <Lights
+        still={!user.look.motion}
+        mood={running || coding ? 'live' : empty && !bot && !codeSession ? 'idle' : 'calm'} />
 
       {/* Barra laterale: lastra che galleggia a sinistra; su telefono sta sopra la pagina */}
       <div
@@ -230,7 +244,7 @@ export function Workspace({
         aria-label="Sessioni"
         className={cx(
           'glass fixed inset-y-3 left-3 z-30 w-[18rem] rounded-[30px] transition-[translate,visibility] duration-600 ease-spring',
-          'max-md:bg-[#141922]/85',
+          'max-md:bg-tone/85',
           sidebar.mobile ? 'max-md:translate-x-0' : 'max-md:invisible max-md:-translate-x-[110%]',
           !sidebar.desktop && 'md:invisible md:-translate-x-[110%]',
         )}
@@ -256,6 +270,7 @@ export function Workspace({
           onRename={(id, title) => attempt(async () => replaceChat((await api.updateChat(id, { title })).chat))}
           onDelete={(c) => setDialog({ kind: 'delete', chat: c })}
           onSettings={openSettings}
+          onLook={() => setDialog({ kind: 'look', area })}
           onCollapse={() => toggleSidebar(false)}
         />
       </aside>
@@ -403,6 +418,16 @@ export function Workspace({
             setDialog(null);
             setSettingsNotice(null);
           }}
+        />
+      )}
+      {dialog?.kind === 'look' && (
+        <LookDialog
+          look={look}
+          area={dialog.area}
+          error={lookError}
+          onArea={(a) => setDialog({ kind: 'look', area: a })}
+          onChange={changeLook}
+          onClose={() => setDialog(null)}
         />
       )}
       {dialog?.kind === 'bot' && (!dialog.id || editedBot) && (

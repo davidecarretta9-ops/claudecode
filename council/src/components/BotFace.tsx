@@ -1,7 +1,7 @@
-import { useId } from 'react';
-import type { Shape } from '@/lib/bots';
-import type { Provider } from '@/lib/types';
-import { cx } from './ui';
+import { useId, type ReactNode } from 'react';
+import type { BotConfig, Shape } from '@/lib/bots';
+import { readable, type Eyes } from '@/lib/look';
+import { cx, PROVIDER_TEXT } from './ui';
 
 const PATH: Record<Shape, string> = {
   disco:
@@ -18,33 +18,61 @@ const PATH: Record<Shape, string> = {
     'M12 2.6c5 0 8.6 3.8 8.6 8.8v7.4c0 1.5-1.7 2.3-2.9 1.4l-1.1-.8a1.9 1.9 0 0 0-2.3 0l-1.1.8a1.9 1.9 0 0 1-2.4 0l-1.1-.8a1.9 1.9 0 0 0-2.3 0l-1.1.8c-1.2.9-2.9.1-2.9-1.4v-7.4c0-5 3.6-8.8 8.6-8.8z',
 };
 
+const line = { fill: 'none', stroke: 'var(--color-ink)', strokeWidth: 1.3, strokeLinecap: 'round' } as const;
+const OPEN: Record<Eyes, ReactNode> = {
+  tondi: (
+    <>
+      <ellipse cx="8.8" cy="12.2" rx="1.25" ry="1.9" />
+      <ellipse cx="15.2" cy="12.2" rx="1.25" ry="1.9" />
+    </>
+  ),
+  grandi: (
+    <>
+      <circle cx="8.7" cy="12.2" r="2.2" />
+      <circle cx="15.3" cy="12.2" r="2.2" />
+      <g fill="#fff">
+        <circle cx="9.5" cy="11.4" r="0.7" />
+        <circle cx="16.1" cy="11.4" r="0.7" />
+      </g>
+    </>
+  ),
+  felici: <path d="M7.2 13q1.5-2.6 3 0M13.8 13q1.5-2.6 3 0" {...line} />,
+  seri: <path d="M7.4 12.2h2.7M13.9 12.2h2.7" {...line} strokeWidth={1.7} />,
+  occhiali: (
+    <>
+      <circle cx="8.6" cy="12.2" r="0.95" />
+      <circle cx="15.4" cy="12.2" r="0.95" />
+      <path d="M11.3 12q.7-.5 1.4 0" {...line} strokeWidth={0.9} />
+      <circle cx="8.6" cy="12.2" r="2.7" {...line} strokeWidth={0.9} />
+      <circle cx="15.4" cy="12.2" r="2.7" {...line} strokeWidth={0.9} />
+    </>
+  ),
+};
+
 /**
- * La faccia di un bot. La forma la sceglie l'utente; il colore dice chi lo guida,
- * come in tutto il resto dell'app: metà e metà se lavorano insieme. Mentre lavora si guarda intorno, in pausa chiude gli occhi.
+ * La faccia di un bot: forma, occhi e colore li sceglie l'utente. Senza un colore suo dice chi lo guida,
+ * come nel resto dell'app: metà e metà se lavorano insieme. Mentre lavora si guarda intorno, in pausa chiude gli occhi.
  */
 export function BotFace({
-  shape,
-  provider,
-  both,
+  bot: { shape, eyes, color, provider, partner },
   size = 32,
   working,
   asleep,
 }: {
-  shape: Shape;
-  provider: Provider;
-  /** ChatGPT e Claude insieme. */
-  both?: boolean;
+  bot: Pick<BotConfig, 'shape' | 'eyes' | 'color' | 'provider' | 'partner'>;
   size?: number;
   working?: boolean;
   asleep?: boolean;
 }) {
   const id = useId();
+  const both = !color && !!partner;
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      className={cx('shrink-0 overflow-visible', provider === 'openai' ? 'text-gpt' : 'text-claude', asleep && 'opacity-60')}
+      className={cx('shrink-0 overflow-visible', PROVIDER_TEXT[provider], asleep && 'opacity-60')}
+      style={color ? { color: readable(color) } : undefined}
       aria-hidden
     >
       {both && (
@@ -55,17 +83,10 @@ export function BotFace({
       )}
       <path d={PATH[shape]} fill={both ? `url(#${id})` : 'currentColor'} />
       {asleep ? (
-        <path
-          d="M7.3 12.6q1.3 1.1 2.6 0M14.1 12.6q1.3 1.1 2.6 0"
-          fill="none"
-          stroke="var(--color-ink)"
-          strokeWidth="1.2"
-          strokeLinecap="round"
-        />
+        <path d="M7.3 12.6q1.3 1.1 2.6 0M14.1 12.6q1.3 1.1 2.6 0" {...line} strokeWidth={1.2} />
       ) : (
         <g className={cx('eyes', working && 'eyes-busy')} fill="var(--color-ink)">
-          <ellipse cx="8.8" cy="12.2" rx="1.25" ry="1.9" />
-          <ellipse cx="15.2" cy="12.2" rx="1.25" ry="1.9" />
+          {OPEN[eyes ?? 'tondi']}
         </g>
       )}
     </svg>

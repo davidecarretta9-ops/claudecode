@@ -89,6 +89,8 @@ Un bot è un assistente che lavora in background e ti scrive per primo. Premi **
 
 Sotto il messaggio puoi aprire i passaggi. Per risparmiare si fermano dopo il primo passo se il messaggio è semplice (un grazie, un promemoria) o se in un controllo nessuno dei due trova novità. Se uno dei due ha un problema temporaneo risponde l'altro da solo e te lo dice. Gli interventi vanno da 2 a 5, invece di uno.
 
+Da **Personalizza**, nella finestra del bot, scegli occhi, colore e ambiente della sua chat.
+
 Da sapere:
 
 - Lavora solo mentre il server di Council è acceso. Al riavvio recupera l'ultimo controllo saltato e i promemoria scaduti.
@@ -129,6 +131,16 @@ Da sapere:
 - Fino a 3 lavori insieme, mai due nella stessa cartella. Se chiudi la pagina continuano; se spegni il server si fermano.
 - In modalità demo il lavoro è simulato e non tocca i file.
 
+## Aspetto
+
+Premi la tavolozza in basso nella barra laterale. Ogni scelta si vede e si salva subito, per il tuo account.
+
+- **Ambiente:** lo sfondo e la tinta del vetro. Scegline uno pronto o ricavalo da un tuo colore. Code può averne uno diverso da Chat, e ogni bot il suo.
+- **Colori di ChatGPT e Claude:** pronti o a piacere. Se un colore è troppo scuro o troppo chiaro, Council lo corregge quanto basta perché si legga.
+- **Luci dello sfondo:** più tenui, più intense o ferme.
+
+**Ripristina** riporta tutto com'era all'inizio.
+
 ## Come funziona
 
 ```
@@ -166,6 +178,7 @@ src/
     turn.ts        stato di una discussione
     bots.ts        orari, limiti e formato delle risposte dei bot
     code.ts        stato e permessi della modalità Code
+    look.ts        ambienti e colori scelti dall'utente
   instrumentation.ts   avvia la sveglia dei bot insieme al server
   server/        solo server
     council.ts     regia della discussione
@@ -192,7 +205,8 @@ tests/
 - **Come ragionano e discutono:** `src/server/prompts.ts`.
 - **Istruzioni dei bot:** `src/server/bot-prompts.ts`. I modelli pronti sono in `src/components/BotDialog.tsx`.
 - **Regola della scelta automatica:** `src/lib/task.ts`.
-- **Colori, vetro e animazioni:** `src/app/globals.css`. Lo sfondo è in `src/components/Lights.tsx`.
+- **Ambienti e colori tra cui scegliere:** `src/lib/look.ts`.
+- **Vetro e animazioni:** `src/app/globals.css`. Lo sfondo è in `src/components/Lights.tsx`.
 
 I livelli di sforzo diventano `reasoning.effort` per OpenAI e `output_config.effort` per Anthropic. Ogni modello mostra solo quelli che accetta, elencati in `catalog.ts`:
 
