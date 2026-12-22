@@ -29,6 +29,12 @@ export const demoAgent: Agent = async ({ config, stage, signal, emit, ask }) => 
   };
 
   try {
+    if (stage === 'brief') {
+      await show({ id: id(), status: 'running', kind: 'look', text: 'Legge esempio.js' });
+      return await say(
+        '**Obiettivo:** cambiare il saluto del programma.\n\n**Contesto:** il testo è in `esempio.js`.\n\n**Cosa fare:** sostituire il saluto e lasciare invariato il resto.\n\n**Come verificare:** `node esempio.js` mostra il nuovo saluto.',
+      );
+    }
     if (stage === 'plan') {
       await show({ id: id(), status: 'running', kind: 'look', text: 'Legge esempio.js' }, config.provider === 'openai' ? 1000 : 1600);
       return await say(

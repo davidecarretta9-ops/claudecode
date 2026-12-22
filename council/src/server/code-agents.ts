@@ -24,7 +24,7 @@ export interface AgentCall {
   prompt: string;
   /** Copie degli allegati: Claude deve avere accesso alla loro cartella, Codex riceve subito le immagini. */
   files?: Pick<AgentFiles, 'dir' | 'images'>;
-  /** Fase del lavoro, se gli agenti sono due. */
+  /** Fase del lavoro. Manca quando un agente solo fa tutto. */
   stage?: CodeStep['kind'];
   /** File affidati all'altro agente, che ci sta lavorando adesso. Per Claude il divieto è tecnico, Codex riceve solo l'istruzione. */
   avoid?: string[];
@@ -432,7 +432,7 @@ function codexHome(): string {
   return dir;
 }
 
-export const codexAgent: Agent = async ({ config, prompt, files, stage, apiKey, memory, signal, emit, remember }) => {
+export const codexAgent: Agent = async ({ config, prompt, files, apiKey, memory, signal, emit, remember }) => {
   const { Codex } = await load(() => import(/* turbopackIgnore: true */ '@openai/codex-sdk'), 'openai');
   const codex = new Codex({
     apiKey,
@@ -457,8 +457,7 @@ export const codexAgent: Agent = async ({ config, prompt, files, stage, apiKey, 
   } as const;
   const thread = memory ? codex.resumeThread(memory.id, options) : codex.startThread(options);
 
-  // Le fasi successive ricordano già le immagini viste nella prima.
-  const images = !stage || stage === 'plan' ? (files?.images ?? []) : [];
+  const images = files?.images ?? [];
   const input = [{ type: 'text' as const, text: prompt }, ...images.map((p) => ({ type: 'local_image' as const, path: p }))];
 
   let known = memory;

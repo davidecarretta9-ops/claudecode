@@ -96,7 +96,7 @@ export interface FileChange {
 }
 
 /** Un passaggio del lavoro. */
-export type CodeItem = { id: string; status: ItemStatus; /** Intervento di cui fa parte, se lavorano insieme. */ step?: string } & (
+export type CodeItem = { id: string; status: ItemStatus; /** Intervento di cui fa parte. Manca nel lavoro di un agente solo. */ step?: string } & (
   | { kind: 'text'; text: string }
   /** Aggiornamento breve scritto tra un'azione e l'altra. */
   | { kind: 'note'; text: string }
@@ -107,10 +107,11 @@ export type CodeItem = { id: string; status: ItemStatus; /** Intervento di cui f
   | { kind: 'todo'; todos: { text: string; done: boolean }[] }
 );
 
-/** Un intervento, quando i due agenti lavorano insieme. */
+/** Un intervento: la preparazione del prompt e, se gli agenti sono due, ogni fase del lavoro. */
 export interface CodeStep {
   id: string;
   kind:
+    | 'brief' // prepara il prompt a partire dalla richiesta, anche se l'agente è uno solo
     | 'plan' // idee di ognuno, senza vedere quelle dell'altro
     | 'split' // piano comune, con le parti di ognuno
     | 'agree' // l'altro lo approva o chiede modifiche
@@ -154,7 +155,7 @@ export interface CodeTask {
   demo: boolean;
   status: 'running' | 'done' | 'error' | 'stopped';
   items: CodeItem[];
-  /** Solo se lavorano insieme. */
+  /** Manca nei lavori di un agente solo fatti prima che esistesse la preparazione del prompt. */
   steps?: CodeStep[];
   ask?: Ask;
   notices: string[];

@@ -38,9 +38,12 @@ export const CodeTaskView = memo(function CodeTaskView({
 }) {
   const running = task.status === 'running';
   const { provider } = task.config;
-  const { steps } = task;
-  const last = task.items.at(-1);
-  const thinking = running && !task.ask && !steps && isThinking(task.items);
+  const brief = task.steps?.find((s) => s.kind === 'brief');
+  const steps = task.steps?.filter((s) => s !== brief);
+  const together = !!steps?.length;
+  const items = brief ? task.items.filter((i) => i.step !== brief.id) : task.items;
+  const preparing = brief?.status === 'running';
+  const thinking = running && !task.ask && !together && !preparing && isThinking(items);
   return (
     <article className="space-y-4">
       <div className="space-y-2.5">
@@ -52,7 +55,8 @@ export const CodeTaskView = memo(function CodeTaskView({
         )}
       </div>
 
-      {steps ? <Steps task={task} steps={steps} onOpen={onInspect} /> : <Items items={task.items} onOpen={onInspect} />}
+      {brief && <Brief step={brief} items={task.items.filter((i) => i.step === brief.id)} onOpen={onInspect} />}
+      {together ? <Steps task={task} steps={steps} onOpen={onInspect} /> : <Items items={items} onOpen={onInspect} />}
 
       {task.ask && (
         <AskBox key={task.ask.id} ask={task.ask} name={AGENT_NAME[task.ask.by ?? provider]} onAnswer={(a) => onAnswer(task.id, task.ask!, a)} />
@@ -61,7 +65,7 @@ export const CodeTaskView = memo(function CodeTaskView({
       {thinking && (
         <p className="flex items-center gap-2.5 px-1 text-muted" role="status">
           <Mark provider={provider} size={16} working />
-          <span className="animate-think">{last ? 'Lavora' : `${AGENT_NAME[provider]} si prepara`}</span>
+          <span className="animate-think">{items.length || brief ? 'Lavora' : `${AGENT_NAME[provider]} si prepara`}</span>
         </p>
       )}
 
@@ -125,7 +129,27 @@ function Items({ items, onOpen }: { items: CodeItem[]; onOpen: () => void }) {
   );
 }
 
+/** Il prompt preparato prima del lavoro: chiuso, ma sempre consultabile. */
+function Brief({ step, items, onOpen }: { step: CodeStep; items: CodeItem[]; onOpen: () => void }) {
+  return (
+    <Card
+      provider={step.provider}
+      title={step.status === 'running' ? 'Prepara il prompt' : 'Prompt preparato'}
+      step={step}
+      items={items}
+      now={useNow(step.status === 'running')}
+      onOpen={onOpen}
+      idle={{
+        running: 'Trasforma la tua richiesta in istruzioni complete',
+        done: 'Apri per leggere le istruzioni usate per il lavoro',
+        error: 'Non riuscito, si usa la tua richiesta',
+      }}
+    />
+  );
+}
+
 const STEP_TITLE: Record<CodeStep['kind'], string> = {
+  brief: 'Prepara il prompt',
   plan: 'Piano',
   split: 'Divide il lavoro',
   agree: 'Valuta il piano',
@@ -259,6 +283,7 @@ function activity(i: CodeItem | undefined): string | undefined {
 
 function Card({
   provider,
+  title = AGENT_NAME[provider],
   step,
   items,
   now,
@@ -267,6 +292,7 @@ function Card({
   children,
 }: {
   provider: Provider;
+  title?: string;
   /** Assente se non ha ancora cominciato. */
   step?: CodeStep;
   items: CodeItem[];
@@ -283,7 +309,7 @@ function Card({
         <summary className="press flex min-h-15 cursor-pointer list-none items-center gap-3 rounded-[20px] px-4 py-2 [&::-webkit-details-marker]:hidden">
           <Mark provider={provider} size={20} working={running} />
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold">{AGENT_NAME[provider]}</span>
+            <span className="block text-[15px] font-semibold">{title}</span>
             <span className="block truncate text-sm text-muted">{doing}</span>
           </span>
           {step && <span className="text-sm text-faint tabular-nums">{formatDuration(step.ms ?? now - step.startedAt)}</span>}

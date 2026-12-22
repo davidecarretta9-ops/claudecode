@@ -9,7 +9,9 @@ import type { AppError, Provider } from '@/lib/types';
 import { parseQuestion } from './ask';
 import { pendingChanges, workFolder } from './code-access';
 import { agentsDir, claudeAgent, codexAgent, type Agent, type AgentCall, type Answer } from './code-agents';
+import { prepareBrief } from './code-brief';
 import { demoAgent } from './code-demo';
+import { addUsage } from './code-step';
 import { workTogether } from './code-together';
 import {
   deleteCodeSession,
@@ -182,14 +184,18 @@ function start(session: CodeSession, prompt: string, attachments: Attachment[], 
   };
 
   let files: AgentFiles | undefined;
-  const runAgent = (provider: Provider, call: Omit<AgentCall, 'apiKey' | 'memory' | 'remember'>) =>
-    (demo ? demoAgent : AGENTS[provider])({
+  /** Chi ha già visto le immagini allegate: le ricorda, non serve rimandarle. */
+  const seen = new Set<Provider>();
+  const runAgent = async (provider: Provider, call: Omit<AgentCall, 'apiKey' | 'memory' | 'remember'>) => {
+    await (demo ? demoAgent : AGENTS[provider])({
       ...call,
-      files,
+      files: files && { ...files, images: seen.has(provider) ? [] : files.images },
       apiKey: keys[provider] ?? '',
       memory: demo ? null : (getAgentMemories(session.id)[provider] ?? null),
       remember: (memory) => setAgentMemory(session.id, provider, memory),
     });
+    seen.add(provider);
+  };
 
   run.done = (async () => {
     let error: AppError | undefined;
@@ -197,11 +203,16 @@ function start(session: CodeSession, prompt: string, attachments: Attachment[], 
       // In demo gli agenti non leggono nulla.
       if (!demo) files = await agentFiles(session.id, attachments, earlier);
       const request = [prompt || ONLY_FILES, files?.note].filter(Boolean).join('\n\n');
+      const brief = await prepareBrief({ config, request, signal, emit, ask, run: (call) => runAgent(config.provider, call) });
+      // Chi lavora comunica solo la propria spesa: si aggiunge quella del prompt.
+      const { usage: spent } = brief;
+      const relay: AgentCall['emit'] = (ev) =>
+        emit(ev.type === 'usage' && spent ? { ...ev, usage: addUsage(ev.usage, spent), cost: ev.cost + brief.cost } : ev);
       if (config.partner) {
         // In demo la cartella non si legge nemmeno.
         const changes = () => (demo ? Promise.resolve('') : pendingChanges(config.folder).catch(() => null));
-        await workTogether({ config, prompt: request, signal, emit, ask, changes, run: runAgent });
-      } else await runAgent(config.provider, { config, prompt: request, signal, emit, ask });
+        await workTogether({ config, prompt: brief.prompt, signal, emit: relay, ask, changes, run: runAgent });
+      } else await runAgent(config.provider, { config, prompt: brief.prompt, signal, emit: relay, ask });
     } catch (e) {
       if (!(e instanceof CouncilError)) console.error(e);
       error = e instanceof CouncilError ? e.app : { code: 'internal', message: 'Errore imprevisto durante il lavoro.' };

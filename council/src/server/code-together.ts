@@ -1,10 +1,11 @@
-import { AGENT_NAME, applyCodeEvent, clip, soloConfig, type CodeConfig, type CodeEvent, type CodeItem, type CodeStep, type CodeTask } from '@/lib/code';
+import { AGENT_NAME, clip, soloConfig, type CodeConfig, type CodeItem, type CodeStep } from '@/lib/code';
 import { otherProvider } from '@/lib/catalog';
 import { covers, filesOf, isShared, parseSplit, partsOf, turnOrder, withoutSplit, type Split } from '@/lib/split';
 import { parseVerdict } from '@/lib/turn';
 import type { AppError, Provider, Usage } from '@/lib/types';
 import type { Agent, AgentCall } from './code-agents';
 import * as prompts from './code-prompts';
+import { addUsage, recordStep } from './code-step';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
 
 /** Dopo il secondo controllo chi scrive corregge ancora, poi ci si ferma: costi e tempi restano prevedibili. */
@@ -48,7 +49,7 @@ export async function workTogether({ config, prompt, signal, run, emit, ask, cha
   const readOnly = config.access === 'read';
   const inner = new AbortController();
   const linked = AbortSignal.any([signal, inner.signal]);
-  const usage: Usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+  let usage: Usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
   let cost = 0;
   let counter = 0;
   let lastError: AppError | undefined;
@@ -68,12 +69,11 @@ export async function workTogether({ config, prompt, signal, run, emit, ask, cha
     const finish = (patch: Partial<CodeStep>) => emit({ type: 'step', step: { ...step, ...patch, ms: Date.now() - step.startedAt } });
     emit({ type: 'step', step });
 
-    // Copia locale dell'intervento: serve a sapere cosa ha scritto e quali file ha toccato.
-    let local: Pick<CodeTask, 'items'> = { items: [] };
-    const relay = (ev: CodeEvent) => {
-      local = applyCodeEvent(local as CodeTask, ev);
-      emit(ev as Parameters<typeof emit>[0]);
-    };
+    const record = recordStep(id, linked, emit, (more, price) => {
+      usage = addUsage(usage, more);
+      cost += price;
+      emit({ type: 'usage', usage, cost });
+    });
     try {
       linked.throwIfAborted();
       await run(provider, {
@@ -84,21 +84,11 @@ export async function workTogether({ config, prompt, signal, run, emit, ask, cha
         signal: linked,
         avoid,
         ask: (question) => ask({ ...question, by: provider }),
-        emit: (ev) => {
-          if (linked.aborted) return;
-          // Gli agenti ricominciano a numerare i passaggi a ogni intervento.
-          if (ev.type === 'item') relay({ type: 'item', item: { ...ev.item, id: `${id}/${ev.item.id}`, step: id } });
-          else if (ev.type === 'delta') relay({ ...ev, id: `${id}/${ev.id}` });
-          else if (ev.type === 'usage') {
-            for (const k of Object.keys(usage) as (keyof Usage)[]) usage[k] += ev.usage[k];
-            cost += ev.cost;
-            emit({ type: 'usage', usage: { ...usage }, cost });
-          } else emit(ev);
-        },
+        emit: record.emit,
       });
       linked.throwIfAborted();
-      const last = local.items.findLast((i) => i.kind === 'text' && i.text.trim());
-      let text = last && 'text' in last ? last.text : '';
+      const last = record.result();
+      let text = last?.text ?? '';
       if (!text) throw new CouncilError({ code: 'internal', provider, message: `${AGENT_NAME[provider]} ha finito senza scrivere nulla.` });
       let agrees: boolean | undefined;
       let split: Split | undefined;
@@ -113,7 +103,7 @@ export async function workTogether({ config, prompt, signal, run, emit, ask, cha
         rewrite();
       }
       finish({ status: 'done', agrees, ...(split && { split }) });
-      return { text, items: local.items, agrees, split };
+      return { text, items: record.items(), agrees, split };
     } catch (e) {
       const error: AppError = linked.aborted ? { code: 'stopped', message: 'Intervento interrotto.' } : toAppError(e, provider);
       finish({ status: 'error' });

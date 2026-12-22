@@ -133,6 +133,13 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 | Chiede prima | chiede prima di ogni modifica o comando | non disponibile |
 | Modifica da solo | modifica i file della cartella ed esegue comandi isolati, chiede per il resto | uguale, ma ciò che non è permesso gli è vietato |
 
+**Prima di ogni lavoro** la tua richiesta diventa un prompt completo. L'agente guarda il progetto senza modificarlo e scrive obiettivo, contesto, requisiti, limiti e modo di verificare. Se sono in due lo scrive chi coordina e lo ricevono entrambi. Da sapere:
+
+- Il prompt è nel riquadro **Prompt preparato**: aprilo per leggerlo. Il lavoro parte da solo, senza aspettare una conferma.
+- Gli agenti ricevono anche le tue parole esatte. Se non coincidono con il prompt, valgono le tue.
+- È un passaggio in più, quindi aumenta un po' tempi e costi. Usa lo sforzo che hai scelto, al massimo Alto.
+- Se non riesce per un problema passeggero, si lavora con la tua richiesta e un avviso te lo dice.
+
 **Insieme** funziona così:
 
 1. Entrambi studiano la richiesta, ognuno per conto suo e senza modificare nulla.
@@ -146,7 +153,7 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 - **Chiede prima:** Codex non sa chiedere permessi mentre lavora, quindi te ne chiede uno solo, per tutta la sua parte. Se rifiuti, fa tutto Claude Agent.
 - **Se uno dei due si ferma**, ad esempio perché il credito è finito, l'altro completa la sua parte.
 - **In sola lettura** si fermano a una risposta comune.
-- **Costi:** gli interventi vanno da 3 a 12, invece di uno. Di solito sono 8.
+- **Costi:** gli interventi vanno da 4 a 13, invece di 2. Di solito sono 9.
 
 Da sapere:
 
@@ -222,7 +229,9 @@ src/
     bot-prompts.ts, bot-providers.ts, bot-demo.ts
     code.ts        lavori della modalità Code
     code-agents.ts Claude Agent e Codex
-    code-together.ts, code-prompts.ts  lavoro a due
+    code-brief.ts  prepara il prompt prima del lavoro
+    code-together.ts, code-step.ts  lavoro a due
+    code-prompts.ts  istruzioni date agli agenti
     code-access.ts chi può usarla e su quali cartelle
     code-demo.ts   lavoro simulato
     oauth.ts       accesso con Google e GitHub
@@ -234,6 +243,7 @@ tests/
 
 - **Modelli o prezzi nuovi:** `src/lib/catalog.ts`.
 - **Come ragionano e discutono:** `src/server/prompts.ts`.
+- **Istruzioni degli agenti e del prompt preparato:** `src/server/code-prompts.ts`.
 - **Istruzioni dei bot:** `src/server/bot-prompts.ts`. I modelli pronti sono in `src/components/BotDialog.tsx`.
 - **Regola della scelta automatica:** `src/lib/task.ts`.
 - **Ambienti e colori tra cui scegliere:** `src/lib/look.ts`.
