@@ -68,6 +68,6 @@ export function ask(chat: ChatSummary, question: string, attachments: Attachment
     notices: [],
     createdAt: Date.now(),
   };
-  startRun(turn, history, parts.at(-1), demo ? call : metered({ userId, area: 'chat', ref: chat.id }, call));
+  startRun(turn, history, parts.at(-1), demo ? call : metered({ userId, area: 'chat', ref: chat.id, plan }, call));
   return turn;
 }

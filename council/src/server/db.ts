@@ -9,6 +9,7 @@ import { closeTask, type CodeSession, type CodeTask } from '@/lib/code';
 import { DEFAULT_LOOK, parseLook } from '@/lib/look';
 import type { Social } from '@/lib/social';
 import type { ChatSummary, KeyInfo, Provider, SessionConfig, Source, Turn, Usage, User } from '@/lib/types';
+import type { PlanLimit } from '@/lib/limits';
 import type { TokenArea, TokenReport, TokenTable } from '@/lib/tokens';
 
 export const dataDir = () => path.resolve(/* turbopackIgnore: true */ process.env.COUNCIL_DATA_DIR || 'data');
@@ -124,6 +125,10 @@ function db(): DatabaseSync {
       PRIMARY KEY (user_id, ref, day, area, provider)
     );
     CREATE INDEX IF NOT EXISTS token_use_day ON token_use(user_id, day);
+    CREATE TABLE IF NOT EXISTS plan_use (
+      provider TEXT PRIMARY KEY,
+      data TEXT NOT NULL
+    );
   `);
   // Colonne aggiunte dopo: chi aveva già Council le riceve al primo avvio.
   const columns = d.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
@@ -564,7 +569,7 @@ export function addTokens(where: { userId: string; area: TokenArea; ref: string;
 const TOKEN_SUMS = 'SUM(input) AS input, SUM(cache_read) AS cache_read, SUM(cache_write) AS cache_write, SUM(output) AS output';
 
 /** `ref` è la conversazione aperta: di quella si dà il totale da quando è nata. */
-export function tokenReport(userId: string, ref: string | null): Omit<TokenReport, 'working'> {
+export function tokenReport(userId: string, ref: string | null): Pick<TokenReport, 'periods' | 'here'> {
   const since = (day: string) => {
     const table: TokenTable = { openai: {}, anthropic: {} };
     for (const r of all(`SELECT provider, area, ${TOKEN_SUMS} FROM token_use WHERE user_id = ? AND day >= ? GROUP BY provider, area`, userId, day)) {
@@ -588,4 +593,17 @@ export function tokenReport(userId: string, ref: string | null): Omit<TokenRepor
     }
   }
   return { periods: { today: since(daysAgo(0)), week: since(daysAgo(6)), month: since(daysAgo(29)) }, here: ref ? { id: ref, use } : null };
+}
+
+/** Ultima lettura dei limiti degli abbonamenti. Sono del computer, quindi del solo proprietario. */
+interface SavedPlanUse {
+  at: number;
+  limits: PlanLimit[];
+}
+export function getPlanUse(provider: Provider): SavedPlanUse | null {
+  const r = one('SELECT data FROM plan_use WHERE provider = ?', provider);
+  return r ? (JSON.parse(String(r.data)) as SavedPlanUse) : null;
+}
+export function savePlanUse(provider: Provider, use: SavedPlanUse) {
+  run('INSERT INTO plan_use (provider, data) VALUES (?, ?) ON CONFLICT(provider) DO UPDATE SET data = excluded.data', provider, JSON.stringify(use));
 }

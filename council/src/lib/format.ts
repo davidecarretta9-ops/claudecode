@@ -2,6 +2,9 @@ const int = new Intl.NumberFormat('it-IT', { useGrouping: 'always' });
 
 export const formatInt = (n: number) => int.format(n);
 
+const percent = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 1 });
+export const formatPercent = (n: number) => `${percent.format(n)}%`;
+
 export function formatDuration(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;

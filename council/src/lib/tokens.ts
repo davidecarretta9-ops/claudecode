@@ -1,3 +1,4 @@
+import type { PlanUses } from './limits';
 import type { Provider, Usage } from './types';
 
 export type TokenArea = 'chat' | 'bot' | 'code';
@@ -12,6 +13,8 @@ export interface TokenReport {
   here: { id: string; use: Record<Provider, number> } | null;
   /** Interventi in corso adesso. */
   working: Record<Provider, number>;
+  /** Quanto è stato usato degli abbonamenti. Null con le chiavi API. */
+  plans: PlanUses | null;
 }
 
 export const NO_USE: Usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };

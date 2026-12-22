@@ -2,7 +2,9 @@
 
 import { useState, type ReactNode } from 'react';
 import { PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
-import { formatInt } from '@/lib/format';
+import { whenLabel } from '@/lib/bots';
+import { formatInt, formatPercent } from '@/lib/format';
+import { SHORT, WEEK, type PlanLimit, type PlanUse, type PlanUses } from '@/lib/limits';
 import { addUsage, NO_USE, tokensOf, usageOf, type Period, type TokenArea, type TokenReport } from '@/lib/tokens';
 import type { Provider, Usage } from '@/lib/types';
 import { Segmented } from './form';
@@ -33,7 +35,7 @@ export function TokenMeter({ report, onOpen }: { report: TokenReport; onOpen: ()
     <button
       type="button"
       onClick={onOpen}
-      title="Vedi il dettaglio dei token"
+      title="Vedi il dettaglio di token e abbonamenti"
       className="press chip mx-3 mt-1 block rounded-[20px] px-4 py-3 text-left text-[15px] tabular-nums"
     >
       <span className="flex items-baseline justify-between gap-3">
@@ -48,9 +50,49 @@ export function TokenMeter({ report, onOpen }: { report: TokenReport; onOpen: ()
           <span>{formatInt(use[p])}</span>
         </span>
       ))}
+      {report.plans && <PlanGlance plans={report.plans} />}
     </button>
   );
 }
+
+/** Abbonamenti in breve: quanto è già usato del limite di qualche ora e di quello della settimana. */
+function PlanGlance({ plans }: { plans: PlanUses }) {
+  const find = (p: Provider, id: string) => plans[p].limits.find((l) => l.id === id);
+  const columns = [SHORT, WEEK].filter((id) => PROVIDERS.some((p) => find(p, id)));
+  if (!columns.length) return null;
+  const cell = 'w-14 text-right';
+  return (
+    <span className="mt-2.5 block border-t border-line pt-2.5 text-sm text-muted">
+      <span className="flex">
+        <span className="flex-1 font-medium text-text">Limite usato</span>
+        {columns.map((id) => (
+          <span key={id} className={cell}>
+            {id === WEEK ? 'Sett.' : (find('openai', id) ?? find('anthropic', id))?.label}
+          </span>
+        ))}
+      </span>
+      {PROVIDERS.map((p) => (
+        <span key={p} className="flex items-center gap-2">
+          <Mark provider={p} size={12} />
+          <span className="flex-1">{PROVIDER_NAME[p]}</span>
+          <span className="flex">
+            {columns.map((id) => {
+              const l = find(p, id);
+              return (
+                <span key={id} className={cx(cell, l && l.used >= HIGH && 'font-semibold text-danger')}>
+                  {l ? formatPercent(Math.round(l.used)) : '–'}
+                </span>
+              );
+            })}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Da qui in poi conviene saperlo. */
+const HIGH = 90;
 
 /** Riga in fondo a una conversazione. Si vede anche sul telefono, dove la barra laterale è chiusa. */
 export function TokensHere({ report, id, onOpen }: { report: TokenReport | null; id: string; onOpen: () => void }) {
@@ -102,8 +144,22 @@ export function TokenDialog({ report, onClose }: { report: TokenReport; onClose:
   const area = (p: Provider, id: TokenArea) => tokensOf(table[p][id] ?? NO_USE);
 
   return (
-    <Dialog title="Token usati" onClose={onClose}>
+    <Dialog title={report.plans ? 'Abbonamenti e token' : 'Token usati'} onClose={onClose}>
       <div className="space-y-6 tabular-nums">
+        {report.plans && (
+          <>
+            <section className="space-y-6">
+              {PROVIDERS.map((p) => (
+                <PlanDetail key={p} provider={p} use={report.plans![p]} />
+              ))}
+              <p className="text-[15px] text-muted">
+                Le percentuali arrivano da ChatGPT e Claude e comprendono tutto ciò che fai con l’account, anche fuori da Council. La parte di
+                Council è una stima: è quanto sono salite mentre lavorava.
+              </p>
+            </section>
+            <h3 className="border-t border-line pt-6 text-[17px] font-semibold">Token usati da Council</h3>
+          </>
+        )}
         <Segmented label="Periodo" value={period} onChange={(p) => setPeriod(p as Period)} options={PERIODS} />
         <div>
           <p className="text-[2.5rem] leading-none font-semibold tracking-[-0.03em]">{formatInt(tokensOf(both))}</p>
@@ -158,6 +214,56 @@ export function TokenDialog({ report, onClose }: { report: TokenReport; onClose:
         </div>
       </div>
     </Dialog>
+  );
+}
+
+function PlanDetail({ provider, use }: { provider: Provider; use: PlanUse }) {
+  return (
+    <div>
+      <h3 className="flex items-center gap-2 text-[17px] font-semibold">
+        <Mark provider={provider} size={16} /> Abbonamento {PROVIDER_NAME[provider]}
+      </h3>
+      {use.limits.length > 0 && (
+        <ul className="mt-3 space-y-4">
+          {use.limits.map((l) => (
+            <LimitRow key={l.id} provider={provider} limit={l} />
+          ))}
+        </ul>
+      )}
+      {!use.limits.length && (
+        <p className="mt-2 text-[15px] text-muted">
+          {use.failed
+            ? `${PROVIDER_NAME[provider]} non comunica quanto hai usato. Council riprova da solo tra qualche minuto.`
+            : use.at
+              ? 'Nessun limite in corso.'
+              : 'Sto leggendo quanto hai usato…'}
+        </p>
+      )}
+      {use.limits.length > 0 && use.failed && use.at && (
+        <p className="mt-2 text-sm text-muted">Ultimo dato: {whenLabel(use.at)}. La lettura più recente non è riuscita.</p>
+      )}
+    </div>
+  );
+}
+
+function LimitRow({ provider, limit: l }: { provider: Provider; limit: PlanLimit }) {
+  const used = Math.min(100, l.used);
+  const council = Math.min(l.council, used);
+  return (
+    <li className="text-[15px]">
+      <span className="flex items-baseline justify-between gap-3">
+        <span>{l.label}</span>
+        <span className={cx('font-semibold', l.used >= HIGH && 'text-danger')}>{formatPercent(l.used)} usato</span>
+      </span>
+      <span className="my-1.5 flex h-2 overflow-hidden rounded-full bg-fill-strong" aria-hidden>
+        <span className={cx('opacity-45 transition-[width] duration-600 ease-spring', FILL[provider])} style={{ width: `${used - council}%` }} />
+        <span className={cx('transition-[width] duration-600 ease-spring', FILL[provider])} style={{ width: `${council}%` }} />
+      </span>
+      <span className="flex flex-wrap justify-between gap-x-3 text-sm text-muted">
+        <span>{council > 0 ? `Circa ${formatPercent(council)} da Council` : 'Da Council: ancora niente di misurabile'}</span>
+        {l.resetsAt && <span>Si azzera {whenLabel(l.resetsAt)}</span>}
+      </span>
+    </li>
   );
 }
 

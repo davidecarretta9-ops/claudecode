@@ -236,7 +236,15 @@ In basso nella barra laterale vedi i **token di oggi**: quelli di ChatGPT, quell
 - Se interrompi un lavoro, resta contato ciò che Council ha visto fino a quel momento.
 - Non sono compresi Code nel cloud, le risposte demo, ciò che usi fuori da Council e quello che hai fatto prima di questa funzione.
 
-Per nasconderli: **Impostazioni → Mostra tempo e token**. Il conteggio continua comunque.
+### Quanto resta degli abbonamenti
+
+Con gli abbonamenti, lo stesso riquadro mostra quanto hai già **usato dei limiti** di ChatGPT e Claude: quello di qualche ora e quello della settimana. Nel dettaglio trovi anche quando si azzerano e quanto è salito per il lavoro di Council.
+
+- La percentuale arriva dai programmi ufficiali e comprende tutto l'account, anche ciò che fai fuori da Council. Leggerla non consuma nulla.
+- Si aggiorna quando un lavoro inizia, ogni 45 secondi mentre va avanti e pochi secondi dopo la fine. A riposo, ogni 5 minuti.
+- La parte di Council è una stima: è quanto è salita la percentuale mentre lavorava. Un lavoro breve può non spostarla, perché ChatGPT comunica solo numeri interi. Il lavoro nel cloud non è attribuito a Council.
+
+Per nascondere token e percentuali: **Impostazioni → Mostra tempo e token**. Il conteggio continua comunque.
 
 ## Come funziona
 
@@ -282,6 +290,7 @@ src/
     cloud.ts       cosa serve per lavorare nel cloud
     look.ts        ambienti e colori scelti dall'utente
     tokens.ts      somme dei token usati
+    limits.ts      quanto è stato usato degli abbonamenti
   instrumentation.ts   avvia la sveglia dei bot insieme al server
   server/        solo server
     council.ts     regia della discussione
@@ -292,6 +301,7 @@ src/
     demo.ts        discussione simulata
     runs.ts        discussioni in corso
     meter.ts       conta i token in diretta
+    plan-limits.ts legge i limiti degli abbonamenti
     bots.ts        lavoro dei bot e sveglia
     bot-together.ts  ChatGPT e Claude insieme in un bot
     bot-prompts.ts, bot-providers.ts, bot-demo.ts

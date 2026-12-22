@@ -4,6 +4,7 @@ import path from 'node:path';
 import { addUsage, NO_USE, subtractUsage, type TokenArea } from '@/lib/tokens';
 import type { Provider, Usage } from '@/lib/types';
 import { addTokens } from './db';
+import { planWork } from './plan-limits';
 
 // Il contatore dei token. Ogni intervento dice quanti ne ha usati finora: qui si salva solo la differenza,
 // così i totali crescono mentre i modelli lavorano e restano giusti anche se si interrompe a metà.
@@ -13,6 +14,8 @@ export interface Place {
   area: TokenArea;
   /** Sessione, bot o sessione di Code. */
   ref: string;
+  /** Lavora con l'abbonamento: si legge anche quanto ne ha usato. */
+  plan?: boolean;
 }
 
 const g = globalThis as unknown as { __councilMeter?: Map<string, Record<Provider, number>> };
@@ -28,7 +31,7 @@ export interface Meter {
   close: () => void;
 }
 
-export function openMeter({ userId, area, ref }: Place, provider: Provider): Meter {
+export function openMeter({ userId, area, ref, plan }: Place, provider: Provider): Meter {
   const count = (n: 1 | -1) => {
     const now = workingNow(userId);
     working.set(userId, { ...now, [provider]: now[provider] + n });
@@ -50,6 +53,7 @@ export function openMeter({ userId, area, ref }: Place, provider: Provider): Met
     }
   };
   count(1);
+  const finished = plan && planWork(provider);
   return {
     set: (usage) => {
       if (closed) return;
@@ -61,6 +65,7 @@ export function openMeter({ userId, area, ref }: Place, provider: Provider): Met
       closed = true;
       save();
       count(-1);
+      if (finished) finished();
     },
   };
 }

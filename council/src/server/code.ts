@@ -220,7 +220,7 @@ function start(
       memory = null;
       emit({ type: 'notice', text: `${AGENT_NAME[provider]} riparte senza ricordare i lavori precedenti: è cambiato il modo in cui è collegato.` });
     }
-    const meter = demo ? undefined : openMeter({ userId, area: 'code', ref: session.id }, provider);
+    const meter = demo ? undefined : openMeter({ userId, area: 'code', ref: session.id, plan }, provider);
     try {
       await (demo ? demoAgent : AGENTS[provider])({
         ...call,

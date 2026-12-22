@@ -188,6 +188,38 @@ export function planError(provider: Provider, message: string, code = codeFrom(m
 export const setting = (key: string, value: string | number | boolean) => ['-c', `${key}=${JSON.stringify(value)}`];
 export const without = (...features: string[]) => features.flatMap((f) => setting(`features.${f}`, false));
 
+/** Fa una sola domanda al programma di Codex, senza avviare una conversazione. */
+export async function codexRequest<T>(args: string[], method: string, params: unknown, cwd: string, signal: AbortSignal): Promise<T> {
+  if (!existsSync(codexFile())) throw new Error('programma non installato');
+  signal.throwIfAborted();
+  const child = spawn(process.execPath, [codexFile(), 'app-server', ...args], { cwd, env: codexEnv(), stdio: ['pipe', 'pipe', 'ignore'] });
+  const stop = () => void child.kill();
+  signal.addEventListener('abort', stop, { once: true });
+  child.on('error', () => {}); // la lettura qui sotto finisce senza risposta
+  child.stdin.on('error', () => {});
+  const send = (message: object) => child.stdin.write(`${JSON.stringify(message)}\n`);
+  try {
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'local_client', title: null, version: '1' }, capabilities: null } });
+    for await (const line of createInterface({ input: child.stdout })) {
+      let m: { id?: number; result?: T; error?: { message?: string } };
+      try {
+        m = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (m.error) throw new Error(m.error.message?.slice(0, 200) || 'richiesta rifiutata');
+      if (m.id === 1) {
+        send({ method: 'initialized' });
+        send({ id: 2, method, params });
+      } else if (m.id === 2) return m.result as T;
+    }
+    throw new Error('nessuna risposta');
+  } finally {
+    signal.removeEventListener('abort', stop);
+    stop();
+  }
+}
+
 /** Avvia `codex exec` e ne restituisce gli eventi. Se il programma si chiude senza aver finito, lancia ciò che ha detto. */
 export async function* codexEvents(args: string[], prompt: string, cwd: string, signal: AbortSignal): AsyncGenerator<ThreadEvent> {
   if (!existsSync(codexFile())) throw new CouncilError({ code: 'internal', provider: 'openai', message: loginMessage('openai', 'missing') });
