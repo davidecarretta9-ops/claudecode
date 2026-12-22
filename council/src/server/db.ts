@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { closeOpenSteps } from '@/lib/turn';
 import type { Bot, BotEntry } from '@/lib/bots';
+import { closeTask, type CodeSession, type CodeTask } from '@/lib/code';
 import type { Social } from '@/lib/social';
 import type { ChatSummary, KeyInfo, Provider, SessionConfig, Turn, User } from '@/lib/types';
 
@@ -81,6 +82,21 @@ function db(): DatabaseSync {
       unread INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS bot_entries_bot ON bot_entries(bot_id, seq);
+    CREATE TABLE IF NOT EXISTS code_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      data TEXT NOT NULL,
+      memory TEXT,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS code_sessions_user ON code_sessions(user_id, updated_at);
+    CREATE TABLE IF NOT EXISTS code_tasks (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      id TEXT NOT NULL UNIQUE,
+      session_id TEXT NOT NULL REFERENCES code_sessions(id) ON DELETE CASCADE,
+      data TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS code_tasks_session ON code_tasks(session_id, seq);
   `);
   g.__councilDb = d;
   return d;
@@ -110,6 +126,12 @@ export function createUser(id: string, email: string, passwordHash: string): boo
 export function findCredentials(email: string): { id: string; passwordHash: string } | null {
   const r = one('SELECT id, password_hash FROM users WHERE email = ?', email);
   return r ? { id: String(r.id), passwordHash: String(r.password_hash) } : null;
+}
+
+/** Il primo account creato: su un computer personale è chi ha installato Council. */
+export function ownerId(): string | null {
+  const r = one('SELECT id FROM users ORDER BY created_at, rowid LIMIT 1');
+  return r ? String(r.id) : null;
 }
 
 export function getUser(id: string): User | null {
@@ -337,4 +359,74 @@ export function countUnread(botId: string): number {
 }
 export function markRead(botId: string) {
   run('UPDATE bot_entries SET unread = 0 WHERE bot_id = ? AND unread = 1', botId);
+}
+
+// ---------- Codice ----------
+
+/** Ciò che serve all'agente per riprendere il discorso. Non esce dal server. */
+export interface AgentMemory {
+  id: string;
+  /** Token già conteggiati: Codex comunica sempre il totale della conversazione. */
+  counted?: { input: number; cacheRead: number; cacheWrite: number; output: number };
+}
+
+const toSession = (r: Row): CodeSession => ({ ...JSON.parse(String(r.data)), id: String(r.id), updatedAt: Number(r.updated_at) });
+
+export function listCodeSessions(userId: string): CodeSession[] {
+  return all('SELECT * FROM code_sessions WHERE user_id = ? ORDER BY updated_at DESC, rowid DESC', userId).map(toSession);
+}
+export function getCodeSession(userId: string, id: string): CodeSession | null {
+  const r = one('SELECT * FROM code_sessions WHERE id = ? AND user_id = ?', id, userId);
+  return r ? toSession(r) : null;
+}
+export function insertCodeSession(userId: string, s: CodeSession) {
+  run(
+    'INSERT INTO code_sessions (id, user_id, data, updated_at) VALUES (?, ?, ?, ?)',
+    s.id,
+    userId,
+    JSON.stringify(s),
+    s.updatedAt,
+  );
+}
+export function saveCodeSession(s: CodeSession) {
+  run('UPDATE code_sessions SET data = ?, updated_at = ? WHERE id = ?', JSON.stringify(s), s.updatedAt, s.id);
+}
+export function touchCodeSession(id: string) {
+  run('UPDATE code_sessions SET updated_at = ? WHERE id = ?', Date.now(), id);
+}
+export function deleteCodeSession(id: string) {
+  run('DELETE FROM code_sessions WHERE id = ?', id);
+}
+export function getAgentMemory(id: string): AgentMemory | null {
+  const memory = one('SELECT memory FROM code_sessions WHERE id = ?', id)?.memory;
+  return memory ? (JSON.parse(String(memory)) as AgentMemory) : null;
+}
+export function setAgentMemory(id: string, memory: AgentMemory | null) {
+  run('UPDATE code_sessions SET memory = ? WHERE id = ?', memory && JSON.stringify(memory), id);
+}
+
+/** Come `saveTurn`: niente da salvare se la sessione è stata eliminata nel frattempo. */
+export function saveCodeTask(task: CodeTask) {
+  run(
+    `INSERT INTO code_tasks (id, session_id, data)
+     SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM code_sessions WHERE id = ?)
+     ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
+    task.id,
+    task.sessionId,
+    JSON.stringify(task),
+    task.sessionId,
+  );
+}
+export function listCodeTasks(sessionId: string, live: (id: string) => CodeTask | undefined): CodeTask[] {
+  return all('SELECT data FROM code_tasks WHERE session_id = ? ORDER BY seq', sessionId).map((r) => {
+    const task = JSON.parse(String(r.data)) as CodeTask;
+    if (task.status !== 'running') return task;
+    return (
+      live(task.id) ?? {
+        ...closeTask(task),
+        status: 'stopped',
+        error: { code: 'stopped', message: 'Il server è stato riavviato prima della fine del lavoro.' },
+      }
+    );
+  });
 }

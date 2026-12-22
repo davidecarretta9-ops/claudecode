@@ -1,15 +1,26 @@
 'use client';
 
 import { PanelLeftClose, Pencil, Plus, Settings, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { modelName } from '@/lib/catalog';
 import { dayGroup, shortDate } from '@/lib/format';
 import type { BotSummary } from '@/lib/bots';
+import { folderName, type CodeSessionSummary } from '@/lib/code';
 import type { ChatSummary, User } from '@/lib/types';
 import { BotFace } from './BotFace';
+import { Segmented } from './form';
 import { cx, IconButton, Logo, Mark } from './ui';
 
+export type Area = 'chat' | 'code';
+
 export function Sidebar({
+  area,
+  onArea,
+  code,
+  activeCodeId,
+  onOpenCode,
+  onRenameCode,
+  onDeleteCode,
   chats,
   activeId,
   runningIds,
@@ -25,6 +36,13 @@ export function Sidebar({
   onSettings,
   onCollapse,
 }: {
+  area: Area;
+  onArea: (a: Area) => void;
+  code: CodeSessionSummary[];
+  activeCodeId: string | null;
+  onOpenCode: (id: string) => void;
+  onRenameCode: (id: string, title: string) => void;
+  onDeleteCode: (s: CodeSessionSummary) => void;
   chats: ChatSummary[];
   activeId: string | null;
   runningIds: Set<string>;
@@ -44,14 +62,6 @@ export function Sidebar({
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
-  const groups = new Map<string, ChatSummary[]>();
-  if (mounted) {
-    for (const c of chats) {
-      const g = dayGroup(c.updatedAt);
-      groups.set(g, [...(groups.get(g) ?? []), c]);
-    }
-  }
-
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between pt-3.5 pr-3 pb-3 pl-5">
@@ -63,7 +73,16 @@ export function Sidebar({
         </IconButton>
       </div>
 
-      <div className="px-3">
+      <div className="space-y-3 px-3">
+        <Segmented
+          label="Modalità"
+          value={area}
+          onChange={(a) => onArea(a as Area)}
+          options={[
+            { id: 'chat', label: 'Chat' },
+            { id: 'code', label: 'Codice' },
+          ]}
+        />
         <button
           type="button"
           onClick={onNew}
@@ -77,51 +96,81 @@ export function Sidebar({
         aria-label="Cronologia"
         className="mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-4 [mask-image:linear-gradient(transparent,#000_10px,#000_calc(100%-22px),transparent)]"
       >
-        <section className="mb-4">
-          <div className="flex items-center justify-between pl-3">
-            <h2 className="text-sm font-medium text-muted">Bot</h2>
-            <IconButton label="Nuovo bot" small onClick={onNewBot}>
-              <Plus size={16} />
-            </IconButton>
-          </div>
-          {bots.length ? (
-            <ul className="space-y-0.5">
-              {bots.map((b) => (
-                <BotItem key={b.id} bot={b} active={b.id === activeBotId} onOpen={() => onOpenBot(b.id)} />
-              ))}
-            </ul>
-          ) : (
-            <button
-              type="button"
-              onClick={onNewBot}
-              className="press block w-full rounded-[18px] px-3 py-2 text-left text-[15px] text-muted hover:text-text"
-            >
-              Creane uno: lavora in background e ti scrive lui.
-            </button>
-          )}
-        </section>
+        {area === 'chat' && (
+          <section className="mb-4">
+            <div className="flex items-center justify-between pl-3">
+              <h2 className="text-sm font-medium text-muted">Bot</h2>
+              <IconButton label="Nuovo bot" small onClick={onNewBot}>
+                <Plus size={16} />
+              </IconButton>
+            </div>
+            {bots.length ? (
+              <ul className="space-y-0.5">
+                {bots.map((b) => (
+                  <BotItem key={b.id} bot={b} active={b.id === activeBotId} onOpen={() => onOpenBot(b.id)} />
+                ))}
+              </ul>
+            ) : (
+              <button
+                type="button"
+                onClick={onNewBot}
+                className="press block w-full rounded-[18px] px-3 py-2 text-left text-[15px] text-muted hover:text-text"
+              >
+                Creane uno: lavora in background e ti scrive lui.
+              </button>
+            )}
+          </section>
+        )}
 
-        {mounted && !chats.length && (
+        {mounted && !(area === 'chat' ? chats : code).length && (
           <p className="px-3 pt-2 text-[15px] text-muted">Le tue sessioni compariranno qui.</p>
         )}
-        {[...groups].map(([label, items]) => (
-          <section key={label} className="mb-4">
-            <h2 className="px-3 pt-2 pb-1 text-sm font-medium text-muted">{label}</h2>
-            <ul className="space-y-0.5">
+        {mounted &&
+          area === 'chat' &&
+          byDay(chats).map(([label, items]) => (
+            <Day key={label} label={label}>
               {items.map((c) => (
                 <Item
                   key={c.id}
-                  chat={c}
+                  title={c.title}
                   active={c.id === activeId}
-                  running={runningIds.has(c.id)}
                   onOpen={() => onOpen(c.id)}
                   onRename={(t) => onRename(c.id, t)}
                   onDelete={() => onDelete(c)}
-                />
+                >
+                  <Mark provider="openai" size={12} working={runningIds.has(c.id)} />
+                  <span className="truncate">{short(modelName('openai', c.config.openaiModel))}</span>
+                  <Mark provider="anthropic" size={12} working={runningIds.has(c.id)} />
+                  <span className="truncate">{short(modelName('anthropic', c.config.anthropicModel))}</span>
+                  <span className="ml-auto whitespace-nowrap">{shortDate(c.updatedAt)}</span>
+                </Item>
               ))}
-            </ul>
-          </section>
-        ))}
+            </Day>
+          ))}
+        {mounted &&
+          area === 'code' &&
+          byDay(code).map(([label, items]) => (
+            <Day key={label} label={label}>
+              {items.map((s) => (
+                <Item
+                  key={s.id}
+                  title={s.title}
+                  active={s.id === activeCodeId}
+                  onOpen={() => onOpenCode(s.id)}
+                  onRename={(t) => onRenameCode(s.id, t)}
+                  onDelete={() => onDeleteCode(s)}
+                >
+                  <Mark provider={s.config.provider} size={12} working={!!s.runningId && !s.asking} />
+                  {s.asking ? (
+                    <span className="truncate font-medium text-text">Aspetta il tuo permesso</span>
+                  ) : (
+                    <span className="truncate">{folderName(s.config.folder)}</span>
+                  )}
+                  <span className="ml-auto whitespace-nowrap">{shortDate(s.updatedAt)}</span>
+                </Item>
+              ))}
+            </Day>
+          ))}
       </nav>
 
       <button
@@ -139,6 +188,26 @@ export function Sidebar({
         <Settings size={18} className="shrink-0 text-muted" />
       </button>
     </div>
+  );
+}
+
+const short = (name: string) => name.replace(/^(Claude|GPT)[- ]/, '');
+
+function byDay<T extends { updatedAt: number }>(list: T[]): [string, T[]][] {
+  const groups = new Map<string, T[]>();
+  for (const x of list) {
+    const day = dayGroup(x.updatedAt);
+    groups.set(day, [...(groups.get(day) ?? []), x]);
+  }
+  return [...groups];
+}
+
+function Day({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section className="mb-4">
+      <h2 className="px-3 pt-2 pb-1 text-sm font-medium text-muted">{label}</h2>
+      <ul className="space-y-0.5">{children}</ul>
+    </section>
   );
 }
 
@@ -169,26 +238,27 @@ function BotItem({ bot, active, onOpen }: { bot: BotSummary; active: boolean; on
 }
 
 function Item({
-  chat,
+  title,
   active,
-  running,
   onOpen,
   onRename,
   onDelete,
+  children,
 }: {
-  chat: ChatSummary;
+  title: string;
   active: boolean;
-  running: boolean;
   onOpen: () => void;
   onRename: (title: string) => void;
   onDelete: () => void;
+  /** Seconda riga. */
+  children: ReactNode;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
 
   if (draft !== null) {
     const save = () => {
       const t = draft.trim();
-      if (t && t !== chat.title) onRename(t);
+      if (t && t !== title) onRename(t);
       setDraft(null);
     };
     return (
@@ -211,7 +281,6 @@ function Item({
     );
   }
 
-  const short = (name: string) => name.replace(/^(Claude|GPT)[- ]/, '');
   return (
     <li className={cx('group relative rounded-[18px]', active ? 'bg-fill-strong' : 'hover:bg-fill')}>
       <button
@@ -221,21 +290,17 @@ function Item({
         className="press block w-full rounded-[18px] px-3 py-2.5 text-left"
       >
         <span className="block truncate text-[15px] group-focus-within:pr-16 group-hover:pr-16 pointer-coarse:pr-16">
-          {chat.title}
+          {title}
         </span>
         <span className="mt-0.5 flex items-center gap-2 text-[13px] text-muted">
-          <Mark provider="openai" size={12} working={running} />
-          <span className="truncate">{short(modelName('openai', chat.config.openaiModel))}</span>
-          <Mark provider="anthropic" size={12} working={running} />
-          <span className="truncate">{short(modelName('anthropic', chat.config.anthropicModel))}</span>
-          <span className="ml-auto whitespace-nowrap">{shortDate(chat.updatedAt)}</span>
+          {children}
         </span>
       </button>
       <span className="absolute top-1.5 right-1.5 flex opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
-        <IconButton label={`Rinomina “${chat.title}”`} small onClick={() => setDraft(chat.title)}>
+        <IconButton label={`Rinomina “${title}”`} small onClick={() => setDraft(title)}>
           <Pencil size={15} />
         </IconButton>
-        <IconButton label={`Elimina “${chat.title}”`} small onClick={onDelete}>
+        <IconButton label={`Elimina “${title}”`} small onClick={onDelete}>
           <Trash2 size={15} />
         </IconButton>
       </span>

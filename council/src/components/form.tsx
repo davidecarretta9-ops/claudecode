@@ -66,14 +66,21 @@ export function Segmented({
   value,
   onChange,
   options,
+  label,
 }: {
   value: string;
   onChange: (id: string) => void;
   options: { id: string; label: string }[];
+  /** Per chi usa un lettore di schermo, quando non c'è già un titolo. */
+  label?: string;
 }) {
   const name = useId();
   return (
-    <div className="relative flex max-w-md rounded-full bg-black/25 p-1 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]">
+    <div
+      role={label && 'radiogroup'}
+      aria-label={label}
+      className="relative flex max-w-md rounded-full bg-black/25 p-1 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
+    >
       {/* La pillola è una sola e scivola sull'opzione scelta. */}
       <span
         aria-hidden

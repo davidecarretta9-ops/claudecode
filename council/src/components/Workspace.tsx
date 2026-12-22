@@ -8,26 +8,30 @@ import { api, ApiError, errorText } from '@/lib/api';
 import { DEFAULT_CONFIG, EFFORT_LABEL, modelName, MODES, parseConfig } from '@/lib/catalog';
 import { DEMO_QUESTION } from '@/lib/demo-question';
 import type { BotSummary } from '@/lib/bots';
+import type { CodeSessionSummary } from '@/lib/code';
 import type { NoticeCode, Social } from '@/lib/social';
 import type { ChatSummary, Provider, SessionConfig, User } from '@/lib/types';
 import { BotDialog, type BotPatch } from './BotDialog';
 import { BotRoom } from './BotRoom';
+import { CodeRoom } from './CodeRoom';
 import { Composer } from './Composer';
 import { ConfigDialog } from './ConfigDialog';
 import { Lights } from './Lights';
 import { glide } from './motion';
 import { Settings } from './Settings';
-import { Sidebar } from './Sidebar';
+import { Sidebar, type Area } from './Sidebar';
 import { TurnView } from './TurnView';
 import { Button, cx, Dialog, IconButton, Logo, Mark } from './ui';
 import { useBots } from './useBots';
 import { useChats } from './useChats';
+import { useCode } from './useCode';
 import { useFollow } from './useFollow';
 
 type OpenDialog =
   | { kind: 'config'; editing: boolean; sendAfter?: boolean }
   | { kind: 'settings' }
   | { kind: 'delete'; chat: ChatSummary }
+  | { kind: 'delete-code'; session: CodeSessionSummary }
   | { kind: 'bot'; id?: string }
   | { kind: 'delete-bot'; bot: BotSummary }
   | null;
@@ -45,6 +49,8 @@ export function Workspace({
   onUser,
   initialChats,
   initialBots,
+  initialCode,
+  codeBlocked,
   socials,
   notice,
 }: {
@@ -52,6 +58,8 @@ export function Workspace({
   onUser: (u: User) => void;
   initialChats: ChatSummary[];
   initialBots: BotSummary[];
+  initialCode: CodeSessionSummary[];
+  codeBlocked: string | null;
   socials: Record<Social, boolean>;
   notice: NoticeCode | null;
 }) {
@@ -59,6 +67,8 @@ export function Workspace({
   const pathname = usePathname();
   const activeId = /^\/c\/([^/]+)/.exec(pathname)?.[1] ?? null;
   const activeBotId = /^\/b\/([^/]+)/.exec(pathname)?.[1] ?? null;
+  const area: Area = /^\/code(\/|$)/.test(pathname) ? 'code' : 'chat';
+  const activeCodeId = /^\/code\/([^/]+)/.exec(pathname)?.[1] ?? null;
   const chat = chats.find((c) => c.id === activeId);
   const list = activeId ? turns[activeId] : undefined;
 
@@ -76,10 +86,11 @@ export function Workspace({
   const config = activeId ? chat?.config : draft;
   const loaded = !!list;
 
-  const go = useCallback((path: string) => {
+  /** `keepSidebar`: su telefono la barra resta aperta, per scegliere subito una sessione. */
+  const go = useCallback((path: string, keepSidebar = false) => {
     if (window.location.pathname !== path) window.history.pushState(null, '', path);
     setError('');
-    setSidebar((s) => ({ ...s, mobile: false }));
+    if (!keepSidebar) setSidebar((s) => ({ ...s, mobile: false }));
   }, []);
 
   const openBot = useCallback((id: string) => go(`/b/${id}`), [go]);
@@ -89,6 +100,11 @@ export function Workspace({
     openBot,
   );
   const bot = bots.find((b) => b.id === activeBotId);
+  const code = useCode(initialCode);
+  const codeSession = code.sessions.find((s) => s.id === activeCodeId);
+  useEffect(() => {
+    if (activeCodeId && !codeSession) window.history.replaceState(null, '', '/code');
+  }, [activeCodeId, codeSession]);
   useEffect(() => {
     if (activeBotId && !bot) window.history.replaceState(null, '', '/'); // eliminato, o indirizzo sbagliato
   }, [activeBotId, bot]);
@@ -194,11 +210,13 @@ export function Workspace({
   // Si riparte dall'ultima configurazione usata, se i suoi modelli esistono ancora.
   const suggested = parseConfig(config) ?? parseConfig(chats[0]?.config) ?? DEFAULT_CONFIG;
   const empty = !activeId;
+  /** Sessione di codice con un lavoro in corso, in primo piano. */
+  const coding = !!codeSession?.runningId;
   const editedBot = dialog?.kind === 'bot' && dialog.id ? bots.find((b) => b.id === dialog.id) : undefined;
 
   return (
     <div className="h-dvh overflow-hidden">
-      <Lights mood={running ? 'live' : empty && !bot ? 'idle' : 'calm'} />
+      <Lights mood={running || coding ? 'live' : empty && !bot && !codeSession ? 'idle' : 'calm'} />
 
       {/* Barra laterale: lastra che galleggia a sinistra; su telefono sta sopra la pagina */}
       <div
@@ -218,6 +236,13 @@ export function Workspace({
         )}
       >
         <Sidebar
+          area={area}
+          onArea={(a) => go(a === 'code' ? '/code' : '/', true)}
+          code={code.sessions}
+          activeCodeId={activeCodeId}
+          onOpenCode={(id) => go(`/code/${id}`)}
+          onRenameCode={(id, title) => attempt(() => code.update(id, { title }))}
+          onDeleteCode={(session) => setDialog({ kind: 'delete-code', session })}
           chats={chats}
           activeId={activeId}
           runningIds={runningIds}
@@ -227,7 +252,7 @@ export function Workspace({
           onNewBot={() => setDialog({ kind: 'bot' })}
           user={user}
           onOpen={(id) => go(`/c/${id}`)}
-          onNew={newSession}
+          onNew={() => (area === 'code' ? go('/code') : newSession())}
           onRename={(id, title) => attempt(async () => replaceChat((await api.updateChat(id, { title })).chat))}
           onDelete={(c) => setDialog({ kind: 'delete', chat: c })}
           onSettings={openSettings}
@@ -236,7 +261,23 @@ export function Workspace({
       </aside>
 
       <main className={cx('relative h-full', sidebar.desktop && 'md:ml-[18.75rem]')}>
-        {bot ? (
+        {area === 'code' ? (
+          <CodeRoom
+            key={activeCodeId ?? 'nuova'}
+            session={codeSession}
+            tasks={activeCodeId ? code.tasks[activeCodeId] : undefined}
+            sessions={code.sessions}
+            user={user}
+            blocked={codeBlocked}
+            sidebarOpen={sidebar.desktop}
+            onSidebar={() => toggleSidebar(true)}
+            onSettings={openSettings}
+            onLoad={code.load}
+            onStart={async (config, prompt) => go(`/code/${await code.start(config, prompt)}`)}
+            onSend={code.send}
+            onUpdate={code.update}
+          />
+        ) : bot ? (
           <BotRoom
             key={bot.id}
             bot={bot}
@@ -400,6 +441,38 @@ export function Workspace({
           }
         >
           <p className="text-muted">Messaggi, appunti e promemoria verranno eliminati. Non si può annullare.</p>
+        </Dialog>
+      )}
+      {dialog?.kind === 'delete-code' && (
+        <Dialog
+          title="Eliminare la sessione?"
+          width="max-w-md"
+          onClose={() => setDialog(null)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setDialog(null)}>
+                Annulla
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const { id } = dialog.session;
+                  setDialog(null);
+                  void attempt(async () => {
+                    await code.remove(id);
+                    if (id === activeCodeId) go('/code');
+                  });
+                }}
+              >
+                Elimina
+              </Button>
+            </>
+          }
+        >
+          <p className="text-muted">
+            “{dialog.session.title}” verrà eliminata e l’eventuale lavoro in corso interrotto. I file della cartella
+            restano come sono adesso.
+          </p>
         </Dialog>
       )}
       {dialog?.kind === 'delete' && (

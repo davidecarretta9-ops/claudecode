@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { applyEvent } from '@/lib/turn';
 import type { ChatSummary, Turn, TurnEvent } from '@/lib/types';
+import { followStream } from './stream';
 
 type StreamMessage = TurnEvent | { type: 'snapshot'; turn: Turn };
 
@@ -26,38 +27,13 @@ export function useChats(initial: ChatSummary[]) {
   const follow = useCallback(
     (chatId: string, turnId: string) => {
       if (streams.current.has(turnId)) return;
-      const source = new EventSource(`/api/turns/${turnId}/stream`);
-      let queue: StreamMessage[] = [];
-      let timer: ReturnType<typeof setTimeout> | undefined;
-
-      // I frammenti arrivano a decine al secondo: si applicano a gruppi per non sovraccaricare la pagina.
-      const flush = () => {
-        clearTimeout(timer);
-        timer = undefined;
-        const batch = queue;
-        queue = [];
-        if (!batch.length) return;
-        patchTurn(chatId, turnId, (t) => batch.reduce((s, m) => (m.type === 'snapshot' ? m.turn : applyEvent(s, m)), t));
-      };
-      const close = () => {
-        source.close();
-        flush();
-        streams.current.delete(turnId);
-      };
+      const close = followStream<StreamMessage>(`/api/turns/${turnId}/stream`, {
+        onBatch: (batch) =>
+          patchTurn(chatId, turnId, (t) => batch.reduce((s, m) => (m.type === 'snapshot' ? m.turn : applyEvent(s, m)), t)),
+        onClose: () => streams.current.delete(turnId),
+        onLost: () => void loadRef.current(chatId).catch(() => {}),
+      });
       streams.current.set(turnId, close);
-
-      source.onmessage = (e) => {
-        const msg = JSON.parse(e.data) as StreamMessage;
-        queue.push(msg);
-        if (msg.type === 'end') close();
-        else timer ??= setTimeout(flush, 50);
-      };
-      source.onerror = () => {
-        // CONNECTING: il browser sta già riprovando. CLOSED: la discussione è finita, si rilegge dal server.
-        if (source.readyState !== EventSource.CLOSED) return;
-        close();
-        void loadRef.current(chatId).catch(() => {});
-      };
     },
     [patchTurn],
   );

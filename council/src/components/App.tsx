@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { NoticeCode, Social } from '@/lib/social';
 import type { BotSummary } from '@/lib/bots';
+import type { CodeSessionSummary } from '@/lib/code';
 import type { ChatSummary, User } from '@/lib/types';
 import { AuthScreen } from './AuthScreen';
 import { Onboarding } from './Onboarding';
@@ -13,12 +14,17 @@ export function App({
   initialUser,
   initialChats,
   initialBots,
+  initialCode,
+  codeBlocked,
   socials,
   notice,
 }: {
   initialUser: User | null;
   initialChats: ChatSummary[];
   initialBots: BotSummary[];
+  initialCode: CodeSessionSummary[];
+  /** Perché la modalità Codice non è disponibile, oppure null. */
+  codeBlocked: string | null;
   /** Accessi esterni configurati sul server. */
   socials: Record<Social, boolean>;
   /** Esito dell'ultimo accesso con Google o GitHub. */
@@ -40,6 +46,8 @@ export function App({
       onUser={setUser}
       initialChats={initialChats}
       initialBots={initialBots}
+      initialCode={initialCode}
+      codeBlocked={codeBlocked}
       socials={socials}
       notice={notice}
     />

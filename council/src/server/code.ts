@@ -1,0 +1,221 @@
+import { randomUUID } from 'node:crypto';
+import { readdir, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { COMPANY_NAME } from '@/lib/catalog';
+import { AGENT_NAME, applyCodeEvent, folderName, type Ask, type CodeConfig, type CodeEvent, type CodeSession, type CodeSessionSummary, type CodeTask } from '@/lib/code';
+import { titleFrom } from '@/lib/turn';
+import type { AppError } from '@/lib/types';
+import { workFolder } from './code-access';
+import { agentsDir, claudeAgent, codexAgent, type Agent, type Answer } from './code-agents';
+import { demoAgent } from './code-demo';
+import {
+  deleteCodeSession,
+  getAgentMemory,
+  getUser,
+  insertCodeSession,
+  listCodeSessions,
+  saveCodeSession,
+  saveCodeTask,
+  setAgentMemory,
+  touchCodeSession,
+} from './db';
+import { CouncilError } from './errors';
+import { HttpError } from './http';
+import { loadKey } from './keys';
+
+// Come le discussioni, i lavori girano sul server: se chiudi la pagina vanno avanti.
+
+interface Run {
+  task: CodeTask;
+  abort: AbortController;
+  listeners: Set<(ev: CodeEvent) => void>;
+  answer?: { id: string; resolve: (a: Answer) => void };
+  savedAt: number;
+  /** Si risolve quando l'agente si è davvero fermato. */
+  done?: Promise<void>;
+}
+
+const g = globalThis as unknown as { __councilCode?: Map<string, Run> };
+const runs = (g.__councilCode ??= new Map<string, Run>());
+
+const MAX_RUNNING = 3;
+const SAVE_EVERY = 2000;
+
+export const liveTask = (id: string): CodeTask | undefined => runs.get(id)?.task;
+const runOf = (sessionId: string) => [...runs.values()].find((r) => r.task.sessionId === sessionId);
+
+export function summaryOf(s: CodeSession): CodeSessionSummary {
+  const run = runOf(s.id);
+  return { ...s, runningId: run?.task.id, asking: !!run?.task.ask };
+}
+export const codeSummaries = (userId: string) => listCodeSessions(userId).map(summaryOf);
+
+/** Una cartella dentro l'altra: due agenti si pesterebbero i piedi. */
+const overlap = (a: string, b: string) => a === b || a.startsWith(b + path.sep) || b.startsWith(a + path.sep);
+
+function agentFor(userId: string, config: CodeConfig): { agent: Agent; apiKey: string; demo: boolean } {
+  if (getUser(userId)?.demo) return { agent: demoAgent, apiKey: '', demo: true };
+  const apiKey = loadKey(userId, config.provider);
+  if (!apiKey) {
+    throw new HttpError(
+      409,
+      `Per usare ${AGENT_NAME[config.provider]} serve la chiave API di ${COMPANY_NAME[config.provider]}. Aggiungila dalle impostazioni o attiva la modalità demo.`,
+    );
+  }
+  return { agent: config.provider === 'anthropic' ? claudeAgent : codexAgent, apiKey, demo: false };
+}
+
+/** Controlla tutto prima di creare qualcosa: un errore non deve lasciare sessioni vuote. */
+function prepare(userId: string, sessionId: string | null, config: CodeConfig) {
+  const chosen = agentFor(userId, config);
+  const folder = workFolder(config.folder);
+  if (sessionId && runOf(sessionId)) throw new HttpError(409, 'L’agente sta ancora lavorando. Aspetta che finisca o interrompilo.');
+  if (runs.size >= MAX_RUNNING) throw new HttpError(409, `Ci sono già ${MAX_RUNNING} lavori in corso. Aspetta che uno finisca.`);
+  if ([...runs.values()].some((r) => !r.task.demo && !chosen.demo && overlap(r.task.config.folder, folder))) {
+    throw new HttpError(409, `Un altro agente sta già lavorando in “${folderName(folder)}”. Aspetta che finisca.`);
+  }
+  return { ...chosen, config: { ...config, folder } };
+}
+
+export function startSession(userId: string, raw: CodeConfig, prompt: string) {
+  const ready = prepare(userId, null, raw);
+  const now = Date.now();
+  const session: CodeSession = { id: randomUUID(), title: titleFrom(prompt), config: ready.config, createdAt: now, updatedAt: now };
+  insertCodeSession(userId, session);
+  const task = start(session, prompt, ready);
+  return { session: summaryOf(session), task };
+}
+
+export function continueSession(userId: string, session: CodeSession, prompt: string) {
+  const task = start(session, prompt, prepare(userId, session.id, session.config));
+  touchCodeSession(session.id);
+  return { session: summaryOf({ ...session, updatedAt: Date.now() }), task };
+}
+
+/** Agente e cartella restano quelli iniziali: la memoria del lavoro dipende da loro. */
+export function configureSession(session: CodeSession, patch: { title?: string; config?: CodeConfig }): CodeSessionSummary {
+  const { config } = patch;
+  if (config && (config.provider !== session.config.provider || config.folder !== session.config.folder)) {
+    throw new HttpError(400, 'Per cambiare agente o cartella apri una nuova sessione.');
+  }
+  const next = { ...session, title: patch.title ?? session.title, config: config ?? session.config };
+  saveCodeSession(next);
+  return summaryOf(next);
+}
+
+function start(
+  session: CodeSession,
+  prompt: string,
+  { agent, apiKey, demo, config }: { agent: Agent; apiKey: string; demo: boolean; config: CodeConfig },
+): CodeTask {
+  const task: CodeTask = {
+    id: randomUUID(),
+    sessionId: session.id,
+    prompt,
+    config,
+    demo,
+    status: 'running',
+    items: [],
+    notices: [],
+    createdAt: Date.now(),
+  };
+  const run: Run = { task, abort: new AbortController(), listeners: new Set(), savedAt: Date.now() };
+  const { signal } = run.abort;
+  runs.set(task.id, run);
+  saveCodeTask(task);
+
+  const emit = (ev: CodeEvent) => {
+    if (runs.get(task.id) !== run) return; // già concluso
+    run.task = applyCodeEvent(run.task, ev);
+    // Un lavoro può avere centinaia di passaggi: su disco si salva ogni tanto e nei momenti importanti.
+    if (ev.type === 'end' || ev.type === 'ask' || Date.now() - run.savedAt > SAVE_EVERY) {
+      run.savedAt = Date.now();
+      saveCodeTask(run.task);
+    }
+    if (ev.type === 'end') {
+      touchCodeSession(session.id);
+      runs.delete(task.id);
+    }
+    for (const listener of run.listeners) listener(ev);
+  };
+
+  // Le richieste si mostrano una alla volta, anche se l'agente ne fa più d'una insieme.
+  let queue: Promise<unknown> = Promise.resolve();
+  const ask = (question: Omit<Ask, 'id'>): Promise<Answer> => {
+    const next = queue.then(async (): Promise<Answer> => {
+      if (signal.aborted) return { allow: false };
+      const id = randomUUID();
+      const answer = await new Promise<Answer>((resolve) => {
+        run.answer = { id, resolve };
+        signal.addEventListener('abort', () => resolve({ allow: false }), { once: true });
+        emit({ type: 'ask', ask: { ...question, id } });
+      });
+      run.answer = undefined;
+      emit({ type: 'ask', ask: null });
+      return answer;
+    });
+    queue = next;
+    return next;
+  };
+
+  run.done = (async () => {
+    let error: AppError | undefined;
+    try {
+      await agent({
+        config,
+        prompt,
+        apiKey,
+        memory: demo ? null : getAgentMemory(session.id),
+        signal,
+        emit,
+        ask,
+        remember: (memory) => setAgentMemory(session.id, memory),
+      });
+    } catch (e) {
+      if (!(e instanceof CouncilError)) console.error(e);
+      error = e instanceof CouncilError ? e.app : { code: 'internal', message: 'Errore imprevisto durante il lavoro.' };
+    }
+    const ms = Date.now() - task.createdAt;
+    if (signal.aborted) {
+      const message = 'Lavoro interrotto. Le modifiche già fatte restano nella cartella.';
+      emit({ type: 'end', status: 'stopped', error: { code: 'stopped', message }, ms });
+    } else emit({ type: 'end', status: error ? 'error' : 'done', error, ms });
+  })();
+  return task;
+}
+
+export function stopTask(id: string) {
+  runs.get(id)?.abort.abort();
+}
+
+/** Falso se la richiesta non c'è più, ad esempio perché ha già risposto un'altra scheda. */
+export function answerTask(id: string, askId: string, answer: Answer): boolean {
+  const pending = runs.get(id)?.answer;
+  if (!pending || pending.id !== askId) return false;
+  pending.resolve(answer);
+  return true;
+}
+
+export function followTask(id: string, listener: (ev: CodeEvent) => void) {
+  const run = runs.get(id);
+  if (!run) return null;
+  run.listeners.add(listener);
+  return { task: run.task, unfollow: () => run.listeners.delete(listener) };
+}
+
+export function removeSession(id: string) {
+  const run = runOf(id);
+  run?.abort.abort();
+  const memory = getAgentMemory(id);
+  deleteCodeSession(id);
+  if (memory) void forget(memory.id, run?.done).catch(console.error);
+}
+
+async function forget(memoryId: string, done?: Promise<void>) {
+  await done; // finché lavora, l'agente potrebbe riscriverli
+  // Gli agenti tengono una copia della conversazione: i file portano il suo identificativo nel nome.
+  const files = await readdir(agentsDir(), { recursive: true, withFileTypes: true }).catch(() => []);
+  for (const f of files) {
+    if (f.name.includes(memoryId)) await rm(path.join(f.parentPath, f.name), { recursive: true, force: true });
+  }
+}

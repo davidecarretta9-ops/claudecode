@@ -17,6 +17,8 @@ const csp = [
 /** @type {import('next').NextConfig} */
 export default {
   poweredByHeader: false,
+  // Contengono un programma da avviare: vanno usati come sono installati, non incorporati nella build.
+  serverExternalPackages: ['@anthropic-ai/claude-agent-sdk', '@openai/codex-sdk'],
   turbopack: { root: import.meta.dirname },
   async headers() {
     return [

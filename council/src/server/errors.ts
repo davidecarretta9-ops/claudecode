@@ -61,11 +61,15 @@ function codeOf(err: unknown): ErrorCode {
 
 export function toAppError(err: unknown, provider: Provider): AppError {
   if (err instanceof CouncilError) return err.app;
-  const name = PROVIDER_NAME[provider];
-  const company = COMPANY_NAME[provider];
   const code = codeOf(err);
   if (code === 'internal') console.error(err);
+  return appError(code, provider, err instanceof Error ? err.message : '');
+}
 
+/** L'errore spiegato all'utente. `detail` è il messaggio originale del provider. */
+export function appError(code: ErrorCode, provider: Provider, detail = ''): AppError {
+  const name = PROVIDER_NAME[provider];
+  const company = COMPANY_NAME[provider];
   const message: Record<ErrorCode, string> = {
     missing_key: `Manca la chiave API di ${company}. Aggiungila dalle impostazioni.`,
     invalid_key: `${company} non riconosce la chiave API. Aggiornala dalle impostazioni.`,
@@ -78,7 +82,7 @@ export function toAppError(err: unknown, provider: Provider): AppError {
     network: `Connessione con ${company} non riuscita.`,
     refusal: `${name} ha scelto di non rispondere a questa richiesta.`,
     too_long: `La conversazione è troppo lunga per ${name}. Apri una nuova sessione.`,
-    bad_request: `${company} ha rifiutato la richiesta: ${err instanceof Error ? err.message.slice(0, 300) : ''}`,
+    bad_request: `${company} ha rifiutato la richiesta: ${detail.slice(0, 300)}`,
     stopped: 'Discussione interrotta.',
     internal: `Errore imprevisto durante la risposta di ${name}.`,
   };

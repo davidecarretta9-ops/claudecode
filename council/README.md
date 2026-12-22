@@ -1,6 +1,6 @@
 # Council
 
-Fai una domanda difficile, ChatGPT e Claude ne discutono tra loro e ricevi una risposta sola.
+Fai una domanda difficile, ChatGPT e Claude ne discutono tra loro e ricevi una risposta sola. In più: bot che lavorano da soli e una modalità Codice, con Claude Agent o Codex che lavorano sui file del tuo computer.
 
 ## Avvio in locale
 
@@ -18,6 +18,8 @@ Apri <http://localhost:3000>, crea un account e scegli:
 - **le tue chiavi API**, per risposte vere.
 
 Per l'uso quotidiano è più veloce la versione ottimizzata: `npm run build`, poi `npm start`.
+
+`npm install` scarica circa 800 MB: sono i programmi di Claude Agent e Codex. Se non ti serve la modalità Codice usa `npm install --omit=optional`.
 
 L'avviso `SQLite is an experimental feature` che compare nel terminale è innocuo.
 
@@ -86,6 +88,31 @@ Da sapere:
 - Ogni controllo usa il tuo credito API. Ogni bot ha un limite di spesa mensile, 5 $ se non lo cambi. È calcolato sui prezzi di listino e non conta i lavori interrotti o falliti, quindi imposta un limite anche sui siti di OpenAI e Anthropic.
 - Se la chiave o il credito non funzionano, il bot si mette in pausa e te lo dice.
 
+## Codice
+
+In alto nella barra laterale scegli **Chat** o **Codice**. In Codice un agente lavora su una cartella del tuo computer: legge i file, li modifica e prova il risultato.
+
+1. Scegli l'agente: **Claude Agent**, lo stesso motore di Claude Code, oppure **Codex** di OpenAI.
+2. Scegli la cartella.
+3. Scegli cosa può fare e scrivi la richiesta.
+
+| | Claude Agent | Codex |
+|---|---|---|
+| Solo lettura | legge e basta | legge, può eseguire comandi che non modificano nulla |
+| Chiede prima | chiede prima di ogni modifica o comando | non disponibile |
+| Modifica da solo | modifica i file della cartella ed esegue comandi isolati, chiede per il resto | uguale, ma ciò che non è permesso gli è vietato |
+
+Da sapere:
+
+- **Usa Git nella cartella**, oppure fanne una copia: senza, le modifiche non si possono annullare. Con Git, il pulsante in alto a destra mostra tutto ciò che è cambiato.
+- **Costi:** usa il credito API, non gli abbonamenti ChatGPT o Claude. Un lavoro lungo fa molti passaggi e costa più di una domanda. Non c'è un limite di spesa in Council: impostalo sui siti di OpenAI e Anthropic.
+- **Chi può usarla:** solo il primo account creato e solo da `http://localhost`. Si cambia con `COUNCIL_OWNER` e `COUNCIL_CODE` (vedi `.env.example`).
+- **Protezioni:** i comandi non possono scrivere fuori dalla cartella (tranne nelle cartelle temporanee) e non vedono le chiavi API, i dati di Council e le cartelle più comuni con password (`.ssh`, `.aws`…). Possono però leggere altri file del computer. È una protezione in più, non una garanzia: non usarla su progetti di cui non ti fidi.
+- **Su Linux** Claude Agent può isolare i comandi solo se installi `bubblewrap` e `socat`. Senza, chiede il permesso per ognuno. Su macOS non serve nulla.
+- Legge `CLAUDE.md` (Claude) e `AGENTS.md` (Codex) della cartella. Non usa le tue impostazioni personali di Claude Code o Codex, né le loro estensioni.
+- Fino a 3 lavori insieme, mai due nella stessa cartella. Se chiudi la pagina continuano; se spegni il server si fermano.
+- In modalità demo il lavoro è simulato e non tocca i file.
+
 ## Come funziona
 
 ```
@@ -122,6 +149,7 @@ src/
     task.ts        scelta automatica di chi scrive la risposta
     turn.ts        stato di una discussione
     bots.ts        orari, limiti e formato delle risposte dei bot
+    code.ts        stato e permessi della modalità Codice
   instrumentation.ts   avvia la sveglia dei bot insieme al server
   server/        solo server
     council.ts     regia della discussione
@@ -131,6 +159,10 @@ src/
     runs.ts        discussioni in corso
     bots.ts        lavoro dei bot e sveglia
     bot-prompts.ts, bot-providers.ts, bot-demo.ts
+    code.ts        lavori della modalità Codice
+    code-agents.ts Claude Agent e Codex
+    code-access.ts chi può usarla e su quali cartelle
+    code-demo.ts   lavoro simulato
     oauth.ts       accesso con Google e GitHub
     db.ts, crypto.ts, keys.ts, http.ts
 tests/
@@ -156,6 +188,7 @@ I livelli Basso, Medio e Alto diventano `reasoning.effort` per OpenAI e `output_
 
 ## Pubblicarla online
 
+- La modalità Codice resta spenta: lavorerebbe sui file del server. Lasciala così.
 - Serve un server sempre acceso con disco permanente e **un solo processo**: un VPS, oppure un contenitore con un volume. Le piattaforme serverless come Vercel non vanno bene senza sostituire SQLite e `runs.ts`.
 - Usa HTTPS e imposta `COUNCIL_SECRET` (vedi `.env.example`).
 - Per l'accesso con Google e GitHub imposta `COUNCIL_URL` e registra gli indirizzi di ritorno del sito pubblico. Per GitHub conviene creare una seconda app, separata da quella di prova.
@@ -166,11 +199,12 @@ I livelli Basso, Medio e Alto diventano `reasoning.effort` per OpenAI e `output_
 - Non c'è il recupero della password.
 - I costi sono stime. Non considerano i prezzi maggiorati che alcuni modelli applicano ai testi molto lunghi.
 - Non si possono allegare file.
+- La modalità Codice non è provata su Windows.
 
 ## Controlli
 
 ```bash
-npm test            # motore, bot, provider, accessi, errori, cifratura
+npm test            # motore, bot, codice, provider, accessi, errori, cifratura
 npm run typecheck
 ```
 

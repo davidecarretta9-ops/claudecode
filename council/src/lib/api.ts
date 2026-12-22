@@ -1,4 +1,5 @@
 import type { BotConfig, BotEntry, BotSummary } from './bots';
+import type { CodeConfig, CodeSessionSummary, CodeTask } from './code';
 import type { Social } from './social';
 import type { ChatSummary, Provider, SessionConfig, Turn, User } from './types';
 
@@ -32,6 +33,8 @@ export const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Rich
 type UserRes = { user: User };
 type BotRes = { bot: BotSummary };
 type BotThread = { bot: BotSummary; entries: BotEntry[] };
+type CodeRes = { session: CodeSessionSummary };
+export type FolderList = { path: string; parent: string | null; usable: boolean; git: boolean; folders: string[] };
 const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export const api = {
@@ -63,4 +66,16 @@ export const api = {
   tellBot: (id: string, text: string) => call<BotThread>('POST', `/bots/${id}/messages`, { text }),
   botAction: (id: string, action: 'check' | 'retry' | 'stop' | 'read') =>
     call<BotThread>('POST', `/bots/${id}/actions`, { action }),
+  startCode: (config: CodeConfig, prompt: string) =>
+    call<CodeRes & { task: CodeTask }>('POST', '/code', { config, prompt }),
+  code: (id: string) => call<CodeRes & { tasks: CodeTask[] }>('GET', `/code/${id}`),
+  updateCode: (id: string, patch: { title?: string; config?: CodeConfig }) => call<CodeRes>('PATCH', `/code/${id}`, patch),
+  deleteCode: (id: string) => call('DELETE', `/code/${id}`),
+  continueCode: (id: string, prompt: string) =>
+    call<CodeRes & { task: CodeTask }>('POST', `/code/${id}/tasks`, { prompt }),
+  codeChanges: (id: string) => call<{ diff: string | null }>('GET', `/code/${id}/changes`),
+  stopCode: (taskId: string) => call('POST', `/code/tasks/${taskId}/stop`),
+  answerCode: (taskId: string, ask: string, answer: { allow: boolean; always?: boolean }) =>
+    call('POST', `/code/tasks/${taskId}/answer`, { ask, ...answer }),
+  folders: (path?: string) => call<FolderList>('GET', `/code/folders${path ? `?path=${encodeURIComponent(path)}` : ''}`),
 };
