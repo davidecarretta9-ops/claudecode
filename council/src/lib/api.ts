@@ -1,3 +1,4 @@
+import type { Social } from './social';
 import type { ChatSummary, Provider, SessionConfig, Turn, User } from './types';
 
 export class ApiError extends Error {
@@ -33,6 +34,7 @@ export const api = {
   login: (email: string, password: string) => call<UserRes>('POST', '/auth/login', { email, password }),
   register: (email: string, password: string) => call<UserRes>('POST', '/auth/register', { email, password }),
   logout: () => call('POST', '/auth/logout'),
+  unlinkSocial: (p: Social) => call<UserRes>('DELETE', `/auth/oauth/${p}`),
   updateMe: (patch: Partial<Pick<User, 'demo' | 'onboarded' | 'showMetrics'>>) => call<UserRes>('PATCH', '/me', patch),
   saveKey: (p: Provider, key: string) => call<UserRes>('PUT', `/keys/${p}`, { key }),
   checkKey: (p: Provider) => call('POST', `/keys/${p}`),

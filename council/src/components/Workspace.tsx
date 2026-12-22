@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { api, ApiError, errorText } from '@/lib/api';
 import { DEFAULT_CONFIG, EFFORT_LABEL, modelName, MODES, parseConfig } from '@/lib/catalog';
 import { DEMO_QUESTION } from '@/lib/demo-question';
+import type { NoticeCode, Social } from '@/lib/social';
 import type { ChatSummary, Provider, SessionConfig, User } from '@/lib/types';
 import { Composer } from './Composer';
 import { ConfigDialog } from './ConfigDialog';
@@ -33,17 +34,22 @@ export function Workspace({
   user,
   onUser,
   initialChats,
+  socials,
+  notice,
 }: {
   user: User;
   onUser: (u: User) => void;
   initialChats: ChatSummary[];
+  socials: Record<Social, boolean>;
+  notice: NoticeCode | null;
 }) {
   const { chats, turns, runningIds, load, addTurn, replaceChat, removeChat } = useChats(initialChats);
   const activeId = /^\/c\/([^/]+)/.exec(usePathname())?.[1] ?? null;
   const chat = chats.find((c) => c.id === activeId);
   const list = activeId ? turns[activeId] : undefined;
 
-  const [dialog, setDialog] = useState<OpenDialog>(null);
+  const [dialog, setDialog] = useState<OpenDialog>(notice ? { kind: 'settings' } : null);
+  const [settingsNotice, setSettingsNotice] = useState(notice);
   /** Configurazione confermata per una sessione che non ha ancora la prima domanda. */
   const [draft, setDraft] = useState<SessionConfig | null>(null);
   const [text, setText] = useState('');
@@ -286,7 +292,18 @@ export function Workspace({
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog?.kind === 'settings' && <Settings user={user} onUser={onUser} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'settings' && (
+        <Settings
+          user={user}
+          socials={socials}
+          notice={settingsNotice}
+          onUser={onUser}
+          onClose={() => {
+            setDialog(null);
+            setSettingsNotice(null);
+          }}
+        />
+      )}
       {dialog?.kind === 'delete' && (
         <Dialog
           title="Eliminare la sessione?"

@@ -4,16 +4,22 @@ import { LogOut } from 'lucide-react';
 import { useState } from 'react';
 import { api, errorText } from '@/lib/api';
 import { PROVIDERS } from '@/lib/catalog';
+import { SOCIAL_NAME, SOCIAL_NOTICE, SOCIALS, type NoticeCode, type Social } from '@/lib/social';
 import type { User } from '@/lib/types';
 import { KeyField, KeysNotice } from './KeyField';
+import { SocialIcon } from './SocialIcon';
 import { Button, Dialog, ErrorText, Switch } from './ui';
 
 export function Settings({
   user,
+  socials,
+  notice,
   onUser,
   onClose,
 }: {
   user: User;
+  socials: Record<Social, boolean>;
+  notice: NoticeCode | null;
   onUser: (u: User) => void;
   onClose: () => void;
 }) {
@@ -50,6 +56,39 @@ export function Settings({
           </div>
         </section>
 
+        <section>
+          <h3 className="mb-1 font-semibold">Accesso rapido</h3>
+          <ul className="divide-y divide-line">
+            {SOCIALS.map((p) => {
+              const linked = user.socials.includes(p);
+              return (
+                <li key={p} className="flex min-h-14 items-center gap-3 py-2">
+                  <SocialIcon social={p} />
+                  <span className="flex-1">
+                    {SOCIAL_NAME[p]}
+                    <span className="block text-sm text-muted">
+                      {linked ? 'Collegato' : socials[p] ? 'Non collegato' : 'Da configurare sul server'}
+                    </span>
+                  </span>
+                  {linked ? (
+                    <Button onClick={() => run(async () => onUser((await api.unlinkSocial(p)).user))}>Scollega</Button>
+                  ) : (
+                    socials[p] && (
+                      <Button onClick={() => window.location.assign(`/api/auth/oauth/${p}?collega=1`)}>Collega</Button>
+                    )
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {notice && (
+            <p role="status" className="mt-1 text-sm text-muted">
+              {SOCIAL_NOTICE[notice]}
+            </p>
+          )}
+          <ErrorText>{error}</ErrorText>
+        </section>
+
         <section className="space-y-3">
           <h3 className="font-semibold">Chiavi API</h3>
           {PROVIDERS.map((p) => (
@@ -73,7 +112,6 @@ export function Settings({
             onChange={(showMetrics) => update({ showMetrics })}
           />
         </section>
-        <ErrorText>{error}</ErrorText>
       </div>
     </Dialog>
   );

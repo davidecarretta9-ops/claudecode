@@ -9,7 +9,7 @@ export const POST = open(async (req) => {
   limitAttempts('register', 50);
   const id = randomUUID();
   if (!createUser(id, email, await hashPassword(password))) {
-    throw new HttpError(409, 'Esiste già un account con questa email. Accedi.');
+    throw new HttpError(409, 'Esiste già un account con questa email. Accedi nel modo che hai usato la prima volta.');
   }
   await startLogin(req, id);
   return Response.json({ user: getUser(id) });

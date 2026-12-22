@@ -23,15 +23,17 @@ export async function currentUserId(): Promise<string | null> {
   return token ? findLogin(sha256(token)) : null;
 }
 
+export const isHttps = (req: Request) =>
+  (req.headers.get('x-forwarded-proto') ?? new URL(req.url).protocol).startsWith('https');
+
 export async function startLogin(req: Request, userId: string) {
   const token = newToken();
   // Nel database finisce solo l'impronta del token.
   createLogin(sha256(token), userId, Date.now() + THIRTY_DAYS * 1000);
-  const https = (req.headers.get('x-forwarded-proto') ?? new URL(req.url).protocol).startsWith('https');
   (await cookies()).set(COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: https,
+    secure: isHttps(req),
     path: '/',
     maxAge: THIRTY_DAYS,
   });

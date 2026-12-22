@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { closeOpenSteps } from '@/lib/turn';
+import type { Social } from '@/lib/social';
 import type { ChatSummary, KeyInfo, Provider, SessionConfig, Turn, User } from '@/lib/types';
 
 export const dataDir = () => path.resolve(/* turbopackIgnore: true */ process.env.COUNCIL_DATA_DIR || 'data');
@@ -30,6 +31,13 @@ function db(): DatabaseSync {
       token_hash TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS identities (
+      provider TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      PRIMARY KEY (provider, subject),
+      UNIQUE (user_id, provider)
     );
     CREATE TABLE IF NOT EXISTS api_keys (
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -67,7 +75,7 @@ const run = (sql: string, ...args: (string | number)[]) => db().prepare(sql).run
 
 // ---------- Utenti e accessi ----------
 
-/** Restituisce false se l'email è già registrata. */
+/** Restituisce false se l'email è già registrata. Chi accede con Google o GitHub ha `passwordHash` vuoto. */
 export function createUser(id: string, email: string, passwordHash: string): boolean {
   return (
     run(
@@ -98,6 +106,8 @@ export function getUser(id: string): User | null {
     onboarded: !!r.onboarded,
     showMetrics: !!r.show_metrics,
     keys,
+    hasPassword: r.password_hash !== '',
+    socials: all('SELECT provider FROM identities WHERE user_id = ?', id).map((i) => i.provider as Social),
   };
 }
 
@@ -105,6 +115,25 @@ export function updateUser(id: string, patch: Partial<Pick<User, 'demo' | 'onboa
   if (patch.demo !== undefined) run('UPDATE users SET demo = ? WHERE id = ?', +patch.demo, id);
   if (patch.onboarded !== undefined) run('UPDATE users SET onboarded = ? WHERE id = ?', +patch.onboarded, id);
   if (patch.showMetrics !== undefined) run('UPDATE users SET show_metrics = ? WHERE id = ?', +patch.showMetrics, id);
+}
+
+export function findIdentity(provider: Social, subject: string): string | null {
+  const r = one('SELECT user_id FROM identities WHERE provider = ? AND subject = ?', provider, subject);
+  return r ? String(r.user_id) : null;
+}
+/** Restituisce false se l'account esterno, o l'utente per quel provider, è già collegato. */
+export function addIdentity(provider: Social, subject: string, userId: string): boolean {
+  return (
+    run(
+      'INSERT INTO identities (provider, subject, user_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+      provider,
+      subject,
+      userId,
+    ).changes === 1
+  );
+}
+export function removeIdentity(provider: Social, userId: string) {
+  run('DELETE FROM identities WHERE provider = ? AND user_id = ?', provider, userId);
 }
 
 export function createLogin(tokenHash: string, userId: string, expiresAt: number) {

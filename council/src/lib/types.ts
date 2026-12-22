@@ -1,5 +1,7 @@
 // Tipi condivisi tra server e interfaccia.
 
+import type { Social } from './social';
+
 export type Provider = 'openai' | 'anthropic';
 export type Effort = 'low' | 'medium' | 'high';
 export type Mode = 'debate' | 'devil';
@@ -111,6 +113,10 @@ export interface User {
   onboarded: boolean;
   showMetrics: boolean;
   keys: Record<Provider, KeyInfo | null>;
+  /** Falso per chi si è registrato con Google o GitHub. */
+  hasPassword: boolean;
+  /** Accessi esterni collegati. */
+  socials: Social[];
 }
 
 /** Eventi inviati dal server mentre i modelli lavorano. */

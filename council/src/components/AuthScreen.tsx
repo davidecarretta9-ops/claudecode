@@ -1,20 +1,32 @@
 'use client';
 
 import { Eye, EyeOff } from 'lucide-react';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent } from 'react';
 import { api, errorText } from '@/lib/api';
+import { SOCIAL_NAME, SOCIAL_NOTICE, SOCIALS, type NoticeCode, type Social } from '@/lib/social';
 import { validateCredentials } from '@/lib/validation';
+import { SocialIcon } from './SocialIcon';
 import { Button, ErrorText, IconButton, Logo } from './ui';
 
 const field =
   'h-11 w-full rounded-lg border border-line bg-side px-3 text-base placeholder:text-faint focus:border-faint aria-[invalid=true]:border-danger';
 
-export function AuthScreen({ onDone }: { onDone: () => void }) {
+export function AuthScreen({
+  socials,
+  notice,
+  onDone,
+}: {
+  socials: Record<Social, boolean>;
+  notice: NoticeCode | null;
+  onDone: () => void;
+}) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
-  const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>({});
+  const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>(
+    notice ? { form: SOCIAL_NOTICE[notice] } : {},
+  );
   const [busy, setBusy] = useState(false);
   const register = mode === 'register';
 
@@ -102,18 +114,9 @@ export function AuthScreen({ onDone }: { onDone: () => void }) {
         </div>
 
         <div className="space-y-2">
-          <Social label="Continua con Google">
-            <path
-              fill="currentColor"
-              d="M12.2 10.6v3.1h4.4c-.4 1.9-2 3.1-4.4 3.1a4.8 4.8 0 1 1 3.1-8.4l2.3-2.3A8 8 0 1 0 12.2 20c4.6 0 7.7-3.200 7.700-7.800 0-.6 0-1.100-.2-1.600z"
-            />
-          </Social>
-          <Social label="Continua con GitHub">
-            <path
-              fill="currentColor"
-              d="M12 3a9 9 0 0 0-2.850 17.540c.45.080.61-.2.61-.440v-1.530c-2.500.55-3.030-1.200-3.030-1.200-.41-1.040-1-1.320-1-1.320-.82-.56.060-.55.060-.55.9.060 1.380.93 1.380.93.8 1.380 2.100.98 2.620.75.080-.58.310-.98.570-1.200-2-.23-4.100-1-4.100-4.450 0-.98.35-1.790.93-2.420-.1-.22-.4-1.140.090-2.380 0 0 .75-.240 2.470.92a8.600 8.600 0 0 1 4.500 0c1.710-1.160 2.470-.92 2.470-.92.49 1.240.180 2.160.090 2.380.57.63.92 1.440.92 2.420 0 3.460-2.100 4.220-4.110 4.440.330.280.62.83.62 1.670v2.470c0 .240.160.530.620.440A9 9 0 0 0 12 3z"
-            />
-          </Social>
+          {SOCIALS.map((p) => (
+            <SocialButton key={p} social={p} enabled={socials[p]} />
+          ))}
         </div>
 
         <p className="mt-8 text-muted">
@@ -134,18 +137,18 @@ export function AuthScreen({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Social({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      disabled
-      className="flex h-11 w-full items-center gap-3 rounded-lg border border-line px-3 text-muted"
-    >
-      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden>
-        {children}
-      </svg>
-      {label}
-      <span className="ml-auto rounded bg-hover px-2 py-0.5 text-sm">Prossimamente</span>
+/** È un link e non una chiamata in pagina: porta il browser sul sito di Google o GitHub. */
+function SocialButton({ social, enabled }: { social: Social; enabled: boolean }) {
+  const style = 'flex h-11 w-full items-center gap-3 rounded-lg border border-line px-3';
+  const label = `Continua con ${SOCIAL_NAME[social]}`;
+  return enabled ? (
+    <a href={`/api/auth/oauth/${social}`} className={`${style} font-medium transition-colors hover:bg-hover`}>
+      <SocialIcon social={social} /> {label}
+    </a>
+  ) : (
+    <button type="button" disabled className={`${style} text-muted`}>
+      <SocialIcon social={social} /> {label}
+      <span className="ml-auto rounded bg-hover px-2 py-0.5 text-sm">Da configurare</span>
     </button>
   );
 }

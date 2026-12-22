@@ -30,6 +30,45 @@ L'avviso `SQLite is an experimental feature` che compare nel terminale è innocu
 
 ChatGPT Plus e Claude Pro **non** includono le API: serve un credito separato su entrambi i siti. Conviene impostare un limite di spesa mensile per ciascuno.
 
+## Accesso con Google e GitHub
+
+Facoltativo: email e password funzionano comunque. Puoi configurarne anche uno solo.
+
+Nella cartella `council` crea il file delle impostazioni, se non c'è già:
+
+```bash
+cp -n .env.example .env.local
+```
+
+**GitHub**
+
+1. Apri <https://github.com/settings/developers> → **OAuth Apps** → **New OAuth App**.
+2. Compila:
+   - *Homepage URL*: `http://localhost:3000`
+   - *Authorization callback URL*: `http://localhost:3000/api/auth/oauth/github/callback`
+3. Registra l'app, copia il **Client ID** e genera un **client secret**.
+
+**Google**
+
+1. Apri <https://console.cloud.google.com/auth/clients> e crea un progetto, se non ne hai uno.
+2. Se richiesto, completa la configurazione iniziale: nome dell'app, la tua email e pubblico **Esterno**.
+3. Crea un client di tipo **Applicazione web**.
+4. Tra gli **URI di reindirizzamento autorizzati** aggiungi `http://localhost:3000/api/auth/oauth/google/callback`.
+5. Copia **ID client** e **client secret**.
+
+Scrivi i valori in `.env.local`, togliendo il `#` a inizio riga, poi riavvia l'app:
+
+```
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+GITHUB_CLIENT_ID=...
+GITHUB_CLIENT_SECRET=...
+```
+
+- Gli indirizzi devono coincidere esattamente. Usa `localhost`, non `127.0.0.1`, e la porta 3000.
+- Council chiede solo l'email e non conserva i permessi ricevuti.
+- Se hai già un account con password e la stessa email, entra con la password e collega Google o GitHub da **Impostazioni**. Non succede in automatico, perché Council non verifica le email di chi si registra con la password.
+
 ## Come funziona
 
 ```
@@ -71,6 +110,7 @@ src/
     providers.ts   chiamate a OpenAI e Anthropic
     demo.ts        discussione simulata
     runs.ts        discussioni in corso
+    oauth.ts       accesso con Google e GitHub
     db.ts, crypto.ts, keys.ts, http.ts
 tests/
 ```
@@ -95,6 +135,7 @@ I livelli Basso, Medio e Alto diventano `reasoning.effort` per OpenAI e `output_
 
 - Serve un server sempre acceso con disco permanente e **un solo processo**: un VPS, oppure un contenitore con un volume. Le piattaforme serverless come Vercel non vanno bene senza sostituire SQLite e `runs.ts`.
 - Usa HTTPS e imposta `COUNCIL_SECRET` (vedi `.env.example`).
+- Per l'accesso con Google e GitHub imposta `COUNCIL_URL` e registra gli indirizzi di ritorno del sito pubblico. Per GitHub conviene creare una seconda app, separata da quella di prova.
 - Chiunque raggiunga l'indirizzo può creare un account. Ognuno usa solo le proprie chiavi, ma se l'app è solo per te mettila dietro una VPN o una password del proxy.
 
 ## Limiti noti
@@ -106,7 +147,7 @@ I livelli Basso, Medio e Alto diventano `reasoning.effort` per OpenAI e `output_
 ## Controlli
 
 ```bash
-npm test            # motore, provider, errori, cifratura
+npm test            # motore, provider, accessi, errori, cifratura
 npm run typecheck
 ```
 
