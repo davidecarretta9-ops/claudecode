@@ -138,6 +138,7 @@ export function setActive(id: string, active: boolean) {
   patchBot(id, (b) => ({
     active,
     problem: undefined,
+    retries: 0,
     nextCheckAt: active ? nextCheck(b.schedule, b.timezone, Date.now()) : null,
   }));
 }
@@ -361,7 +362,7 @@ async function work(
     const enough = !!heard && (kind === 'check' ? !heard.message && !!heard.quiet : !!heard.message);
     const found = kind === 'check' && tried && !enough ? tried.text.replace(PASS, '').trim() : '';
     if (tried && !enough) job.doing = FIRST_STEP[kind];
-    const result = enough ? { ...tried!, steps: [], notices: [] } : await full(found ? withFindings(task, found) : task);
+    const result: Awaited<ReturnType<typeof answerTogether>> = enough ? { ...tried!, steps: [], notices: [], model: light! } : await full(found ? withFindings(task, found) : task);
     // Le pagine trovate al primo giro contano se la risposta le cita.
     const sources = [...result.sources, ...(enough ? [] : (tried?.sources ?? [])).filter((s) => result.text.includes(s.url) && !result.sources.some((r) => r.url === s.url))];
 
@@ -400,7 +401,7 @@ async function work(
         text: reply.message || reply.quiet || (quiet ? 'Nessuna novità.' : 'Fatto.'),
         ...(quiet && { quiet }),
         sources,
-        ...(enough && { model: light! }),
+        ...(result.model && { model: result.model }),
         ...(set.length && { reminders: set }),
         ...(notices.length && { notice: notices.join(' ') }),
         ...(result.steps.length && { steps: result.steps }),

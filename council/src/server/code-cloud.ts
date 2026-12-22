@@ -45,7 +45,6 @@ const WRITES = new Set<CodeStep['kind'] | undefined>([undefined, 'work', 'join',
 /** L'avvio di Claude accetta al massimo 65.536 caratteri. */
 const MAX_PROMPT: Record<Provider, number> = { anthropic: 48_000, openai: 120_000 };
 
-/** L'ultima cosa scritta: è la risposta per l'utente. */
 /** Gli ultimi lavori di una sessione, per chi non li ricorda. */
 export const inShort = (tasks: CodeTask[]) =>
   tasks
@@ -53,6 +52,7 @@ export const inShort = (tasks: CodeTask[]) =>
     .map((t) => `Richiesta: ${clip(t.prompt, 2000)}\nRisposta: ${clip(finalText(t), 3000)}`)
     .join('\n\n');
 
+/** L'ultima cosa scritta: è la risposta per l'utente. */
 export function finalText(task: CodeTask): string {
   // Il controllo e il piano parlano al collega, non all'utente.
   const answers = new Set((task.steps ?? []).filter((s) => ['work', 'join', 'fix', 'answer'].includes(s.kind)).map((s) => s.id));

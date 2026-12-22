@@ -58,10 +58,10 @@ export type Agent = (call: AgentCall) => Promise<void>;
 // ---------- In comune ----------
 
 // A ogni passaggio l'agente rilegge tutta la conversazione: oltre questa misura la riassume, invece di trascinarla.
-const COMPACT_AT = 100_000;
+const COMPACT_AT = 80_000;
 /** Quanto si rilegge di un comando che scrive molto. */
-const OUTPUT_CHARS = 16_000;
-const OUTPUT_TOKENS = 5_000;
+const OUTPUT_CHARS = 10_000;
+const OUTPUT_TOKENS = 3_000;
 
 const NOTE = `Rispondi nella lingua dell'utente e con parole semplici: chi legge può non essere uno sviluppatore.
 Scrivi poco. Mentre lavori non commentare i singoli passaggi. Il resoconto finale va da 1 a 4 frasi brevi: cosa è cambiato, se l'hai provato, cosa resta da fare. Niente elenchi di file, codice, titoli o ripetizioni della richiesta. Se è una domanda, rispondi in modo diretto e breve. Scrivi di più solo se l'utente lo chiede.

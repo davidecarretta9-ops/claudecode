@@ -20,16 +20,16 @@ const handOff = (other: Provider) => `Chiudi con un riassunto per ${AGENT_NAME[o
 
 const FORMAT = `Chiudi con questo blocco, scritto esattamente in questo formato:
 <divisione>
-{"parti": [{"chi": "Claude", "cosa": "descrizione breve", "file": ["percorso/file"]}, {"chi": "Codex", "cosa": "descrizione breve", "file": ["altro/percorso"]}], "prima": null, "controllo": true}
+{"parti": [{"chi": "Claude", "cosa": "descrizione breve", "file": ["percorso/file"]}, {"chi": "Codex", "cosa": "descrizione breve", "file": ["altro/percorso"]}], "prima": "Claude", "controllo": false}
 </divisione>
 - "cosa" la legge anche l’utente: una frase breve e semplice, nella sua lingua.
 - "file" elenca tutti i file o le cartelle che quella parte crea o modifica, con il percorso dalla cartella di lavoro.
-- "prima" è null se potete lavorare nello stesso momento. Scrivi "Claude" o "Codex" solo se l’altro non può cominciare finché quella parte non è finita.
+- "prima" è chi comincia, "Claude" o "Codex". È null solo se lavorate nello stesso momento.
 - "controllo" è false se il lavoro è piccolo e facile, o se una prova del progetto basta a confermarla. È true se un errore può passare inosservato o fare danni: dati, accessi, pagamenti, logica complicata.`;
 
 const HOW = `Il lavoro si divide sempre: tutti e due dovete avere una parte vera. Ogni passaggio consuma l’abbonamento dell’utente, quindi niente parti inventate.
-- Parti indipendenti e di peso simile, su file diversi: così lavorate nello stesso momento.
-- Se il lavoro è piccolo o non si separa, dividetelo in due tempi: uno fa la modifica, l’altro parte dal risultato, completa i casi particolari e lo verifica con le prove del progetto. In quel caso "prima" è chi fa la modifica.
+- Di norma lavorate in due tempi, perché costa meno: uno fa la prima parte, l’altro parte dal risultato, fa la sua, unisce tutto e lo prova. Parti di peso simile. Se il lavoro è piccolo, il secondo completa i casi particolari e verifica.
+- Nello stesso momento solo se il lavoro è grande e si separa bene in file diversi: poi serve un passaggio in più per unirlo.
 - Mai lo stesso file a tutti e due nello stesso momento. Se una parte usa qualcosa dell’altra (nomi, funzioni, formati), stabilisci qui come sarà fatto. File condivisi, pacchetti da installare e prove dell’insieme vanno a uno solo.
 - Se è solo una domanda, lascia "parti" vuoto: risponderete insieme. Per un saluto o una risposta di una frase metti anche "controllo": false.`;
 
@@ -167,7 +167,7 @@ ${
 ${
     closes
       ? `Poi unisci il lavoro: guarda le modifiche di ${AGENT_NAME[other]}, controlla che le due parti si incastrino e che tutta la richiesta sia coperta, correggi ciò che non va e prova l’insieme una volta, se puoi. ${REPORT} Vale per tutto il lavoro, non solo per la tua parte.`
-      : `Se la richiesta contiene altro, non è compito tuo adesso. ${handOff(other)}`
+      : `Se la richiesta contiene altro, non è compito tuo adesso. Se il piano ha un problema, scegli la soluzione più semplice e dillo nel riassunto. ${handOff(other)}`
   }
 ${RULES}`)}`;
 

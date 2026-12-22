@@ -1,5 +1,5 @@
 import { ONLY_FILES } from '@/lib/attachments';
-import { estimateCost, lightEffort, lightModel, modelOf, PROVIDER_NAME } from '@/lib/catalog';
+import { estimateCost, lightEffort, lightModel, modelOf, PROVIDER_NAME, quickModel } from '@/lib/catalog';
 import { evenSplit, isShared, parseSplit, partsOf, withoutSplit, type Split } from '@/lib/split';
 import { chooseWriter } from '@/lib/task';
 import { parseVerdict } from '@/lib/turn';
@@ -17,6 +17,10 @@ const LIGHT = new Set<StepRole>(['split', 'agree', 'check', 'criteria']);
 /** Chi valuta un testo già scritto vede solo la fine della conversazione. */
 const JUDGES = new Set<StepRole>(['agree', 'check', 'criteria']);
 const JUDGE_HISTORY = 1;
+/** Dividere e approvare sono scelte semplici: basta il modello più leggero, se l'utente non ha chiesto uno sforzo alto. */
+const QUICK = new Set<StepRole>(['split', 'agree']);
+/** Chi aiuta ha già il piano, che riporta ciò che conta dei messaggi precedenti. */
+const HELPER_HISTORY = 2;
 
 /** Una risposta immediata più lunga di così era un lavoro da dividere. */
 const SHORT = 400;
@@ -38,7 +42,7 @@ interface Deps {
  *
  *   Fase 1  analisi indipendente, in parallelo, oppure subito la risposta o un piano comune (lavoro diviso)
  *   Fase 2  confronto incrociato (dibattito), critica e correzione a giri (avvocato del diavolo)
- *           oppure ognuno la sua parte e un controllo (lavoro diviso)
+ *           oppure ognuno la sua parte e, se serve, un controllo (lavoro diviso)
  *   Fase 3  un solo modello scrive la risposta finale
  *
  * Non conosce né database né rete: riceve `call` per parlare con i modelli ed `emit`
@@ -59,12 +63,12 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
     role: StepRole,
     provider: Provider,
     instruction: string,
-    opts: { round?: number; tolerant?: boolean; split?: Split } = {},
+    opts: { round?: number; tolerant?: boolean; split?: Split; past?: number } = {},
   ): Promise<{ id: string; text: string; agrees?: boolean; split?: Split } | null> {
     const { model: picked, effort: chosen } = modelOf(config, provider);
-    const judges = JUDGES.has(role);
-    // Per organizzare e controllare basta il modello equilibrato.
-    const model = LIGHT.has(role) ? lightModel(provider, picked) : picked;
+    const past = JUDGES.has(role) ? JUDGE_HISTORY : opts.past;
+    // Per organizzare e controllare basta un modello meno costoso.
+    const model = (QUICK.has(role) && quickModel(provider, picked, chosen)) || (LIGHT.has(role) ? lightModel(provider, picked) : picked);
     const effort = LIGHT.has(role) ? lightEffort(chosen) : chosen;
     const id = `s${++counter}`;
     const startedAt = Date.now();
@@ -81,7 +85,7 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
         role,
         round: opts.round,
         system: prompts.SYSTEM,
-        history: judges ? history.slice(-JUDGE_HISTORY) : history,
+        history: past ? history.slice(-past) : history,
         question,
         parts,
         instruction,
@@ -146,11 +150,38 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
     const instruction = prompts.synthesis(material, unresolved);
     if (await speak(3, 'synthesis', writer, instruction, { tolerant: true })) return;
     if (backup) {
-      emit({
-        type: 'notice',
-        text: `${PROVIDER_NAME[writer]} non è riuscito a scrivere la risposta finale: la scrive ${PROVIDER_NAME[backup]}.`,
-      });
+      replaced(writer, backup);
       if (await speak(3, 'synthesis', backup, instruction, { tolerant: true })) return;
+    }
+    throw new CouncilError(lastError!);
+  }
+  const replaced = (writer: Provider, backup: Provider) =>
+    emit({
+      type: 'notice',
+      text: `${PROVIDER_NAME[writer]} non è riuscito a scrivere la risposta finale: la scrive ${PROVIDER_NAME[backup]}.`,
+    });
+
+  /** Percorso breve: chi aiuta fa la sua parte, chi coordina la controlla, aggiunge la propria e scrive la risposta. */
+  async function relay(coordinator: Provider, text: string, split: Split) {
+    const helper = other(coordinator);
+    const theirs = await speak(2, 'part', helper, prompts.part(text, split, helper), {
+      tolerant: true,
+      split: { parts: partsOf(split, helper) },
+      past: HELPER_HISTORY,
+    });
+    if (!theirs) {
+      emit({ type: 'notice', text: `${lastError!.message} La parte di ${PROVIDER_NAME[helper]} la fa ${PROVIDER_NAME[coordinator]}.` });
+    }
+    const owners = theirs ? [coordinator] : [coordinator, helper];
+    const finish = (by: Provider) =>
+      speak(3, 'synthesis', by, prompts.finish(text, split, by, owners, theirs?.text), {
+        tolerant: true,
+        split: { parts: owners.flatMap((o) => partsOf(split, o)) },
+      });
+    if (await finish(coordinator)) return;
+    if (theirs) {
+      replaced(coordinator, helper);
+      if (await finish(helper)) return;
     }
     throw new CouncilError(lastError!);
   }
@@ -190,7 +221,11 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
     ]);
   }
 
-  /** Piano comune, poi ognuno fa la sua parte e uno le unisce. Uno solo risponde solo se non c'è nulla da dividere. */
+  /**
+   * Uno propone come dividersi il lavoro, poi ognuno fa la sua parte. Uno solo risponde solo se non c'è nulla da dividere.
+   *   se sbagliare è difficile  percorso breve (`relay`): 3 interventi
+   *   se costerebbe caro        l'altro approva il piano, parti nello stesso momento, controllo e unione: 6 interventi
+   */
   async function divide(coordinator: Provider) {
     const helper = other(coordinator);
     const draft = await speak(1, 'split', coordinator, prompts.split(coordinator, helper));
@@ -203,23 +238,25 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
     const early = draft.split?.ready && draft.text ? draft : null;
     if (early && early.text.length <= SHORT) return promote(early.id);
 
-    let plan: { text: string; split: Split };
+    let text = early ? '' : draft.text;
+    let split: Split;
     if (!early && isShared(draft.split ?? null)) {
-      plan = { text: draft.text, split: draft.split! };
-      const opinion = await speak(1, 'agree', helper, prompts.agree(plan.text, plan.split, helper, coordinator), { tolerant: true });
-      if (!opinion) emit({ type: 'notice', text: `${PROVIDER_NAME[helper]} non ha potuto dire la sua sul piano.` });
-      else if (!opinion.agrees) {
-        const final = await speak(1, 'split', coordinator, prompts.resplit(plan.text, plan.split, opinion.text, helper), { tolerant: true });
-        if (final && isShared(final.split ?? null)) plan = { text: final.text, split: final.split! };
+      split = draft.split!;
+      if (split.check !== false) {
+        const opinion = await speak(1, 'agree', helper, prompts.agree(text, split, helper, coordinator), { tolerant: true });
+        if (!opinion) emit({ type: 'notice', text: `${PROVIDER_NAME[helper]} non ha potuto dire la sua sul piano.` });
+        else if (!opinion.agrees) {
+          const final = await speak(1, 'split', coordinator, prompts.resplit(text, split, opinion.text, helper), { tolerant: true });
+          if (final && isShared(final.split ?? null)) ({ text } = final), (split = final.split!);
+        }
       }
     } else {
       // Il lavoro non era diviso: si divide comunque, senza pagare un altro giro.
-      const split = evenSplit(coordinator, 'Risposta alla domanda', 'Verifiche, casi particolari e alternative');
-      plan = { text: early ? '' : draft.text, split };
+      split = { ...evenSplit(coordinator, 'Risposta alla domanda', 'Verifiche, casi particolari e alternative'), check: false };
       emit({ type: 'step_done', id: draft.id, patch: early ? { role: 'part', phase: 2, split: { parts: partsOf(split, coordinator) } } : { split } });
     }
+    if (!early && split.check === false && split.first !== coordinator) return relay(coordinator, text, split);
 
-    const { text, split } = plan;
     /** `done` è la parte dell'altro, se è già pronta. `by` è diverso da `owner` quando lo sostituisce. */
     const doPart = (owner: Provider, done?: string, by = owner) =>
       speak(2, 'part', by, prompts.part(text, split, owner, done, by !== owner), {

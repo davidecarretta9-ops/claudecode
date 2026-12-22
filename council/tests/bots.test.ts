@@ -450,7 +450,7 @@ function pair(reply: (who: string, stage: Stage) => string | number) {
   answer = (res, body, path) => {
     const who = path.includes('responses') ? 'chatgpt' : 'claude';
     const last = JSON.stringify((body.input ?? body.messages).at(-1));
-    const stage: Stage = /<controllo>/.test(last) ? 'fix' : /VERDETTO/.test(last) ? 'review' : /<tua_parte>/.test(last) ? 'final' : /vi siete divisi/.test(last) ? 'part' : 'split';
+    const stage: Stage = /<controllo>/.test(last) ? 'fix' : /VERDETTO/.test(last) ? 'review' : /risposta sola per la persona/.test(last) ? 'final' : /vi siete divisi/.test(last) ? 'part' : 'split';
     flow.push(`${who}:${stage}`);
     const r = reply(who, stage);
     if (typeof r === 'number') {
@@ -484,11 +484,13 @@ it('insieme: si dividono il lavoro, ognuno fa la sua parte e uno le unisce', asy
   expect(seen[0].body.tools).toBeUndefined();
   expect(JSON.stringify(seen.at(-1)!.body.messages.at(-1))).toMatch(/<tua_parte>[\s\S]*trovato da claude[\s\S]*<altra_parte>[\s\S]*trovato da chatgpt/);
 
-  // Se l'utente scrive, le parti le fanno i modelli scelti.
+  // Se l'utente scrive, le parti le fanno i modelli scelti e chi risponde fa la sua insieme alla risposta.
   seen = [];
   bots.say(user, get(bot.id), 'Quando esce?');
   await idle(bot.id);
-  expect(seen.filter((s) => s.body.model === 'claude-sonnet-5-6')).toHaveLength(2);
+  expect(flow.slice(4)).toEqual(['claude:split', 'chatgpt:part', 'claude:final']);
+  expect(seen.at(-1)!.body.model).toBe('claude-sonnet-5-6');
+  expect(JSON.stringify(seen.at(-1)!.body.messages.at(-1))).toMatch(/<parte_pronta>[\s\S]*trovato da chatgpt[\s\S]*- il sito ufficiale/);
 });
 
 it('insieme: se un errore costa caro l’altro controlla, e si corregge una volta sola', async () => {
@@ -496,7 +498,7 @@ it('insieme: se un errore costa caro l’altro controlla, e si corregge una volt
   const flow = pair((_, stage) => (stage === 'split' ? divide(true) : stage === 'review' ? 'Data sbagliata.\n\nVERDETTO: NON CONCORDO' : text(`${stage}, vedi https://nodejs.org/review`)));
   bots.say(user, bot, 'Quando esce?');
   await idle(bot.id);
-  expect(flow.slice(3)).toEqual(['claude:final', 'chatgpt:review', 'claude:fix']);
+  expect(flow.slice(1)).toEqual(['chatgpt:part', 'claude:final', 'chatgpt:review', 'claude:fix']);
   expect(JSON.stringify(seen.at(-1)!.body.messages.at(-1))).toContain('Data sbagliata.');
   const e = lastOf(bot.id);
   expect(e.text).toMatch(/^fix/);
@@ -518,7 +520,7 @@ it('insieme: ci si ferma prima se nessuno dei due trova novità o se il messaggi
   bots.say(user, get(bot.id), 'grazie');
   await idle(bot.id);
   expect(flow).toEqual(['claude:split']);
-  expect(lastOf(bot.id).text).toBe('Prego!');
+  expect(lastOf(bot.id)).toMatchObject({ text: 'Prego!', model: 'claude-haiku-5-5' });
 });
 
 it('insieme: se uno dei due ha un problema la sua parte la fa l’altro, e lo dice', async () => {
@@ -531,6 +533,14 @@ it('insieme: se uno dei due ha un problema la sua parte la fa l’altro, e lo di
   pair((who) => (who === 'chatgpt' ? 401 : text('x')));
   await wake(bot.id);
   expect(lastOf(bot.id)).toMatchObject({ text: 'x', notice: expect.stringMatching(/OpenAI non riconosce la chiave.*La parte di ChatGPT l’ha fatta Claude/) });
+
+  // Lo stesso quando risponde a un messaggio.
+  for (const lost of ['chatgpt', 'claude']) {
+    pair((who, stage) => (who === lost && stage !== 'split' ? 529 : stage === 'split' ? divide() : text('y')));
+    bots.say(user, get(bot.id), 'Quando esce?');
+    await idle(bot.id);
+    expect(lastOf(bot.id)).toMatchObject({ status: 'done', text: 'y', notice: expect.stringMatching(lost === 'claude' ? /La risposta l’ha scritta ChatGPT/ : /La parte di ChatGPT l’ha fatta Claude/) });
+  }
 
   pair((who) => (who === 'claude' ? 401 : text('x')));
   await wake(bot.id);
@@ -564,7 +574,7 @@ it('insieme in demo: mostra tutti i passaggi', async () => {
   await idle(bot.id);
   bots.say(user, get(bot.id), 'Come funziona?');
   await idle(bot.id);
-  expect(lastOf(bot.id).steps!.map((s) => s.kind)).toEqual(['split', 'part', 'part', 'final']);
+  expect(lastOf(bot.id).steps!.map((s) => s.kind)).toEqual(['split', 'part', 'final']);
   expect(seen).toHaveLength(0);
 }, 15_000);
 

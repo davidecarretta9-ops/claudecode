@@ -195,6 +195,20 @@ ${theirs === null ? `${other} non è riuscito a fare la sua parte. Falla tu:\n${
 Tu e ${other} vi siete divisi il lavoro. ${MATERIAL}
 Unisci tutto in una risposta sola per la persona, nel formato previsto. Controlla la parte che non hai scritto tu e cerca sul web solo ciò che manca o che ti sembra dubbio. Non parlare della divisione del lavoro.`;
 
+/** Chi scrive la risposta ci mette dentro la propria parte. `todo` sono le parti ancora da fare, `ready` quella già pronta. */
+export const finishTask = (task: string, todo: Part[], ready: string | null, other: string) => `${task}
+
+---
+
+${ready === null ? '' : `${block('parte_pronta', ready)}\n\n`}Tu e ${other} vi siete divisi il lavoro. ${
+  ready === null ? `${other} non è riuscito a fare la sua parte: fai tutto tu.` : `Sopra trovi la parte già pronta. ${MATERIAL}`
+}
+Resta da fare questo:
+${titles(todo)}
+Fallo adesso e scrivi una risposta sola per la persona, nel formato previsto.${
+  ready === null ? '' : ' Controlla la parte già pronta prima di usarla e non cercare di nuovo ciò che c’è già, se non ti sembra dubbio.'
+} Non parlare della divisione del lavoro.`;
+
 export const reviewTask = (task: string, draft: string, sources: Source[], other: string) => `${task}
 
 ---

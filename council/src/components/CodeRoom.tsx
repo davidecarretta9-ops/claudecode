@@ -84,7 +84,7 @@ export function CodeRoom({
     if (!session && !config.folder) return setError(`Prima scegli ${config.cloud ? 'il repository' : 'la cartella'} su cui lavorare.`);
     void attempt(() => (session ? onSend(session.id, text, files.ids) : onStart(config, text, files.ids))).then((ok) => {
       if (!ok) return;
-      setText('');
+      setText((now) => (now === text ? '' : now)); // nel frattempo si può aver scritto altro
       files.clear();
     });
   }
@@ -280,7 +280,7 @@ function SessionDialog({
     >
       <p className="mb-5 text-[15px] [overflow-wrap:anywhere] text-muted">
         {crewName(session.config)} in {session.config.folder}.{' '}
-        {running ? 'Le modifiche valgono dalla prossima richiesta. ' : ''}Per cambiare {session.config.partner ? 'agenti' : 'agente'} o
+        {running ? 'Le modifiche valgono dalla prossima richiesta. ' : ''}Per cambiare {session.config.partner ? 'agenti' : 'agente'} o{' '}
         {session.config.cloud ? 'progetto' : 'cartella'} apri una nuova sessione.
       </p>
       <CodeSetup value={config} onChange={setConfig} user={user} onSettings={onSettings} fixed />

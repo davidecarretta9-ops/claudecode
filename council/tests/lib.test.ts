@@ -122,10 +122,10 @@ it('controlla con il modello equilibrato solo se quello scelto costa di più', (
 it('manda ai modelli solo la parte recente di una conversazione', () => {
   const past = (n: number, size: number) => Array.from({ length: n }, (_, i) => ({ question: `${i}`, answer: 'x'.repeat(size) }));
   expect(recent(past(4, 10))).toHaveLength(4);
-  expect(recent(past(30, 10)).map((p) => p.question)).toEqual(['24', '25', '26', '27', '28', '29']);
-  expect(recent(past(5, 7_000))).toHaveLength(2);
+  expect(recent(past(30, 10)).map((p) => p.question)).toEqual(['25', '26', '27', '28', '29']);
+  expect(recent(past(5, 5_000))).toHaveLength(2);
   // Delle risposte meno recenti resta l'inizio.
-  expect(recent(past(4, 3_000)).map((p) => p.answer.length > 2_000)).toEqual([false, false, true, true]);
+  expect(recent(past(4, 2_500)).map((p) => p.answer.length > 2_000)).toEqual([false, false, true, true]);
   // L'ultima c'è sempre, anche se è lunghissima.
   expect(recent(past(3, 90_000)).map((p) => p.question)).toEqual(['2']);
 });

@@ -47,10 +47,10 @@ export async function callerFor(userId: string): Promise<Voice> {
 }
 
 // Ogni passaggio rimanda ai modelli la conversazione: quella più vecchia costa a ogni domanda e serve di rado.
-const HISTORY_TURNS = 6;
-const HISTORY_CHARS = 16_000;
+const HISTORY_TURNS = 5;
+const HISTORY_CHARS = 12_000;
 /** Delle risposte più vecchie delle ultime due basta l'inizio, dove sta la conclusione. */
-const OLD_ANSWER = 1_200;
+const OLD_ANSWER = 800;
 /** Gli allegati si rimandano solo mentre se ne parla: la domanda di adesso e quelle subito prima. */
 const FILE_TURNS = 3;
 

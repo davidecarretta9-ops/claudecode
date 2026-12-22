@@ -516,8 +516,8 @@ function Item({ item: i, onOpen }: { item: Exclude<CodeItem, never>; onOpen: () 
     case 'todo':
       return (
         <ul className="pane space-y-1.5 rounded-[20px] px-4 py-3 text-[15px]">
-          {i.todos.map((t) => (
-            <li key={t.text} className={cx('flex items-start gap-2.5', t.done && 'text-muted')}>
+          {i.todos.map((t, n) => (
+            <li key={n} className={cx('flex items-start gap-2.5', t.done && 'text-muted')}>
               {t.done ? <Check size={16} className="mt-0.5 shrink-0" /> : <Circle size={16} className="mt-0.5 shrink-0 text-faint" />}
               <span>
                 {t.text}

@@ -119,6 +119,8 @@ function prepare(crew: Crew, sessionId: string | null, config: CodeConfig, files
 
 export async function startSession(userId: string, raw: CodeConfig, text: unknown, files?: unknown) {
   const ready = prepare(await crewFor(userId, raw), null, raw, files);
+  // Prima il testo: se non va bene gli allegati devono restare disponibili per riprovare.
+  parseQuestion(text, Array.isArray(files) ? files : []);
   const now = Date.now();
   const id = randomUUID();
   const attachments = claim(userId, id, files, ready.demo);

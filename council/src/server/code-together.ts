@@ -13,9 +13,9 @@ import { CouncilError, NEEDS_USER, toAppError } from './errors';
 /** La parte di chi aiuta a rispondere, se non è stata decisa. */
 const QUESTION = 'Cosa serve per rispondere bene, e dove è facile sbagliare';
 /** Una modifica entro questo numero di righe può restare senza controllo, se chi l'ha organizzata pensa che non serva. */
-const TINY = 60;
+const TINY = 150;
 /** Righe di modifiche date a chi controlla, in caratteri: il resto lo trova nei file. */
-const SHOWN = 20_000;
+const SHOWN = 12_000;
 
 interface Deps {
   config: CodeConfig;
@@ -41,10 +41,10 @@ interface Outcome {
 /**
  * Claude Agent e Codex insieme. Chi ha preparato il prompt ha già proposto come dividersi:
  *
- *   un lavoro     l'altro approva la divisione, ognuno fa la sua parte (nello stesso momento se i file
- *                 sono diversi), uno le unisce e l'altro controlla
- *   se è piccolo  si salta l'approvazione e, se le righe sono poche, anche il controllo
- *   a turno       chi finisce per ultimo parte dal lavoro dell'altro, quindi lo unisce anche
+ *   a turno       la scelta normale: il secondo parte dal lavoro del primo, fa la sua parte e unisce tutto
+ *   insieme       se il lavoro è grande e i file sono diversi: l'altro approva la divisione, ognuno fa la sua
+ *                 parte nello stesso momento e chi coordina le unisce
+ *   controllo     alla fine, tranne se un errore si vedrebbe subito e le righe sono poche
  *   una domanda   uno dà il suo parere, l'altro risponde
  */
 export async function workTogether({ config, brief, signal, run, emit, ask, changes }: Deps): Promise<void> {
@@ -176,7 +176,8 @@ export async function workTogether({ config, brief, signal, run, emit, ask, chan
   let split = question ? undefined : inTwo(brief.split);
   /** Cosa è cambiato rispetto al prompt preparato, dopo le osservazioni dell'altro. */
   let changed = '';
-  if (split && isShared(brief.split ?? null) && split.check !== false) {
+  // A turno il secondo vede il lavoro del primo e può rimediare: approvare il piano serve solo se lavorano insieme.
+  if (split && isShared(brief.split ?? null) && split.check !== false && !turnOrder(split, writer)) {
     const proposer = brief.by!;
     const judge = otherProvider(proposer);
     const opinion = await act('agree', judge, prompts.agree(requestFor(judge), split!, proposer), { tolerant: true });
@@ -215,8 +216,8 @@ export async function workTogether({ config, brief, signal, run, emit, ask, chan
     if (first) {
       const second = otherProvider(first);
       done[first] = await doPart(first, 'first');
-      // Chi viene dopo ha già davanti tutto il lavoro: lo unisce lui. Nel cloud invece i rami li unisce chi coordina.
-      const closes = !!done[first] && !config.cloud;
+      // Chi viene dopo ha già davanti tutto il lavoro: lo unisce lui.
+      const closes = !!done[first];
       const last = (done[second] = await doPart(second, 'second', done[first]?.text, closes));
       if (closes && last) {
         lead = second;

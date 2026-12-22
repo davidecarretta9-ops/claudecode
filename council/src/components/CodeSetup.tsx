@@ -144,7 +144,7 @@ export function CodeSetup({
             <p className="mt-2.5 text-[15px] text-muted">
               {c.cloud
                 ? 'Su un repository GitHub, con i tuoi abbonamenti Claude e ChatGPT. Il computer deve restare acceso, con Council avviato.'
-                : 'Su una cartella del computer, con le chiavi API.'}
+                : `Su una cartella del computer${user.demo ? '' : user.source === 'plan' ? ', con i tuoi abbonamenti' : ', con le chiavi API'}.`}
             </p>
           </Group>
 
@@ -199,8 +199,8 @@ export function CodeSetup({
             options={(['openai', 'anthropic'] as const).map((p) => ({ id: p, label: AGENT_NAME[p] }))}
           />
           <p className="mt-2.5 text-[15px] text-muted">
-            {AGENT_NAME[c.provider]} prepara il lavoro e propone come dividerlo. Ognuno fa la sua parte, poi le uniscono e
-            controllano il risultato.
+            {AGENT_NAME[c.provider]} prepara il lavoro e propone come dividerlo. Uno comincia, l’altro parte
+            dal suo lavoro, fa la sua parte e unisce tutto.
           </p>
         </Group>
       )}
@@ -225,7 +225,7 @@ export function CodeSetup({
 
       {c.cloud && (
         <p className="text-[15px] text-muted">
-          {c.partner && 'Si dividono i compiti e Claude unisce le parti. '}
+          {c.partner && 'Si dividono i compiti e poi uniscono il lavoro. '}
           Nel cloud modello e sforzo si scelgono altrove: per Claude nella sua attività su claude.ai, per Codex su chatgpt.com/codex.
         </p>
       )}

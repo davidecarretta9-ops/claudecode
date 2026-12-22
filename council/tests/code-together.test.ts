@@ -104,9 +104,14 @@ describe('anche un lavoro piccolo si divide', () => {
     expect(calls[0].prompt).toContain('Sistema il login');
   });
 
-  it('nel cloud unisce sempre chi coordina', async () => {
+  it('anche nel cloud chi finisce per ultimo unisce il lavoro', async () => {
     const { flow } = await play(reply(), { split: SOLO, config: { ...CONFIG, cloud: { base: 'main' } } });
-    expect(flow).toEqual(['anthropic:work', 'openai:work', 'anthropic:join', 'openai:review']);
+    expect(flow).toEqual(['anthropic:work', 'openai:join', 'anthropic:review']);
+  });
+
+  it('se lavorano a turno il piano non va approvato', async () => {
+    const { flow } = await play(reply(), { split: plan([['Claude', 'a', ['a.ts']], ['Codex', 'b', ['b.ts']]], 'Codex') });
+    expect(flow).toEqual(['openai:work', 'anthropic:join', 'openai:review']);
   });
 
   it('corregge una volta sola, poi si ferma', async () => {
@@ -126,7 +131,7 @@ describe('anche un lavoro piccolo si divide', () => {
     expect((await play(reply(), { split: apart })).flow).toEqual(['anthropic:work', 'openai:work', 'anthropic:join']);
     // Lo dicono le righe cambiate, non chi le ha scritte.
     let n = 0;
-    const big = await play(reply(), { split: tiny, git: () => (n++ ? `--- a\n+++ b\n${'+riga\n'.repeat(61)}` : '') });
+    const big = await play(reply(), { split: tiny, git: () => (n++ ? `--- a\n+++ b\n${'+riga\n'.repeat(151)}` : '') });
     expect(big.flow).toEqual(['anthropic:work', 'openai:join', 'anthropic:review']);
     // Se nella cartella c'erano già altre modifiche contano solo quelle di adesso.
     expect((await play(reply(), { split: tiny, git: '+x\n'.repeat(50) })).flow).toHaveLength(2);

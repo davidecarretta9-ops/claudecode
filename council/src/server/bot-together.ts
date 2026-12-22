@@ -38,6 +38,8 @@ interface Outcome {
   sources: Source[];
   steps: BotStep[];
   notices: string[];
+  /** Se ha risposto un modello diverso da quello scelto. */
+  model?: string;
 }
 
 /** Chi controlla ha già la risposta davanti: bastano il modello equilibrato e gli ultimi messaggi. */
@@ -46,6 +48,8 @@ function reviewerOf(bot: Bot, provider: Provider) {
   return { model: lightModel(provider, model), effort: lightEffort(effort) };
 }
 const REVIEW_HISTORY = 2;
+/** Nei controlli automatici ciò che conta sta negli appunti: solo chi scrive il messaggio rivede tutta la chat. */
+const ROUTINE_HISTORY = 6;
 
 const SIMPLE = /<semplice\s*\/?>/i;
 /** Senza chiave, credito o accesso al modello il bot si ferma e lo dice. Per il resto basta uno dei due. */
@@ -55,10 +59,10 @@ const isFatal = (e: AppError) => NEEDS_USER.has(e.code) && e.code !== 'too_long'
  * ChatGPT e Claude insieme, per un bot.
  *
  *   1. il modello più leggero decide chi fa cosa, o risponde se non c'è nulla da dividere
- *   2. ognuno fa la sua parte, nello stesso momento
- *   3. uno le unisce; se un errore costerebbe caro l'altro controlla e il primo corregge una volta
+ *   2. chi aiuta fa la sua parte
+ *   3. chi scrive la controlla, fa la propria e risponde; se un errore costerebbe caro l'altro ricontrolla e si corregge una volta
  *
- * I bot lavorano spesso: se in un controllo nessuno dei due trova novità, ci si ferma al secondo passo.
+ * Nei controlli automatici le due parti le fanno i modelli leggeri, nello stesso momento: se nessuno trova novità ci si ferma lì.
  */
 export async function answerTogether({ bot, kind, routine, history, task, parts, signal, speak, onStage }: Deps): Promise<Outcome> {
   const writer = bot.provider;
@@ -86,14 +90,20 @@ export async function answerTogether({ bot, kind, routine, history, task, parts,
     }
   };
   const usable = (r: BotCallResult | AppError): r is BotCallResult => 'usage' in r;
-  const ask = (content: string): Messages => [...history, { role: 'user', content, parts }];
+  const last = (n: number) => {
+    const some = history.slice(-n);
+    while (some[0]?.role === 'assistant') some.shift();
+    return some;
+  };
+  const ask = (content: string, past = history): Messages => [...past, { role: 'user', content, parts }];
+  const enough = routine ? last(ROUTINE_HISTORY) : history;
 
   // ---------- 1. Chi fa cosa
   onStage('Si dividono il lavoro');
   const planner: Voice = { ...(lightest(writer) ?? reviewerOf(bot, writer)), web: false };
-  const planned = await attempt('split', writer, planner, ask(prompts.splitTask(task, PROVIDER_NAME[writer], PROVIDER_NAME[partner], check)));
+  const planned = await attempt('split', writer, planner, ask(prompts.splitTask(task, PROVIDER_NAME[writer], PROVIDER_NAME[partner], check), enough));
   if (!check && usable(planned) && !planned.truncated && SIMPLE.test(planned.text) && parseReply(planned.text).message)
-    return { text: planned.text, truncated: false, sources: planned.sources, steps, notices };
+    return { text: planned.text, truncated: false, sources: planned.sources, steps, notices, model: planner.model };
   // Se il piano non riesce o affida tutto a uno solo si divide comunque, senza un altro giro.
   const read = usable(planned) ? parseSplit(planned.text) : null;
   const split = isShared(read)
@@ -104,16 +114,17 @@ export async function answerTogether({ bot, kind, routine, history, task, parts,
   log('split', writer, planner, { text: `Ci dividiamo il lavoro così.\n\n- Io: ${titles(writer)}\n- Tu: ${titles(partner)}` });
 
   // ---------- 2. Ognuno la sua parte
-  onStage('ChatGPT e Claude fanno ognuno la sua parte');
+  onStage(routine ? 'ChatGPT e Claude fanno ognuno la sua parte' : `${PROVIDER_NAME[partner]} fa la sua parte`);
   const doPart = (p: Provider) =>
-    attempt('part', p, worker(p), ask(prompts.partTask(task, share(p), share(otherProvider(p)), PROVIDER_NAME[otherProvider(p)], check)));
-  const [own, theirs] = await Promise.all([doPart(writer), doPart(partner)]);
-  if (!usable(own) && (isFatal(own) || !usable(theirs))) throw new CouncilError(!usable(theirs) && isFatal(theirs) && !isFatal(own) ? theirs : own);
+    attempt('part', p, worker(p), ask(prompts.partTask(task, share(p), share(otherProvider(p)), PROVIDER_NAME[otherProvider(p)], check), enough));
+  // Fuori dai controlli automatici chi scrive farà la sua parte insieme alla risposta: un intervento in meno.
+  const [own, theirs] = await Promise.all([routine ? doPart(writer) : null, doPart(partner)]);
+  if (own && !usable(own) && (isFatal(own) || !usable(theirs))) throw new CouncilError(!usable(theirs) && isFatal(theirs) && !isFatal(own) ? theirs : own);
 
-  const empty = (r: BotCallResult | AppError) => (check && usable(r) ? prompts.NOTHING.exec(r.text)?.[1].trim() : undefined);
+  const empty = (r: BotCallResult | AppError | null) => (check && r && usable(r) ? prompts.NOTHING.exec(r.text)?.[1].trim() : undefined);
   const say = (r: BotCallResult | AppError) => (usable(r) ? empty(r) || r.text.replace(prompts.NOTHING, '$1').trim() : '');
-  for (const [p, r] of [[writer, own], [partner, theirs]] as const) log('part', p, worker(p), usable(r) ? { text: say(r) } : { failed: true });
-  const found = [own, theirs].flatMap((r) => (usable(r) ? r.sources : []));
+  for (const [p, r] of [[writer, own], [partner, theirs]] as const) if (r) log('part', p, worker(p), usable(r) ? { text: say(r) } : { failed: true });
+  const found = [own, theirs].flatMap((r) => (r && usable(r) ? r.sources : []));
   const reasons = [empty(own), empty(theirs)];
   if (reasons.every((r) => r !== undefined)) {
     const why = [...new Set(reasons.filter(Boolean))].join(' ') || 'Nessuna novità.';
@@ -121,23 +132,27 @@ export async function answerTogether({ bot, kind, routine, history, task, parts,
   }
 
   // ---------- 3. Una risposta sola
-  const failed = !usable(own) ? { who: writer, error: own } : !usable(theirs) ? { who: partner, error: theirs } : null;
+  const failed = own && !usable(own) ? { who: writer, error: own } : !usable(theirs) ? { who: partner, error: theirs } : null;
   if (failed) notices.push(`${failed.error.message} La parte di ${PROVIDER_NAME[failed.who]} l’ha fatta ${PROVIDER_NAME[otherProvider(failed.who)]}.`);
   const join = (p: Provider) => {
     const q = otherProvider(p);
+    if (!own) {
+      const todo = usable(theirs) ? share(writer) : [...share(writer), ...share(partner)];
+      return ask(prompts.finishTask(task, todo, usable(theirs) ? say(theirs) : null, PROVIDER_NAME[q]));
+    }
     const [mine, other] = p === writer ? [own, theirs] : [theirs, own];
     return ask(prompts.joinTask(task, say(mine), usable(other) ? say(other) : null, share(q), PROVIDER_NAME[q]));
   };
   let author = failed?.who === writer ? partner : writer;
-  onStage(`${PROVIDER_NAME[author]} unisce le due parti`);
+  onStage(own ? `${PROVIDER_NAME[author]} unisce le due parti` : `${PROVIDER_NAME[author]} fa la sua parte e risponde`);
   let final = await attempt('final', author, soloBot(bot, author), join(author));
   if (!usable(final) && !failed && !isFatal(final)) {
     author = otherProvider(author);
     notices.push(`${final.message} La risposta l’ha scritta ${PROVIDER_NAME[author]}.`);
     final = await attempt('final', author, soloBot(bot, author), join(author));
   }
-  if (!usable(final)) throw new CouncilError(final);
-  log('final', author, soloBot(bot, author));
+  if (!usable(final)) throw new CouncilError(failed && isFatal(failed.error) && !isFatal(final) ? failed.error : final);
+  log('final', author, soloBot(bot, author), own ? {} : { text: titles(writer) });
 
   /** Tra le fonti trovate dai due si mostrano quelle che la risposta usa davvero. */
   const settle = (r: BotCallResult, more: Source[] = []): Outcome => {
@@ -149,10 +164,8 @@ export async function answerTogether({ bot, kind, routine, history, task, parts,
 
   const reviewer = otherProvider(author);
   onStage(`${PROVIDER_NAME[reviewer]} controlla la risposta`);
-  const latest = history.slice(-REVIEW_HISTORY);
-  while (latest[0]?.role === 'assistant') latest.shift();
   const checked = await attempt('review', reviewer, reviewerOf(bot, reviewer), [
-    ...latest,
+    ...last(REVIEW_HISTORY),
     { role: 'user', content: prompts.reviewTask(task, final.text, settle(final).sources, PROVIDER_NAME[author]), parts },
   ]);
   if (!usable(checked)) {

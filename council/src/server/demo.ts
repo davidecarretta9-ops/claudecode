@@ -63,13 +63,14 @@ interface Script {
   synthesis: string;
 }
 
-const divided = (plan: string, parts: Record<Provider, string>) =>
+const divided = (plan: string, parts: Record<Provider, string>, controllo = true) =>
   `${plan}\n\n<divisione>\n${JSON.stringify({
     parti: [
       { chi: 'ChatGPT', cosa: parts.openai },
       { chi: 'Claude', cosa: parts.anthropic },
     ],
     prima: null,
+    controllo,
   })}\n</divisione>`;
 
 const RATE_LIMITER: Script = {
@@ -175,11 +176,12 @@ function generic(question: string): Script {
 
 > ${short}`,
       { openai: 'La prima metà del lavoro', anthropic: 'La seconda metà del lavoro' },
+      false,
     ),
     agree: `*Testo simulato.* L’altro modello approva il piano oppure chiede di cambiarlo.
 
 VERDETTO: CONCORDO`,
-    part: `*Testo simulato.* Qui ognuno svolge la propria parte, nello stesso momento.`,
+    part: `*Testo simulato.* Qui un modello svolge la sua parte. L’altro la controlla e aggiunge la propria nella risposta.`,
     check: `*Testo simulato.* Qui un modello controlla la parte dell’altro e segnala errori e lacune.`,
     analysis: `*Testo simulato.* Con una chiave API reale, qui il modello analizzerebbe da solo la tua domanda:
 
@@ -209,7 +211,7 @@ VERDETTO: CONCORDO`,
 | Fase | Cosa succede con i modelli veri |
 |---|---|
 | 1. Inizio | Decidono insieme il piano, oppure preparano due proposte separate |
-| 2. Lavoro | Ognuno fa la sua parte e c’è un controllo, oppure si criticano a vicenda |
+| 2. Lavoro | Ognuno fa la sua parte, oppure si criticano a vicenda |
 | 3. Risposta | Uno dei due scrive la risposta definitiva |
 
 Per avere risposte vere apri le **Impostazioni**, collega le chiavi API di OpenAI e Anthropic e disattiva la modalità demo.

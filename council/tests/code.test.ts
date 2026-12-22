@@ -186,6 +186,19 @@ describe('server', () => {
     expect(db.listCodeSessions(first)).toEqual([]);
   });
 
+  it('se il testo non va bene l’allegato resta disponibile per riprovare', async () => {
+    const { saveUpload } = await import('@/server/files');
+    db.updateUser(first, { demo: true });
+    const form = new FormData();
+    form.set('meta', JSON.stringify({ kind: 'file', name: 'n.txt', size: 4 }));
+    form.append('original', new Blob([Buffer.from('ciao')]));
+    const file = await saveUpload(first, true, form);
+    const config = { ...CONFIG, folder: path.join(root, 'sito') };
+    await expect(code.startSession(first, config, 'x'.repeat(1_000_000), [file.id])).rejects.toThrow(/troppo lunga/);
+    expect(db.getFile(first, file.id)).toMatchObject({ owner: null });
+    expect(db.listCodeSessions(first)).toEqual([]);
+  });
+
   it('chiede il permesso, rispetta il rifiuto e salva il risultato', async () => {
     db.updateUser(first, { demo: true });
     const { session, task } = await code.startSession(first, { ...CONFIG, folder: path.join(root, 'sito') }, 'Cambia il saluto');

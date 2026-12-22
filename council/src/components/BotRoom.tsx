@@ -16,8 +16,10 @@ import { Button, cx, IconButton, Logo, Mark } from './ui';
 import { useAttachments } from './useAttachments';
 import { useFollow } from './useFollow';
 
-/** Cosa farà il bot, in una frase. Le date usano il fuso del browser: solo dopo il caricamento. */
-/** `free`: demo o abbonamenti, dove il limite di spesa non conta. */
+/**
+ * Cosa farà il bot, in una frase. Le date usano il fuso del browser: solo dopo il caricamento.
+ * `free`: demo o abbonamenti, dove il limite di spesa non conta.
+ */
 export function botStatus(bot: BotSummary, free: boolean): string {
   if (bot.doing) return bot.doing;
   if (bot.problem) return 'Fermo, serve il tuo intervento';
@@ -82,7 +84,7 @@ export function BotRoom({
   const send = () =>
     attempt(async () => {
       onThread(await api.tellBot(bot.id, text, files.ids));
-      setText('');
+      setText((now) => (now === text ? '' : now)); // nel frattempo si può aver scritto altro
       files.clear();
     });
 
@@ -418,7 +420,7 @@ const ABOUT: Record<BotStep['kind'], string> = {
   split: 'propone come dividersi il lavoro',
   part: 'fa la sua parte',
   draft: 'propone una risposta',
-  final: 'unisce le due parti',
+  final: 'fa la sua parte e scrive la risposta',
   review: 'controlla',
   fix: 'corregge',
 };

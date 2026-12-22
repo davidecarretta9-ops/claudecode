@@ -13,6 +13,8 @@ export const POST = authed(async (req, userId) => {
   if (!config) throw new HttpError(400, 'Configurazione non valida. Riapri la configurazione della sessione.');
   const caller = await callerFor(userId);
   const id = randomUUID();
+  // Prima il testo: se non va bene gli allegati devono restare disponibili per riprovare.
+  parseQuestion(data.question, Array.isArray(data.files) ? data.files : []);
   const files = claim(userId, id, data.files, caller.demo);
   const question = parseQuestion(data.question, files);
   const chat = createChat(userId, id, titleFrom(question || files[0].name), config);

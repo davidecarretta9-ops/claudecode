@@ -188,8 +188,10 @@ function Chip({ draft: d, onRemove }: { draft: Draft; onRemove: () => void }) {
   );
 }
 
-/** I file si possono trascinare in qualunque punto della pagina, tranne quando è aperta una finestra. */
-/** Senza `onFiles` i file lasciati sulla pagina si ignorano. */
+/**
+ * I file si possono trascinare in qualunque punto della pagina, tranne quando è aperta una finestra.
+ * Senza `onFiles` i file lasciati sulla pagina si ignorano.
+ */
 function useDrop(onFiles?: (files: File[]) => void): boolean {
   const [over, setOver] = useState(false);
   const latest = useRef(onFiles);

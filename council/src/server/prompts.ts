@@ -92,7 +92,7 @@ const FORMAT = `Chiudi con questo blocco, scritto esattamente in questo formato:
 </divisione>
 - "cosa" la legge anche l'utente: una frase semplice, nella sua lingua.
 - "prima" è null se potete lavorare nello stesso momento. Scrivi "ChatGPT" o "Claude" solo se l'altro non può cominciare senza quella parte.
-- "controllo" è true solo se sbagliare è facile o costa caro: calcoli lunghi, codice non banale, salute, soldi, leggi.`;
+- "controllo" raddoppia il consumo: è true solo se un errore costa caro (salute, soldi, leggi, dati da non perdere) o se è molto facile sbagliare (calcoli lunghi, codice complicato). Nel dubbio è false.`;
 
 const HOW = `Come dividere:
 - parti indipendenti e di peso simile, che insieme coprono tutta la domanda senza sovrapporsi;
@@ -101,7 +101,7 @@ const HOW = `Come dividere:
 - affida ogni parte a chi la può fare meglio.`;
 
 export const split = (me: Provider, other: Provider) =>
-  task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}, l'altro modello è ${PROVIDER_NAME[other]}. Il lavoro si divide sempre: tutti e due dovete avere una parte vera. Proponi il piano all'altro, senza scrivere la soluzione: in al massimo 4 righe, come interpreti la richiesta, quali vincoli contano e le scelte comuni a tutti e due. ${MESSAGE}
+  task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}, l'altro modello è ${PROVIDER_NAME[other]}. Il lavoro si divide sempre: tutti e due dovete avere una parte vera. Proponi il piano all'altro, senza scrivere la soluzione: in al massimo 4 righe, come interpreti la richiesta, quali vincoli contano e le scelte comuni a tutti e due. L'altro vede solo gli ultimi messaggi: se la richiesta riprende cose dette prima, riportale. ${MESSAGE}
 ${HOW}
 ${FORMAT}
 
@@ -113,7 +113,7 @@ Unica eccezione: se non c'è nulla da dividere, cioè per un saluto, un ringrazi
 const list = (s: Split) =>
   [
     ...s.parts.map((p) => `- ${PROVIDER_NAME[p.provider]}: ${p.title}`),
-    s.first ? `Comincia ${PROVIDER_NAME[s.first]}, poi l'altro.` : 'Lavorate nello stesso momento.',
+    ...(s.first ? [`Comincia ${PROVIDER_NAME[s.first]}, poi l'altro.`] : s.check === false ? [] : ['Lavorate nello stesso momento.']),
   ].join('\n');
 const plan = (text: string, s: Split) => block('piano', `${text}\n\n${list(s)}`);
 
@@ -143,7 +143,23 @@ ${done ? `${block('parte', done)}\n\n` : ''}${task(`Fase 2, lavoro diviso. ${
     substitute ? `${PROVIDER_NAME[who]} non è riuscito a fare la sua parte: falla tu.` : `Avete deciso insieme il piano. Tu sei ${PROVIDER_NAME[who]}: fai solo la tua parte.`
   }
 ${partsOf(s, who).map((p) => `- ${p.title}`).join('\n')}
-${done ? "Sopra trovi la parte già finita: parti da lì e non ripeterla.\n" : ''}Scrivila con i soli passaggi, calcoli o codice che servono all'utente. Rispetta le scelte comuni del piano, perché le due parti verranno unite. Alla fine segnala in una riga ciò di cui sei meno sicuro. Vai dritto al contenuto, senza introduzioni.`)}`;
+${done ? "Sopra trovi la parte già finita: parti da lì e non ripeterla.\n" : ''}Scrivi appunti essenziali, non il testo finale: la risposta verrà scritta partendo da qui. Metti per intero solo il codice e i risultati. Rispetta le scelte comuni del piano; se il piano ha un errore o dimentica qualcosa, dillo in una riga. Alla fine segnala in una riga ciò di cui sei meno sicuro. Vai dritto al contenuto, senza introduzioni.`)}`;
+
+/**
+ * Chi scrive la risposta ci mette dentro la propria parte: un intervento solo invece di due.
+ * `owners` sono le parti ancora da fare, `ready` è quella già pronta.
+ */
+export const finish = (text: string, s: Split, me: Provider, owners: Provider[], ready?: string) =>
+  `${plan(text, s)}
+
+${ready ? `${block('parte', ready)}\n\n` : ''}${task(`Fase 3, risposta finale. Tu sei ${PROVIDER_NAME[me]}. Vi siete divisi il lavoro: ${
+    ready ? 'sopra trovi la parte già pronta, resta da fare questa' : "l'altro modello non è riuscito a fare la sua parte, quindi fai tutto tu"
+  }:
+${owners.flatMap((o) => partsOf(s, o)).map((p) => `- ${p.title}`).join('\n')}
+Falla adesso e scrivi direttamente la risposta definitiva per l'utente, completa di tutto.${
+    ready ? ' Prima di usare la parte già pronta controllala: correggi gli errori, aggiungi ciò che manca e togli le ripetizioni.' : ''
+  }
+${ANSWER}`)}`;
 
 export const check = (theirs: string, own: string) =>
   `${block('parte', own, ' autore="tu"')}

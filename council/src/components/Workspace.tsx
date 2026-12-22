@@ -173,7 +173,7 @@ export function Workspace({
     attempt(async () => {
       const res = await api.createChat(cfg, text, files.ids);
       addTurn(res.chat.id, res.turn, { chat: res.chat });
-      setText('');
+      setText((now) => (now === text ? '' : now));
       files.clear();
       setDraft(null);
       go(`/c/${res.chat.id}`);
@@ -184,7 +184,7 @@ export function Workspace({
       void attempt(async () => {
         const res = await api.ask(activeId, { question: text, files: files.ids });
         addTurn(activeId, res.turn);
-        setText('');
+        setText((now) => (now === text ? '' : now));
         files.clear();
       });
     } else if (draft) void createChat(draft);

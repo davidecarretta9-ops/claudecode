@@ -53,7 +53,8 @@ function assertSameOrigin(req: Request) {
   if (req.method === 'GET') return;
   const origin = req.headers.get('origin');
   const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
-  if (origin && new URL(origin).host !== host) throw new HttpError(403, 'Richiesta non consentita.');
+  // Alcuni browser mandano `null`, che non è un indirizzo.
+  if (origin && (!URL.canParse(origin) || new URL(origin).host !== host)) throw new HttpError(403, 'Richiesta non consentita.');
 }
 
 async function guard(fn: () => Promise<Response>): Promise<Response> {

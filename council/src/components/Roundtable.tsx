@@ -87,7 +87,10 @@ function Said({ step: s, quote, turn }: { step: Step; quote?: Step; turn: Turn }
     const why = turn.writer?.provider === s.provider ? ` (${turn.writer.reason})` : '';
     return (
       <Happened provider={s.provider} working={s.status === 'running'}>
-        {s.status === 'running' ? `${name} scrive la risposta finale${why}` : `${name} ha scritto la risposta che leggi qui sotto${why}`}
+        {s.status === 'running'
+          ? `${name} ${s.split ? 'fa la sua parte e scrive la risposta finale' : 'scrive la risposta finale'}${why}`
+          : `${name} ${s.split ? 'ha fatto la sua parte e ha scritto' : 'ha scritto'} la risposta che leggi qui sotto${why}`}
+        {s.split && <PartList split={s.split} className="mt-1" />}
       </Happened>
     );
   }
