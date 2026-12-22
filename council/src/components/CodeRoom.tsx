@@ -27,6 +27,7 @@ export function CodeRoom({
   onStart,
   onSend,
   onUpdate,
+  onPull,
 }: {
   /** Assente nella pagina iniziale. */
   session: CodeSessionSummary | undefined;
@@ -42,6 +43,8 @@ export function CodeRoom({
   onStart: (config: CodeConfig, prompt: string, files: string[]) => Promise<void>;
   onSend: (id: string, prompt: string, files: string[]) => Promise<unknown>;
   onUpdate: (id: string, patch: { config: CodeConfig }) => Promise<void>;
+  /** Apre la richiesta di modifica su GitHub. */
+  onPull: (id: string) => Promise<void>;
 }) {
   const [text, setText] = useState('');
   const files = useAttachments();
@@ -75,7 +78,7 @@ export function CodeRoom({
   }, []);
 
   function send() {
-    if (!session && !config.folder) return setError('Prima scegli la cartella su cui lavorare.');
+    if (!session && !config.folder) return setError(`Prima scegli ${config.cloud ? 'il repository' : 'la cartella'} su cui lavorare.`);
     void attempt(() => (session ? onSend(session.id, text, files.ids) : onStart(config, text, files.ids))).then((ok) => {
       if (!ok) return;
       setText('');
@@ -90,6 +93,8 @@ export function CodeRoom({
     (t: CodeTask) => id && void attempt(() => onSend(id, t.prompt, (t.attachments ?? []).map((a) => a.id))),
     [attempt, id, onSend],
   );
+  const pull = useCallback(() => id && void attempt(() => onPull(id)), [attempt, id, onPull]);
+  const showChanges = useCallback(() => setDialog('changes'), []);
   const editConfig = useCallback(() => setDialog('config'), []);
 
   return (
@@ -106,7 +111,7 @@ export function CodeRoom({
           <button
             type="button"
             onClick={editConfig}
-            title="Vedi o modifica permessi e modello"
+            title={session.config.cloud ? 'Vedi o modifica le opzioni' : 'Vedi o modifica permessi e modello'}
             data-slide
             className="press glass flex min-h-12 min-w-0 items-center gap-3 rounded-[24px] py-1.5 pr-5 pl-4 text-left"
           >
@@ -118,7 +123,8 @@ export function CodeRoom({
             <span className="min-w-0">
               <span className="block truncate leading-tight font-medium">{folderName(session.config.folder)}</span>
               <span className="block truncate text-[13px] text-muted">
-                {crewName(session.config)}, {ACCESS.find((a) => a.id === session.config.access)?.label.toLowerCase()}
+                {crewName(session.config)},{' '}
+                {session.config.cloud ? 'nel cloud' : ACCESS.find((a) => a.id === session.config.access)?.label.toLowerCase()}
               </span>
             </span>
             <SlidersHorizontal size={15} className="ml-1 shrink-0 text-faint" aria-label="Modifica" />
@@ -156,7 +162,9 @@ export function CodeRoom({
               setConfig(c);
               setError('');
             }}
-            recent={[...new Set(sessions.map((s) => s.config.folder))]}
+            recent={[...new Set(sessions.filter((s) => !s.config.cloud).map((s) => s.config.folder))]}
+            envs={Object.fromEntries(sessions.toReversed().flatMap((s) => (s.config.cloud?.env ? [[s.config.folder, s.config.cloud.env]] : [])))}
+            onSettings={onSettings}
             user={user}
             blocked={blocked}
           />
@@ -173,6 +181,9 @@ export function CodeRoom({
                 onSettings={onSettings}
                 onConfig={editConfig}
                 onInspect={stopFollowing}
+                onChanges={showChanges}
+                onPull={pull}
+                busy={busy}
               />
             ))}
           </div>
@@ -208,6 +219,7 @@ export function CodeRoom({
             running={!!running}
             busy={busy || (!!session && !loaded)}
             files={files}
+            attach={!(session?.config ?? config).cloud}
             focusKey={id ?? 'nuova'}
             label="Richiesta"
             placeholder={session ? 'Chiedi altro' : config.partner ? 'Cosa devono fare Claude e Codex?' : `Cosa deve fare ${AGENT_NAME[config.provider]}?`}
@@ -218,9 +230,9 @@ export function CodeRoom({
       </div>
 
       {dialog === 'config' && session && (
-        <SessionDialog session={session} user={user} running={!!running} onSave={onUpdate} onClose={() => setDialog(null)} />
+        <SessionDialog session={session} user={user} running={!!running} onSave={onUpdate} onSettings={onSettings} onClose={() => setDialog(null)} />
       )}
-      {dialog === 'changes' && session && <ChangesDialog id={session.id} onClose={() => setDialog(null)} />}
+      {dialog === 'changes' && session && <ChangesDialog id={session.id} base={session.config.cloud?.base} onClose={() => setDialog(null)} />}
     </>
   );
 }
@@ -230,19 +242,21 @@ function SessionDialog({
   user,
   running,
   onSave,
+  onSettings,
   onClose,
 }: {
   session: CodeSessionSummary;
   user: User;
   running: boolean;
   onSave: (id: string, patch: { config: CodeConfig }) => Promise<void>;
+  onSettings: () => void;
   onClose: () => void;
 }) {
   const [config, setConfig] = useState(session.config);
   const [error, setError] = useState('');
   return (
     <Dialog
-      title="Permessi e modello"
+      title={session.config.cloud ? 'Opzioni' : 'Permessi e modello'}
       onClose={onClose}
       footer={
         <>
@@ -258,15 +272,15 @@ function SessionDialog({
       <p className="mb-5 text-[15px] [overflow-wrap:anywhere] text-muted">
         {crewName(session.config)} in {session.config.folder}.{' '}
         {running ? 'Le modifiche valgono dalla prossima richiesta. ' : ''}Per cambiare {session.config.partner ? 'agenti' : 'agente'} o
-        cartella apri una nuova sessione.
+        {session.config.cloud ? 'progetto' : 'cartella'} apri una nuova sessione.
       </p>
-      <CodeSetup value={config} onChange={setConfig} user={user} fixed />
+      <CodeSetup value={config} onChange={setConfig} user={user} onSettings={onSettings} fixed />
       <ErrorText>{error}</ErrorText>
     </Dialog>
   );
 }
 
-function ChangesDialog({ id, onClose }: { id: string; onClose: () => void }) {
+function ChangesDialog({ id, base, onClose }: { id: string; /** Nel cloud: il ramo di partenza. */ base?: string; onClose: () => void }) {
   const [diff, setDiff] = useState<string | null | undefined>(undefined);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -276,7 +290,7 @@ function ChangesDialog({ id, onClose }: { id: string; onClose: () => void }) {
     );
   }, [id]);
   return (
-    <Dialog title="Modifiche nella cartella" width="max-w-4xl" onClose={onClose}>
+    <Dialog title={base ? 'Modifiche nel cloud' : 'Modifiche nella cartella'} width="max-w-4xl" onClose={onClose}>
       <ErrorText>{error}</ErrorText>
       {!error && diff === undefined && <p className="text-muted">Caricamento…</p>}
       {diff === null && (
@@ -285,11 +299,15 @@ function ChangesDialog({ id, onClose }: { id: string; onClose: () => void }) {
           conversazione.
         </p>
       )}
-      {diff === '' && <p className="text-muted">Nessuna modifica rispetto all’ultimo salvataggio in Git.</p>}
+      {diff === '' && (
+        <p className="text-muted">{base ? `Ancora nessuna modifica rispetto a ${base}.` : 'Nessuna modifica rispetto all’ultimo salvataggio in Git.'}</p>
+      )}
       {diff && (
         <>
           <p className="mb-3 text-[15px] text-muted">
-            Tutto ciò che è cambiato dall’ultimo salvataggio in Git, comprese le modifiche fatte da te.
+            {base
+              ? `Tutto il lavoro di questa sessione rispetto a ${base}. Il progetto cambia solo quando accetti la richiesta di modifica.`
+              : 'Tutto ciò che è cambiato dall’ultimo salvataggio in Git, comprese le modifiche fatte da te.'}
           </p>
           <Diff text={diff} className="rounded-[18px] bg-black/35" />
         </>

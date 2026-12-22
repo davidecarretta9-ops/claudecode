@@ -1,8 +1,8 @@
 'use client';
 
-import { AlertTriangle, Check, ChevronDown, Circle, Eye, FilePen, Info, RotateCcw, ShieldQuestion, Terminal } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Circle, ExternalLink, Eye, FilePen, GitPullRequest, Info, RotateCcw, ShieldQuestion, Terminal } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
-import { AGENT_NAME, countLines, crewName, soloConfig, type Ask, type CodeItem, type CodeStep, type CodeTask, type FileChange } from '@/lib/code';
+import { AGENT_NAME, countLines, crewName, soloConfig, type Ask, type CodeItem, type CodeResult, type CodeStep, type CodeTask, type FileChange } from '@/lib/code';
 import { effortText, modelName, otherProvider } from '@/lib/catalog';
 import { formatCost, formatDuration } from '@/lib/format';
 import { isShared, partsOf, withoutSplit, type Split } from '@/lib/split';
@@ -12,7 +12,7 @@ import { Diff } from './Diff';
 import { Markdown } from './Markdown';
 import { PartList } from './PartList';
 import { useNow } from './Roundtable';
-import { Button, cx, Logo, Mark } from './ui';
+import { Button, buttonClass, cx, Logo, Mark } from './ui';
 
 const KEY_ERRORS: ErrorCode[] = ['invalid_key', 'missing_key', 'forbidden'];
 
@@ -25,6 +25,9 @@ export const CodeTaskView = memo(function CodeTaskView({
   onSettings,
   onConfig,
   onInspect,
+  onChanges,
+  onPull,
+  busy,
 }: {
   task: CodeTask;
   isLast: boolean;
@@ -35,6 +38,9 @@ export const CodeTaskView = memo(function CodeTaskView({
   onConfig: () => void;
   /** L'utente apre un riquadro per leggere: la pagina smette di seguire il fondo. */
   onInspect: () => void;
+  onChanges: () => void;
+  onPull: () => void;
+  busy: boolean;
 }) {
   const running = task.status === 'running';
   const { provider } = task.config;
@@ -75,6 +81,8 @@ export const CodeTaskView = memo(function CodeTaskView({
         </p>
       ))}
 
+      {task.result && !running && <Result result={task.result} base={task.config.cloud?.base ?? ''} isLast={isLast} busy={busy} onChanges={onChanges} onPull={onPull} />}
+
       {task.error && (
         <div
           role="alert"
@@ -103,12 +111,13 @@ export const CodeTaskView = memo(function CodeTaskView({
             const { model, effort } = soloConfig(task.config, p);
             return (
               <span key={p} className="flex items-center gap-2">
-                <Mark provider={p} size={12} /> {modelName(p, model)}, {effortText(effort)}
+                <Mark provider={p} size={12} /> {task.config.cloud ? AGENT_NAME[p] : `${modelName(p, model)}, ${effortText(effort)}`}
               </span>
             );
           })}
           {showMetrics && task.ms !== undefined && <span>{formatDuration(task.ms)}</span>}
-          {showMetrics && (task.demo || task.usage) && (
+          {task.config.cloud && !task.demo && <span>con l’abbonamento</span>}
+          {showMetrics && !(task.config.cloud && !task.demo) && (task.demo || task.usage) && (
             <span>{task.demo ? 'demo, nessun costo' : `circa ${formatCost(task.cost ?? 0)}`}</span>
           )}
         </p>
@@ -116,6 +125,52 @@ export const CodeTaskView = memo(function CodeTaskView({
     </article>
   );
 });
+
+/** Il lavoro finito nel cloud: resta su un ramo a parte finché l'utente non accetta la richiesta di modifica. */
+function Result({
+  result: r,
+  base,
+  isLast,
+  busy,
+  onChanges,
+  onPull,
+}: {
+  result: CodeResult;
+  base: string;
+  isLast: boolean;
+  busy: boolean;
+  onChanges: () => void;
+  onPull: () => void;
+}) {
+  return (
+    <div className="pane flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[26px] py-3.5 pr-3.5 pl-5">
+      <span className="flex min-w-52 flex-1 items-start gap-3">
+        <GitPullRequest size={19} className="mt-0.5 shrink-0" />
+        <span className="min-w-0 [overflow-wrap:anywhere]">
+          <span className="block font-medium">{r.pull ? 'La richiesta di modifica è su GitHub' : 'Il lavoro è pronto su GitHub'}</span>
+          <span className="block text-sm text-muted">
+            {r.pull ? `Quando la accetti, le modifiche entrano in ${base}.` : `È nel ramo ${r.branch}. ${base} non è cambiato.`}
+          </span>
+        </span>
+      </span>
+      {isLast && (
+        <span className="flex flex-wrap gap-2">
+          <Button onClick={onChanges}>Vedi le modifiche</Button>
+          {!r.pull && (
+            <Button variant="primary" disabled={busy} onClick={onPull}>
+              Apri richiesta di modifica
+            </Button>
+          )}
+          {r.pull && (
+            <a href={r.pull} target="_blank" rel="noreferrer" className={buttonClass('primary')}>
+              Vai su GitHub <ExternalLink size={15} />
+            </a>
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
 
 /** Se l'ultimo passaggio è già finito, l'agente sta decidendo il prossimo. */
 function isThinking(items: CodeItem[]) {
@@ -340,7 +395,7 @@ function group(items: CodeItem[]): (CodeItem | Look[])[] {
 
 function Looks({ items, onOpen }: { items: Look[]; onOpen: () => void }) {
   const last = items.at(-1)!;
-  if (items.length === 1) return <Line icon={<Eye size={16} />} running={last.status === 'running'} text={last.text} />;
+  if (items.length === 1) return <Line icon={<Eye size={16} />} running={last.status === 'running'} text={last.text} url={last.url} />;
   return (
     <Fold
       icon={<Eye size={16} />}
@@ -352,6 +407,11 @@ function Looks({ items, onOpen }: { items: Look[]; onOpen: () => void }) {
         {items.map((i) => (
           <li key={i.id} className="[overflow-wrap:anywhere]">
             {i.text}
+            {i.url && (
+              <a href={i.url} target="_blank" rel="noreferrer" className="ml-2 underline underline-offset-4 hover:text-text">
+                Apri
+              </a>
+            )}
           </li>
         ))}
       </ul>
@@ -359,11 +419,16 @@ function Looks({ items, onOpen }: { items: Look[]; onOpen: () => void }) {
   );
 }
 
-function Line({ icon, text, running }: { icon: ReactNode; text: string; running: boolean }) {
+function Line({ icon, text, running, url }: { icon: ReactNode; text: string; running: boolean; url?: string }) {
   return (
     <p className="flex items-center gap-2.5 px-1 text-[15px] text-muted">
       <span className="shrink-0">{icon}</span>
       <span className={cx('truncate', running && 'animate-think')}>{text}</span>
+      {url && (
+        <a href={url} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 underline underline-offset-4 hover:text-text">
+          Apri <ExternalLink size={13} />
+        </a>
+      )}
     </p>
   );
 }

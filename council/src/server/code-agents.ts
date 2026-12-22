@@ -55,7 +55,7 @@ export function agentEnv(extra: Record<string, string>): Record<string, string> 
 
 export const agentsDir = () => path.join(dataDir(), 'agents');
 
-function agentHome(name: string): string {
+export function agentHome(name: string): string {
   const dir = path.join(agentsDir(), name);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
@@ -383,7 +383,7 @@ export function bareCommand(command: string): string {
   return inner;
 }
 
-function codexItem(folder: string, i: ThreadItem, finished: boolean): CodeItem | null {
+export function codexItem(folder: string, i: ThreadItem, finished: boolean): CodeItem | null {
   const status = finished ? 'done' : 'running';
   switch (i.type) {
     case 'agent_message':

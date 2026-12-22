@@ -48,6 +48,13 @@ const VARIANT: Record<Variant, string> = {
   danger: 'bg-danger/12 text-danger ring-1 ring-danger/45 ring-inset',
 };
 
+/** Aspetto di un pulsante, anche per i collegamenti. */
+export const buttonClass = (variant: Variant = 'secondary') =>
+  cx(
+    'press inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2 text-[15px] font-medium disabled:cursor-not-allowed disabled:opacity-45',
+    VARIANT[variant],
+  );
+
 export function Button({
   variant = 'secondary',
   className,
@@ -56,11 +63,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={cx(
-        'press inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2 text-[15px] font-medium disabled:cursor-not-allowed disabled:opacity-45',
-        VARIANT[variant],
-        className,
-      )}
+      className={cx(buttonClass(variant), className)}
       {...props}
     />
   );

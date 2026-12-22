@@ -1,15 +1,18 @@
+import type { CloudKey } from '@/lib/cloud';
 import type { Provider } from '@/lib/types';
 import { decrypt, encrypt } from './crypto';
 import { getKeyRow, saveKeyRow } from './db';
 
-const context = (userId: string, provider: Provider) => `${userId}:${provider}`;
+type KeyName = Provider | CloudKey;
 
-export function storeKey(userId: string, provider: Provider, key: string) {
-  saveKeyRow(userId, provider, encrypt(key, context(userId, provider)), key.slice(-4));
+const context = (userId: string, provider: KeyName) => `${userId}:${provider}`;
+
+export function storeKey(userId: string, provider: KeyName, key: string, last4 = key.slice(-4)) {
+  saveKeyRow(userId, provider, encrypt(key, context(userId, provider)), last4);
 }
 
 /** Null se la chiave manca o non è più decifrabile (ad esempio se è cambiato COUNCIL_SECRET). */
-export function loadKey(userId: string, provider: Provider): string | null {
+export function loadKey(userId: string, provider: KeyName): string | null {
   const row = getKeyRow(userId, provider);
   if (!row) return null;
   try {

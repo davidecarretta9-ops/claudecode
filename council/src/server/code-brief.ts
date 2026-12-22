@@ -24,7 +24,8 @@ interface Deps {
  * Se non riesce per un problema passeggero si lavora con la richiesta originale.
  */
 export async function prepareBrief({ config, request, signal, run, emit, ask }: Deps): Promise<{ prompt: string; usage?: Usage; cost: number }> {
-  const { provider } = config;
+  // Nel cloud Claude ha un numero massimo di avvii all'ora: se c'è, il prompt lo prepara Codex.
+  const provider = config.cloud && config.partner ? 'openai' : config.provider;
   const solo = soloConfig({ ...config, access: 'read' }, provider);
   const effort = effortFor(solo.effort);
   const step: CodeStep = { id: 'brief', kind: 'brief', provider, model: solo.model, effort, status: 'running', startedAt: Date.now() };

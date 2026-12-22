@@ -15,6 +15,7 @@ export function Composer({
   running,
   busy,
   files,
+  attach = true,
   focusKey,
   label = 'Domanda',
   placeholder = 'Descrivi un problema difficile',
@@ -30,6 +31,8 @@ export function Composer({
   /** Invio in corso. */
   busy: boolean;
   files: ReturnType<typeof useAttachments>;
+  /** Falso dove gli allegati non si possono usare. */
+  attach?: boolean;
   /** Quando cambia, il cursore torna nel campo di testo. */
   focusKey: string;
   label?: string;
@@ -52,7 +55,7 @@ export function Composer({
   }, [focusKey]);
 
   const picker = useRef<HTMLInputElement>(null);
-  const over = useDrop(files.add);
+  const over = useDrop(attach ? files.add : undefined);
   const canSend = !running && !busy && !files.blocked && !!(value.trim() || files.items.length);
   return (
     <div>
@@ -81,15 +84,19 @@ export function Composer({
               e.target.value = ''; // così si può scegliere di nuovo lo stesso file
             }}
           />
-          <button
-            type="button"
-            onClick={() => picker.current?.click()}
-            aria-label="Allega immagini, audio, video o file"
-            title="Allega immagini, audio, video o file"
-            className="press grid size-11 shrink-0 place-items-center rounded-full text-muted hover:text-text"
-          >
-            <Plus size={22} />
-          </button>
+          {attach ? (
+            <button
+              type="button"
+              onClick={() => picker.current?.click()}
+              aria-label="Allega immagini, audio, video o file"
+              title="Allega immagini, audio, video o file"
+              className="press grid size-11 shrink-0 place-items-center rounded-full text-muted hover:text-text"
+            >
+              <Plus size={22} />
+            </button>
+          ) : (
+            <span className="w-3" />
+          )}
           <textarea
             ref={ref}
             rows={1}
@@ -103,7 +110,7 @@ export function Composer({
             onPaste={(e) => {
               const pasted = [...e.clipboardData.files];
               // Word ed Excel copiano insieme testo e immagine: in quel caso serve il testo.
-              if (!pasted.length || e.clipboardData.types.includes('text/plain')) return;
+              if (!attach || !pasted.length || e.clipboardData.types.includes('text/plain')) return;
               e.preventDefault();
               files.add(pasted);
             }}
@@ -182,7 +189,8 @@ function Chip({ draft: d, onRemove }: { draft: Draft; onRemove: () => void }) {
 }
 
 /** I file si possono trascinare in qualunque punto della pagina, tranne quando è aperta una finestra. */
-function useDrop(onFiles: (files: File[]) => void): boolean {
+/** Senza `onFiles` i file lasciati sulla pagina si ignorano. */
+function useDrop(onFiles?: (files: File[]) => void): boolean {
   const [over, setOver] = useState(false);
   const latest = useRef(onFiles);
   latest.current = onFiles;
@@ -191,14 +199,14 @@ function useDrop(onFiles: (files: File[]) => void): boolean {
     const enter = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault(); // altrimenti il browser aprirebbe il file al posto di Council
-      setOver(allowed(e));
+      setOver(!!latest.current && allowed(e));
     };
     const leave = (e: DragEvent) => !e.relatedTarget && setOver(false);
     const drop = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
       setOver(false);
-      if (allowed(e)) latest.current([...e.dataTransfer.files]);
+      if (allowed(e)) latest.current?.([...e.dataTransfer.files]);
     };
     addEventListener('dragover', enter);
     addEventListener('dragleave', leave);

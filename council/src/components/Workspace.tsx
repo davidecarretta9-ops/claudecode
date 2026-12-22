@@ -296,6 +296,7 @@ export function Workspace({
             onStart={async (config, prompt, files) => go(`/code/${await code.start(config, prompt, files)}`)}
             onSend={code.send}
             onUpdate={code.update}
+            onPull={code.pull}
           />
         ) : bot ? (
           <BotRoom

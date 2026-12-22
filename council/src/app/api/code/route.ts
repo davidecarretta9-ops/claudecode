@@ -8,5 +8,5 @@ export const POST = authed(async (req, userId) => {
   const data = await body(req);
   const config = parseCodeConfig(data.config);
   if (typeof config === 'string') throw new HttpError(400, config);
-  return Response.json(startSession(userId, config, data.prompt, data.files));
+  return Response.json(await startSession(userId, config, data.prompt, data.files));
 });

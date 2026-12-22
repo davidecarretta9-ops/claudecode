@@ -1,5 +1,6 @@
 import type { Attachment } from './attachments';
 import type { BotConfig, BotEntry, BotSummary } from './bots';
+import type { CloudKey, CloudLinks } from './cloud';
 import type { CodeConfig, CodeSessionSummary, CodeTask } from './code';
 import type { Social } from './social';
 import type { ChatSummary, Provider, SessionConfig, Turn, User } from './types';
@@ -42,6 +43,8 @@ type BotRes = { bot: BotSummary };
 type BotThread = { bot: BotSummary; entries: BotEntry[] };
 type CodeRes = { session: CodeSessionSummary };
 export type FolderList = { path: string; parent: string | null; usable: boolean; git: boolean; folders: string[] };
+export type Repo = { name: string; base: string };
+type LinksRes = { links: CloudLinks };
 const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export const api = {
@@ -89,6 +92,13 @@ export const api = {
   continueCode: (id: string, prompt: string, files: string[]) =>
     call<CodeRes & { task: CodeTask }>('POST', `/code/${id}/tasks`, { prompt, files }),
   codeChanges: (id: string) => call<{ diff: string | null }>('GET', `/code/${id}/changes`),
+  cloud: () => call<LinksRes>('GET', '/cloud'),
+  linkCloud: (what: CloudKey, value: string) => call<LinksRes>('PUT', `/cloud/${what}`, { value }),
+  unlinkCloud: (what: CloudKey) => call<LinksRes>('DELETE', `/cloud/${what}`),
+  repos: () => call<{ repos: Repo[] }>('GET', '/cloud/repos'),
+  branches: (repo: string) => call<{ branches: string[] }>('GET', `/cloud/repos?rami=${encodeURIComponent(repo)}`),
+  /** Apre la richiesta di modifica su GitHub. */
+  pullCode: (id: string) => call<{ task: CodeTask }>('POST', `/code/${id}/pull`),
   stopCode: (taskId: string) => call('POST', `/code/tasks/${taskId}/stop`),
   answerCode: (taskId: string, ask: string, answer: { allow: boolean; always?: boolean }) =>
     call('POST', `/code/tasks/${taskId}/answer`, { ask, ...answer }),

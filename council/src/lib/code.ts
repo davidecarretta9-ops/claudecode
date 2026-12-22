@@ -54,8 +54,15 @@ export function codeEfforts(provider: Provider, model: string): CodeEffort[] {
 export interface CodeConfig {
   /** L'agente che lavora. Se sono in due, quello che coordina: propone la divisione e unisce le parti. */
   provider: Provider;
-  /** Percorso completo della cartella. */
+  /** Percorso completo della cartella. Nel cloud è il repository: `proprietario/nome`. */
   folder: string;
+  /** Presente se si lavora nel cloud, con gli abbonamenti. Lì modello e sforzo si scelgono sui siti di Claude e ChatGPT. */
+  cloud?: {
+    /** Ramo da cui partire. */
+    base: string;
+    /** Ambiente di Codex da usare. */
+    env?: string;
+  };
   model: string;
   effort: CodeEffort;
   access: Access;
@@ -103,7 +110,7 @@ export type CodeItem = { id: string; status: ItemStatus; /** Intervento di cui f
   | { kind: 'command'; command: string; output: string }
   | { kind: 'edit'; files: FileChange[]; problem?: string }
   /** Lettura o ricerca: una riga basta. */
-  | { kind: 'look'; text: string }
+  | { kind: 'look'; text: string; /** Pagina da aprire per saperne di più. */ url?: string }
   | { kind: 'todo'; todos: { text: string; done: boolean }[] }
 );
 
@@ -145,6 +152,14 @@ export interface Ask {
   always?: boolean;
 }
 
+export interface CodeResult {
+  branch: string;
+  /** Pagina di GitHub con le modifiche. */
+  url: string;
+  /** La richiesta di modifica, se è stata aperta. */
+  pull?: string;
+}
+
 export interface CodeTask {
   id: string;
   sessionId: string;
@@ -158,6 +173,8 @@ export interface CodeTask {
   /** Manca nei lavori di un agente solo fatti prima che esistesse la preparazione del prompt. */
   steps?: CodeStep[];
   ask?: Ask;
+  /** Solo nel cloud: il ramo con il lavoro finito. */
+  result?: CodeResult;
   notices: string[];
   error?: AppError;
   usage?: Usage;
@@ -173,6 +190,7 @@ export type CodeEvent =
   | { type: 'item'; item: CodeItem }
   | { type: 'delta'; id: string; text: string }
   | { type: 'ask'; ask: Ask | null }
+  | { type: 'result'; result: CodeResult }
   | { type: 'notice'; text: string }
   | { type: 'usage'; usage: Usage; cost: number }
   | { type: 'end'; status: Exclude<CodeTask['status'], 'running'>; error?: AppError; ms: number };
@@ -203,6 +221,8 @@ export function applyCodeEvent(task: CodeTask, ev: CodeEvent): CodeTask {
       };
     case 'ask':
       return { ...task, ask: ev.ask ?? undefined };
+    case 'result':
+      return { ...task, result: ev.result };
     case 'notice':
       return task.notices.includes(ev.text) ? task : { ...task, notices: [...task.notices, ev.text] };
     case 'usage':
@@ -251,13 +271,21 @@ export function parseCodeConfig(raw: unknown): CodeConfig | string {
   const c = raw as Record<string, unknown>;
   if (c.provider !== 'openai' && c.provider !== 'anthropic') return 'Scegli Claude Agent o Codex.';
   const provider = c.provider;
-  if (typeof c.folder !== 'string' || !c.folder.trim()) return 'Scegli la cartella su cui lavorare.';
+  if (typeof c.folder !== 'string' || !c.folder.trim()) return c.cloud ? 'Scegli il repository su cui lavorare.' : 'Scegli la cartella su cui lavorare.';
   if (typeof c.model !== 'string' || !modelInfo(provider, c.model)) return 'Il modello scelto non è disponibile.';
   const effort = codeEfforts(provider, c.model).find((e) => e === c.effort);
   if (!effort) return 'Il livello di sforzo non è disponibile per questo modello.';
   const access = accessFor(provider).find((a) => a.id === c.access)?.id;
   if (!access) return 'Il permesso scelto non è disponibile per questo agente.';
   const config: CodeConfig = { provider, folder: c.folder.trim(), model: c.model, effort, access };
+  if (c.cloud !== undefined) {
+    const { base, env } = (c.cloud ?? {}) as Record<string, unknown>;
+    if (typeof base !== 'string' || !base) return 'Scegli il ramo da cui partire.';
+    if (access === 'ask') return 'Nel cloud gli agenti non possono chiedere il permesso: scegli un’altra opzione.';
+    const id = typeof env === 'string' ? env.trim() : '';
+    if (id && !/^[\w-]{1,100}$/.test(id)) return 'Il codice dell’ambiente di Codex contiene solo lettere, numeri e trattini.';
+    config.cloud = { base, ...(id && { env: id }) };
+  }
   if (c.partner === undefined) return config;
   const other = otherProvider(provider);
   const { model, effort: level } = (c.partner ?? {}) as Record<string, unknown>;

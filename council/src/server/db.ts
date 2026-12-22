@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Attachment } from '@/lib/attachments';
 import { closeOpenSteps } from '@/lib/turn';
 import type { Bot, BotEntry } from '@/lib/bots';
+import type { CloudKey } from '@/lib/cloud';
 import { closeTask, type CodeSession, type CodeTask } from '@/lib/code';
 import { DEFAULT_LOOK, parseLook } from '@/lib/look';
 import type { Social } from '@/lib/social';
@@ -154,9 +155,7 @@ export function getUser(id: string): User | null {
   const r = one('SELECT * FROM users WHERE id = ?', id);
   if (!r) return null;
   const keys: Record<Provider, KeyInfo | null> = { openai: null, anthropic: null };
-  for (const k of all('SELECT provider, last4, updated_at FROM api_keys WHERE user_id = ?', id)) {
-    keys[k.provider as Provider] = { last4: String(k.last4), updatedAt: Number(k.updated_at) };
-  }
+  for (const p of Object.keys(keys) as Provider[]) keys[p] = getKeyInfo(id, p);
   return {
     email: String(r.email),
     demo: !!r.demo,
@@ -209,7 +208,14 @@ export function deleteLogin(tokenHash: string) {
 
 // ---------- Chiavi API (già cifrate) ----------
 
-export function saveKeyRow(userId: string, provider: Provider, secret: string, last4: string) {
+// Nella stessa tabella stanno anche i collegamenti per lavorare nel cloud.
+type KeyName = Provider | CloudKey;
+
+export function getKeyInfo(userId: string, name: KeyName): KeyInfo | null {
+  const r = one('SELECT last4, updated_at FROM api_keys WHERE user_id = ? AND provider = ?', userId, name);
+  return r ? { last4: String(r.last4), updatedAt: Number(r.updated_at) } : null;
+}
+export function saveKeyRow(userId: string, provider: KeyName, secret: string, last4: string) {
   run(
     `INSERT INTO api_keys (user_id, provider, secret, last4, updated_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(user_id, provider) DO UPDATE SET secret = excluded.secret, last4 = excluded.last4, updated_at = excluded.updated_at`,
@@ -220,11 +226,11 @@ export function saveKeyRow(userId: string, provider: Provider, secret: string, l
     Date.now(),
   );
 }
-export function getKeyRow(userId: string, provider: Provider): string | null {
+export function getKeyRow(userId: string, provider: KeyName): string | null {
   const r = one('SELECT secret FROM api_keys WHERE user_id = ? AND provider = ?', userId, provider);
   return r ? String(r.secret) : null;
 }
-export function deleteKeyRow(userId: string, provider: Provider) {
+export function deleteKeyRow(userId: string, provider: KeyName) {
   run('DELETE FROM api_keys WHERE user_id = ? AND provider = ?', userId, provider);
 }
 

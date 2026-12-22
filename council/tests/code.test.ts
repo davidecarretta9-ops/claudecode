@@ -177,16 +177,16 @@ describe('server', () => {
     expect(bareCommand('npm test')).toBe('npm test');
   });
 
-  it('senza chiave spiega cosa manca e non crea sessioni', () => {
+  it('senza chiave spiega cosa manca e non crea sessioni', async () => {
     const config = { ...CONFIG, folder: path.join(root, 'sito') };
-    expect(() => code.startSession(first, config, 'Ciao')).toThrow(/chiave API di Anthropic/);
+    await expect(code.startSession(first, config, 'Ciao')).rejects.toThrow(/chiave API di Anthropic/);
     expect(db.listCodeSessions(first)).toEqual([]);
   });
 
   it('chiede il permesso, rispetta il rifiuto e salva il risultato', async () => {
     db.updateUser(first, { demo: true });
-    const { session, task } = code.startSession(first, { ...CONFIG, folder: path.join(root, 'sito') }, 'Cambia il saluto');
-    expect(() => code.continueSession(first, session, 'altro')).toThrow(/ancora lavorando/);
+    const { session, task } = await code.startSession(first, { ...CONFIG, folder: path.join(root, 'sito') }, 'Cambia il saluto');
+    await expect(code.continueSession(first, session, 'altro')).rejects.toThrow(/ancora lavorando/);
     await vi.waitFor(() => expect(code.liveTask(task.id)?.ask).toBeDefined(), 8000);
     expect(code.codeSummaries(first)[0]).toMatchObject({ runningId: task.id, asking: true });
     expect(code.answerTask(task.id, 'altra-richiesta', { allow: true })).toBe(false);
@@ -198,7 +198,7 @@ describe('server', () => {
   }, 20_000);
 
   it('si interrompe anche mentre aspetta un permesso', async () => {
-    const { session, task } = code.startSession(first, { ...CONFIG, folder: path.join(root, 'sito') }, 'Ancora');
+    const { session, task } = await code.startSession(first, { ...CONFIG, folder: path.join(root, 'sito') }, 'Ancora');
     await vi.waitFor(() => expect(code.liveTask(task.id)?.ask).toBeDefined(), 8000);
     code.stopTask(task.id);
     await vi.waitFor(() => expect(code.liveTask(task.id)).toBeUndefined());
@@ -220,7 +220,7 @@ describe('server', () => {
 
   it('in demo lavora a due dall’inizio alla fine', async () => {
     const config: CodeConfig = { ...CONFIG, access: 'edit', folder: path.join(root, 'sito'), partner: { model: 'gpt-6.2-sol', effort: 'low' } };
-    const { session, task } = code.startSession(first, config, 'Cambia il saluto');
+    const { session, task } = await code.startSession(first, config, 'Cambia il saluto');
     await vi.waitFor(() => expect(code.liveTask(task.id)).toBeUndefined(), 25_000);
     const [saved] = db.listCodeTasks(session.id, code.liveTask);
     expect(saved).toMatchObject({ status: 'done', notices: [] });

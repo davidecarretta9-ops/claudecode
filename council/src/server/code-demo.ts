@@ -6,8 +6,8 @@ const DIFF = `-const saluto = 'ciao';
 +const saluto = 'buongiorno';
  console.log(saluto);`;
 
-const OUTRO = (what: string) =>
-  `**Questa è una demo:** non ho letto né modificato nessun file. ${what}\n\nPer lavorare davvero, collega la chiave API dalle impostazioni e disattiva la modalità demo.`;
+const OUTRO = (what: string, cloud: boolean) =>
+  `**Questa è una demo:** non ho letto né modificato nessun file. ${what}\n\nPer lavorare davvero, collega ${cloud ? 'GitHub e i tuoi abbonamenti' : 'la chiave API'} dalle impostazioni e disattiva la modalità demo.`;
 
 /** Lavoro simulato: mostra come funziona, senza toccare la cartella e senza costi. */
 export const demoAgent: Agent = async ({ config, stage, signal, emit, ask }) => {
@@ -70,7 +70,7 @@ export const demoAgent: Agent = async ({ config, stage, signal, emit, ask }) => 
       await show({ id: id(), status: 'running', kind: 'command', command: 'node prova.js', output: '' }, 1200, {
         output: 'Prova superata',
       } as Partial<CodeItem>);
-      return await say(OUTRO('Con le chiavi vere le due AI si sarebbero divise il lavoro e avrebbero provato il risultato.'));
+      return await say(OUTRO('Fuori dalla demo le due AI si sarebbero divise il lavoro e avrebbero provato il risultato.', !!config.cloud));
     }
     await say('Guardo com’è fatto il progetto.');
     await show({ id: id(), status: 'running', kind: 'look', text: 'Cerca “saluto”' });
@@ -87,7 +87,7 @@ export const demoAgent: Agent = async ({ config, stage, signal, emit, ask }) => 
       } as Partial<CodeItem>);
     }
     await say(
-      OUTRO(allowed ? 'Con le chiavi vere avrei cambiato il saluto e provato il programma.' : 'Senza permesso avrei solo descritto la modifica.'),
+      OUTRO(allowed ? 'Fuori dalla demo avrei cambiato il saluto e provato il programma.' : 'Senza permesso avrei solo descritto la modifica.', !!config.cloud),
     );
   } catch (e) {
     if (!signal.aborted) throw e;

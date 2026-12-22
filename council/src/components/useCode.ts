@@ -79,6 +79,11 @@ export function useCode(initial: CodeSessionSummary[]) {
     setSessions((list) => list.map((s) => (s.id === id ? session : s)));
   }, []);
 
+  const pull = useCallback(async (id: string) => {
+    const { task } = await api.pullCode(id);
+    setTasks((all) => ({ ...all, [id]: (all[id] ?? []).map((t) => (t.id === task.id ? task : t)) }));
+  }, []);
+
   const remove = useCallback(async (id: string) => {
     try {
       await api.deleteCode(id);
@@ -89,5 +94,5 @@ export function useCode(initial: CodeSessionSummary[]) {
     setTasks(({ [id]: _gone, ...rest }) => rest);
   }, []);
 
-  return { sessions, tasks, load, start, send, update, remove };
+  return { sessions, tasks, load, start, send, update, pull, remove };
 }

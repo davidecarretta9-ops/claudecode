@@ -3,7 +3,8 @@ import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { ONLY_FILES, type Attachment } from '@/lib/attachments';
 import { COMPANY_NAME, otherProvider } from '@/lib/catalog';
-import { AGENT_NAME, applyCodeEvent, folderName, type Ask, type CodeConfig, type CodeEvent, type CodeSession, type CodeSessionSummary, type CodeTask } from '@/lib/code';
+import { inCloud } from '@/lib/cloud';
+import { AGENT_NAME, applyCodeEvent, clip, folderName, type Ask, type CodeConfig, type CodeEvent, type CodeSession, type CodeSessionSummary, type CodeTask } from '@/lib/code';
 import { titleFrom } from '@/lib/turn';
 import type { AppError, Provider } from '@/lib/types';
 import { parseQuestion } from './ask';
@@ -11,6 +12,7 @@ import { pendingChanges, workFolder } from './code-access';
 import { agentsDir, claudeAgent, codexAgent, type Agent, type AgentCall, type Answer } from './code-agents';
 import { prepareBrief } from './code-brief';
 import { demoAgent } from './code-demo';
+import { cloudKeys, finalText, openCloud, type Cloud, type CloudKeys } from './code-cloud';
 import { addUsage } from './code-step';
 import { workTogether } from './code-together';
 import {
@@ -27,6 +29,7 @@ import {
 } from './db';
 import { CouncilError } from './errors';
 import { agentFiles, claim, removeFilesOf, type AgentFiles } from './files';
+import { compare, openPull } from './github';
 import { HttpError } from './http';
 import { loadKey } from './keys';
 
@@ -64,11 +67,12 @@ const AGENTS: Record<Provider, Agent> = { openai: codexAgent, anthropic: claudeA
 
 interface Crew {
   demo: boolean;
-  keys: Partial<Record<Provider, string>>;
+  keys: Partial<Record<Provider, string>> & { cloud?: CloudKeys };
 }
 
-function crewFor(userId: string, { provider, partner }: CodeConfig): Crew {
+async function crewFor(userId: string, { provider, partner, cloud }: CodeConfig): Promise<Crew> {
   if (getUser(userId)?.demo) return { demo: true, keys: {} };
+  if (cloud) return { demo: false, keys: { cloud: await cloudKeys(userId, partner ? ['openai', 'anthropic'] : [provider]) } };
   const keys: Crew['keys'] = {};
   for (const p of partner ? [provider, otherProvider(provider)] : [provider]) {
     const key = loadKey(userId, p);
@@ -84,19 +88,22 @@ function crewFor(userId: string, { provider, partner }: CodeConfig): Crew {
 }
 
 /** Controlla tutto prima di creare qualcosa: un errore non deve lasciare sessioni vuote. */
-function prepare(userId: string, sessionId: string | null, config: CodeConfig) {
-  const crew = crewFor(userId, config);
-  const folder = workFolder(config.folder);
+function prepare(crew: Crew, sessionId: string | null, config: CodeConfig, files: unknown) {
+  if (config.cloud && Array.isArray(files) && files.length) {
+    throw new HttpError(400, 'Nel cloud non si possono allegare file: aggiungili al repository, oppure lavora sul computer.');
+  }
+  // Nel cloud ogni lavoro ha i suoi rami: lo stesso repository può averne più d'uno in corso.
+  const folder = config.cloud ? config.folder : workFolder(config.folder);
   if (sessionId && runOf(sessionId)) throw new HttpError(409, 'L’agente sta ancora lavorando. Aspetta che finisca o interrompilo.');
   if (runs.size >= MAX_RUNNING) throw new HttpError(409, `Ci sono già ${MAX_RUNNING} lavori in corso. Aspetta che uno finisca.`);
-  if ([...runs.values()].some((r) => !r.task.demo && !crew.demo && overlap(r.task.config.folder, folder))) {
+  if (!config.cloud && [...runs.values()].some((r) => !r.task.demo && !crew.demo && !r.task.config.cloud && overlap(r.task.config.folder, folder))) {
     throw new HttpError(409, `Un altro agente sta già lavorando in “${folderName(folder)}”. Aspetta che finisca.`);
   }
   return { ...crew, config: { ...config, folder } };
 }
 
-export function startSession(userId: string, raw: CodeConfig, text: unknown, files?: unknown) {
-  const ready = prepare(userId, null, raw);
+export async function startSession(userId: string, raw: CodeConfig, text: unknown, files?: unknown) {
+  const ready = prepare(await crewFor(userId, raw), null, raw, files);
   const now = Date.now();
   const id = randomUUID();
   const attachments = claim(userId, id, files, ready.demo);
@@ -107,8 +114,8 @@ export function startSession(userId: string, raw: CodeConfig, text: unknown, fil
   return { session: summaryOf(session), task };
 }
 
-export function continueSession(userId: string, session: CodeSession, text: unknown, files?: unknown) {
-  const ready = prepare(userId, session.id, session.config);
+export async function continueSession(userId: string, session: CodeSession, text: unknown, files?: unknown) {
+  const ready = prepare(await crewFor(userId, session.config), session.id, session.config, files);
   const attachments = claim(userId, session.id, files, ready.demo);
   const task = start(session, parseQuestion(text, attachments), attachments, ready);
   touchCodeSession(session.id);
@@ -121,9 +128,9 @@ export function configureSession(session: CodeSession, patch: { title?: string; 
   const was = session.config;
   if (
     config &&
-    (config.folder !== was.folder || !config.partner !== !was.partner || (!was.partner && config.provider !== was.provider))
+    (config.folder !== was.folder || !config.cloud !== !was.cloud || !config.partner !== !was.partner || (!was.partner && config.provider !== was.provider))
   ) {
-    throw new HttpError(400, 'Per cambiare agenti o cartella apri una nuova sessione.');
+    throw new HttpError(400, 'Per cambiare agenti o progetto apri una nuova sessione.');
   }
   const next = { ...session, title: patch.title ?? session.title, config: config ?? session.config };
   saveCodeSession(next);
@@ -186,7 +193,9 @@ function start(session: CodeSession, prompt: string, attachments: Attachment[], 
   let files: AgentFiles | undefined;
   /** Chi ha già visto le immagini allegate: le ricorda, non serve rimandarle. */
   const seen = new Set<Provider>();
+  let cloud: Cloud | undefined;
   const runAgent = async (provider: Provider, call: Omit<AgentCall, 'apiKey' | 'memory' | 'remember'>) => {
+    if (cloud) return cloud.run(provider, call);
     await (demo ? demoAgent : AGENTS[provider])({
       ...call,
       files: files && { ...files, images: seen.has(provider) ? [] : files.images },
@@ -202,15 +211,18 @@ function start(session: CodeSession, prompt: string, attachments: Attachment[], 
     try {
       // In demo gli agenti non leggono nulla.
       if (!demo) files = await agentFiles(session.id, attachments, earlier);
+      if (keys.cloud && inCloud(config)) {
+        cloud = await openCloud({ sessionId: session.id, config, keys: keys.cloud, signal, emit, earlier: listCodeTasks(session.id, liveTask).filter((t) => t.id !== task.id) });
+      }
       const request = [prompt || ONLY_FILES, files?.note].filter(Boolean).join('\n\n');
-      const brief = await prepareBrief({ config, request, signal, emit, ask, run: (call) => runAgent(config.provider, call) });
+      const brief = await prepareBrief({ config, request, signal, emit, ask, run: (call) => runAgent(call.config.provider, call) });
       // Chi lavora comunica solo la propria spesa: si aggiunge quella del prompt.
       const { usage: spent } = brief;
       const relay: AgentCall['emit'] = (ev) =>
         emit(ev.type === 'usage' && spent ? { ...ev, usage: addUsage(ev.usage, spent), cost: ev.cost + brief.cost } : ev);
       if (config.partner) {
         // In demo la cartella non si legge nemmeno.
-        const changes = () => (demo ? Promise.resolve('') : pendingChanges(config.folder).catch(() => null));
+        const changes = () => (demo ? Promise.resolve('') : (cloud ? cloud.changes() : pendingChanges(config.folder)).catch(() => null));
         await workTogether({ config, prompt: brief.prompt, signal, emit: relay, ask, changes, run: runAgent });
       } else await runAgent(config.provider, { config, prompt: brief.prompt, signal, emit: relay, ask });
     } catch (e) {
@@ -218,9 +230,11 @@ function start(session: CodeSession, prompt: string, attachments: Attachment[], 
       error = e instanceof CouncilError ? e.app : { code: 'internal', message: 'Errore imprevisto durante il lavoro.' };
     }
     if (files) await rm(files.dir, { recursive: true, force: true }).catch(console.error);
+    // Anche se qualcosa è andato storto: il lavoro già consegnato non deve andare perso.
+    await cloud?.finish().catch(console.error);
     const ms = Date.now() - task.createdAt;
     if (signal.aborted) {
-      const message = 'Lavoro interrotto. Le modifiche già fatte restano nella cartella.';
+      const message = config.cloud ? 'Lavoro interrotto.' : 'Lavoro interrotto. Le modifiche già fatte restano nella cartella.';
       emit({ type: 'end', status: 'stopped', error: { code: 'stopped', message }, ms });
     } else emit({ type: 'end', status: error ? 'error' : 'done', error, ms });
   })();
@@ -229,6 +243,34 @@ function start(session: CodeSession, prompt: string, attachments: Attachment[], 
 
 export function stopTask(id: string) {
   runs.get(id)?.abort.abort();
+}
+
+/** Apre su GitHub la richiesta di modifica con il lavoro della sessione. Il progetto cambia solo quando l'utente la accetta lì. */
+export async function requestPull(userId: string, session: CodeSession): Promise<CodeTask> {
+  const tasks = listCodeTasks(session.id, liveTask);
+  const task = tasks.findLast((t) => t.result);
+  if (!task?.result || !session.config.cloud) throw new HttpError(404, 'Non c’è ancora un lavoro da proporre.');
+  if (runOf(session.id)) throw new HttpError(409, 'Aspetta che il lavoro finisca.');
+  const token = loadKey(userId, 'github');
+  if (!token) throw new HttpError(409, 'GitHub non è più collegato. Ricollegalo dalle impostazioni.');
+  const pull = await openPull(token, session.config.folder, {
+    title: session.title.slice(0, 200),
+    body: finalText(task) || session.title,
+    head: task.result.branch,
+    base: session.config.cloud.base,
+  });
+  const next: CodeTask = { ...task, result: { ...task.result, pull: pull.url } };
+  saveCodeTask(next);
+  return next;
+}
+
+/** Le modifiche della sessione rispetto al ramo di partenza. */
+export async function cloudChanges(userId: string, session: CodeSession): Promise<string> {
+  const result = listCodeTasks(session.id, liveTask).findLast((t) => t.result)?.result;
+  if (!result || !session.config.cloud) return '';
+  const token = loadKey(userId, 'github');
+  if (!token) throw new HttpError(409, 'GitHub non è più collegato. Ricollegalo dalle impostazioni.');
+  return clip(await compare(token, session.config.folder, session.config.cloud.base, result.branch), 200_000);
 }
 
 /** Falso se la richiesta non c'è più, ad esempio perché ha già risposto un'altra scheda. */

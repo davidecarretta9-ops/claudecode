@@ -6,6 +6,7 @@ import { api, errorText } from '@/lib/api';
 import { PROVIDERS } from '@/lib/catalog';
 import { SOCIAL_NAME, SOCIAL_NOTICE, SOCIALS, type NoticeCode, type Social } from '@/lib/social';
 import type { User } from '@/lib/types';
+import { CloudLinks } from './CloudLinks';
 import { KeyField, KeysNotice } from './KeyField';
 import { SocialIcon } from './SocialIcon';
 import { Button, Dialog, ErrorText, Switch } from './ui';
@@ -96,6 +97,8 @@ export function Settings({
           ))}
           <KeysNotice />
         </section>
+
+        <CloudLinks />
 
         <section>
           <h3 className="mb-1 text-[17px] font-semibold">Preferenze</h3>

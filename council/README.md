@@ -1,6 +1,6 @@
 # Council
 
-Fai una domanda difficile: ChatGPT e Claude decidono insieme un piano, si dividono il lavoro e ricevi una risposta sola. In più: bot che lavorano da soli e una modalità Code, con Claude Agent e Codex che lavorano, insieme o da soli, sui file del tuo computer.
+Fai una domanda difficile: ChatGPT e Claude decidono insieme un piano, si dividono il lavoro e ricevi una risposta sola. In più: bot che lavorano da soli e una modalità Code, con Claude Agent e Codex che lavorano, insieme o da soli, sui file del tuo computer o su un progetto GitHub.
 
 ## Avvio in locale
 
@@ -30,7 +30,7 @@ L'avviso `SQLite is an experimental feature` che compare nel terminale è innocu
 3. Incollale nella schermata iniziale, oppure in **Impostazioni**, e premi **Verifica e collega**.
 4. Se eri in modalità demo, disattivala dalle impostazioni.
 
-ChatGPT Plus e Claude Pro **non** includono le API: serve un credito separato su entrambi i siti. Conviene impostare un limite di spesa mensile per ciascuno.
+ChatGPT Plus e Claude Pro **non** includono le API (fa eccezione [Code nel cloud](#nel-cloud), che usa proprio gli abbonamenti): serve un credito separato su entrambi i siti. Conviene impostare un limite di spesa mensile per ciascuno.
 
 ## Accesso con Google e GitHub
 
@@ -121,10 +121,10 @@ Da sapere:
 
 ## Code
 
-In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavorano su una cartella del tuo computer: leggono i file, li modificano e provano il risultato.
+In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavorano su una cartella del tuo computer o [nel cloud](#nel-cloud), su un repository GitHub: leggono i file, li modificano e provano il risultato.
 
 1. Scegli chi lavora: **Insieme**, **Solo Claude Agent** (lo stesso motore di Claude Code) o **Solo Codex** (l'agente di OpenAI).
-2. Scegli la cartella.
+2. Scegli dove si lavora: **Sul computer**, e indica la cartella, oppure **Nel cloud**.
 3. Scegli cosa può fare e scrivi la richiesta.
 
 | | Claude Agent | Codex |
@@ -158,13 +158,36 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 Da sapere:
 
 - **Usa Git nella cartella**, oppure fanne una copia: senza, le modifiche non si possono annullare. Con Git, il pulsante in alto a destra mostra tutto ciò che è cambiato.
-- **Costi:** usa il credito API, non gli abbonamenti ChatGPT o Claude. Un lavoro lungo fa molti passaggi e costa più di una domanda. Non c'è un limite di spesa in Council: impostalo sui siti di OpenAI e Anthropic.
+- **Costi:** sul computer usa il credito API, non gli abbonamenti ChatGPT o Claude. Un lavoro lungo fa molti passaggi e costa più di una domanda. Non c'è un limite di spesa in Council: impostalo sui siti di OpenAI e Anthropic.
 - **Chi può usarla:** solo il primo account creato e solo da `http://localhost`. Si cambia con `COUNCIL_OWNER` e `COUNCIL_CODE` (vedi `.env.example`).
 - **Protezioni:** i comandi non possono scrivere fuori dalla cartella (tranne nelle cartelle temporanee) e non vedono le chiavi API, i dati di Council e le cartelle più comuni con password (`.ssh`, `.aws`…). Possono però leggere altri file del computer. È una protezione in più, non una garanzia: non usarla su progetti di cui non ti fidi.
 - **Su Linux** Claude Agent può isolare i comandi solo se installi `bubblewrap` e `socat`. Senza, chiede il permesso per ognuno. Su macOS non serve nulla.
 - Legge `CLAUDE.md` (Claude) e `AGENTS.md` (Codex) della cartella. Non usa le tue impostazioni personali di Claude Code o Codex, né le loro estensioni.
 - Fino a 3 lavori insieme, mai due nella stessa cartella. Se chiudi la pagina continuano; se spegni il server si fermano.
 - In modalità demo il lavoro è simulato e non tocca i file.
+
+### Nel cloud
+
+Claude e Codex lavorano nei loro ambienti online su un repository GitHub. Usano i tuoi **abbonamenti** Claude e ChatGPT, non le chiavi API. Si collega tutto una volta sola, da **Impostazioni → Code nel cloud**:
+
+1. **GitHub:** crea un token dal link già pronto, scegli i repository e incollalo.
+2. **Claude:** su <https://claude.ai/code/routines> crea un'attività con le istruzioni che copi da Council, i tuoi repository e il trigger **API**. Poi incolla in Council l'indirizzo e il token.
+3. **ChatGPT:** su <https://chatgpt.com/codex> collega GitHub e prepara un ambiente per il progetto. Poi, nella cartella `council`, esegui `npx codex login` e accedi con ChatGPT.
+
+Bastano GitHub e uno dei due. Per farli lavorare insieme servono entrambi.
+
+Scegli **Nel cloud**, il repository e il ramo da cui partire, poi scrivi la richiesta. Il risultato arriva in un ramo nuovo, `council/…`: il ramo di partenza non cambia. Guarda le modifiche, premi **Apri richiesta di modifica** e accettala su GitHub.
+
+Da sapere:
+
+- Insieme funziona come sul computer: piano comune, lavoro diviso, controllo. Coordina sempre Claude, e le parti passano dall'uno all'altro con rami temporanei che Council poi elimina.
+- **Il computer deve restare acceso** con Council avviato: il lavoro è nel cloud, ma è Council che passa le parti dall'uno all'altro.
+- **Limiti:** valgono quelli dei tuoi abbonamenti. Claude accetta 30 avvii all'ora per ogni attività, e un lavoro insieme ne usa di solito 4.
+- **Modello e sforzo** si scelgono sui loro siti: per Claude nell'attività, per Codex su chatgpt.com/codex.
+- **Interrompi** ferma Council. Claude però può continuare nel cloud: per fermarlo apri la sua sessione dal link **Apri**.
+- Codex deve riuscire a pubblicare il lavoro su GitHub. Se non ci riesce e lavorano insieme, la sua parte la completa Claude.
+- Gli allegati non sono disponibili: metti i file nel repository.
+- Gli avvii dal di fuori delle attività di Claude sono ancora in anteprima: Anthropic può cambiarli.
 
 ## Aspetto
 
@@ -216,6 +239,7 @@ src/
     bots.ts        orari, limiti e formato delle risposte dei bot
     code.ts        stato e permessi della modalità Code
     split.ts       come si dividono un lavoro
+    cloud.ts       cosa serve per lavorare nel cloud
     look.ts        ambienti e colori scelti dall'utente
   instrumentation.ts   avvia la sveglia dei bot insieme al server
   server/        solo server
@@ -232,6 +256,9 @@ src/
     code-brief.ts  prepara il prompt prima del lavoro
     code-together.ts, code-step.ts  lavoro a due
     code-prompts.ts  istruzioni date agli agenti
+    code-cloud.ts  regia del lavoro nel cloud
+    cloud-agents.ts  avvia Claude e Codex nel cloud
+    github.ts      repository, rami e richieste di modifica
     code-access.ts chi può usarla e su quali cartelle
     code-demo.ts   lavoro simulato
     oauth.ts       accesso con Google e GitHub
@@ -263,7 +290,7 @@ I modelli Claude attuali non accettano più un numero fisso di token di ragionam
 
 ## Sicurezza e dati
 
-- Le password sono salvate come hash (scrypt), le chiavi API cifrate (AES-256-GCM).
+- Le password sono salvate come hash (scrypt), le chiavi API e i token di GitHub e dell'attività di Claude cifrati (AES-256-GCM).
 - La chiave di cifratura è in `data/secret.key`, oppure in `COUNCIL_SECRET`. Se la perdi, basta reinserire le chiavi API.
 - La cartella `data/` contiene tutto: fanne una copia e non pubblicarla. È già esclusa da Git.
 - A OpenAI si chiede di non conservare le conversazioni (`store: false`). Claude Opus 5.6 e Fable 5.2 richiedono che Anthropic conservi i dati per 30 giorni.
@@ -284,6 +311,7 @@ I modelli Claude attuali non accettano più un numero fisso di token di ragionam
 - I costi sono stime. Non considerano i prezzi maggiorati che alcuni modelli applicano ai testi molto lunghi.
 - Di audio e video i modelli conoscono solo la trascrizione e alcuni fotogrammi.
 - La modalità Code non è provata su Windows.
+- Code nel cloud è stato provato con servizi simulati, non ancora con account veri.
 
 ## Controlli
 
