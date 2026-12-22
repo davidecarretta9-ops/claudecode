@@ -361,7 +361,7 @@ export function markRead(botId: string) {
   run('UPDATE bot_entries SET unread = 0 WHERE bot_id = ? AND unread = 1', botId);
 }
 
-// ---------- Codice ----------
+// ---------- Code ----------
 
 /** Ciò che serve all'agente per riprendere il discorso. Non esce dal server. */
 export interface AgentMemory {
@@ -397,12 +397,19 @@ export function touchCodeSession(id: string) {
 export function deleteCodeSession(id: string) {
   run('DELETE FROM code_sessions WHERE id = ?', id);
 }
-export function getAgentMemory(id: string): AgentMemory | null {
-  const memory = one('SELECT memory FROM code_sessions WHERE id = ?', id)?.memory;
-  return memory ? (JSON.parse(String(memory)) as AgentMemory) : null;
+type Memories = Partial<Record<Provider, AgentMemory>>;
+
+/** Ogni agente ha la sua memoria, anche quando lavorano insieme. */
+export function getAgentMemories(id: string): Memories {
+  const r = one('SELECT memory, data FROM code_sessions WHERE id = ?', id);
+  if (!r?.memory) return {};
+  const saved = JSON.parse(String(r.memory)) as Memories | AgentMemory;
+  // Le prime sessioni avevano un solo agente e una sola memoria.
+  return 'id' in saved ? { [(JSON.parse(String(r.data)) as CodeSession).config.provider]: saved } : saved;
 }
-export function setAgentMemory(id: string, memory: AgentMemory | null) {
-  run('UPDATE code_sessions SET memory = ? WHERE id = ?', memory && JSON.stringify(memory), id);
+export function setAgentMemory(id: string, provider: Provider, memory: AgentMemory | null) {
+  const next = { ...getAgentMemories(id), [provider]: memory ?? undefined };
+  run('UPDATE code_sessions SET memory = ? WHERE id = ?', JSON.stringify(next), id);
 }
 
 /** Come `saveTurn`: niente da salvare se la sessione è stata eliminata nel frattempo. */

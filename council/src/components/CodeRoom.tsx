@@ -3,8 +3,7 @@
 import { FileDiff, PanelLeftOpen, SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, errorText } from '@/lib/api';
-import { ACCESS, AGENT_NAME, folderName, type Ask, type CodeConfig, type CodeSessionSummary, type CodeTask } from '@/lib/code';
-import { modelName } from '@/lib/catalog';
+import { ACCESS, AGENT_NAME, crewName, folderName, type Ask, type CodeConfig, type CodeSessionSummary, type CodeTask } from '@/lib/code';
 import type { User } from '@/lib/types';
 import { CodeHome, CodeSetup, suggestCode } from './CodeSetup';
 import { CodeTaskView } from './CodeTaskView';
@@ -13,7 +12,7 @@ import { Diff } from './Diff';
 import { Button, cx, Dialog, ErrorText, IconButton, Logo, Mark } from './ui';
 import { useFollow } from './useFollow';
 
-/** Modalità Codice: scelta iniziale oppure una sessione aperta. */
+/** Modalità Code: scelta iniziale oppure una sessione aperta. */
 export function CodeRoom({
   session,
   tasks,
@@ -102,11 +101,15 @@ export function CodeRoom({
             data-slide
             className="press glass flex min-h-12 min-w-0 items-center gap-3 rounded-[24px] py-1.5 pr-5 pl-4 text-left"
           >
-            <Mark provider={session.config.provider} size={22} working={!!running} />
+            {session.config.partner ? (
+              <Logo size={22} working={!!running} />
+            ) : (
+              <Mark provider={session.config.provider} size={22} working={!!running} />
+            )}
             <span className="min-w-0">
               <span className="block truncate leading-tight font-medium">{folderName(session.config.folder)}</span>
               <span className="block truncate text-[13px] text-muted">
-                {AGENT_NAME[session.config.provider]}, {ACCESS.find((a) => a.id === session.config.access)?.label.toLowerCase()}
+                {crewName(session.config)}, {ACCESS.find((a) => a.id === session.config.access)?.label.toLowerCase()}
               </span>
             </span>
             <SlidersHorizontal size={15} className="ml-1 shrink-0 text-faint" aria-label="Modifica" />
@@ -197,9 +200,9 @@ export function CodeRoom({
             busy={busy || (!!session && !loaded)}
             focusKey={id ?? 'nuova'}
             label="Richiesta"
-            placeholder={session ? 'Chiedi altro' : `Cosa deve fare ${AGENT_NAME[config.provider]}?`}
+            placeholder={session ? 'Chiedi altro' : config.partner ? 'Cosa devono fare Claude e Codex?' : `Cosa deve fare ${AGENT_NAME[config.provider]}?`}
             stopLabel="Interrompi il lavoro"
-            hint="Può sbagliare: controlla le modifiche prima di usarle."
+            hint="Possono sbagliare: controlla le modifiche prima di usarle."
           />
         )}
       </div>
@@ -243,8 +246,8 @@ function SessionDialog({
       }
     >
       <p className="mb-5 text-[15px] [overflow-wrap:anywhere] text-muted">
-        {AGENT_NAME[session.config.provider]} con {modelName(session.config.provider, session.config.model)} in{' '}
-        {session.config.folder}. {running ? 'Le modifiche valgono dalla prossima richiesta. ' : ''}Per cambiare agente o
+        {crewName(session.config)} in {session.config.folder}.{' '}
+        {running ? 'Le modifiche valgono dalla prossima richiesta. ' : ''}Per cambiare {session.config.partner ? 'agenti' : 'agente'} o
         cartella apri una nuova sessione.
       </p>
       <CodeSetup value={config} onChange={setConfig} user={user} fixed />

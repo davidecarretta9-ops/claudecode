@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFil
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { applyCodeEvent, clip, countLines, parseCodeConfig, type CodeConfig, type CodeEvent, type CodeTask } from '@/lib/code';
+import { applyCodeEvent, clip, countLines, parseCodeConfig, soloConfig, type CodeConfig, type CodeEvent, type CodeTask } from '@/lib/code';
 
 const CONFIG: CodeConfig = {
   provider: 'anthropic',
@@ -37,6 +37,20 @@ describe('configurazione', () => {
     const codex = { ...CONFIG, provider: 'openai', model: 'gpt-6.2-sol' };
     expect(parseCodeConfig(codex)).toMatch(/permesso/);
     expect(parseCodeConfig({ ...codex, access: 'edit' })).toMatchObject({ provider: 'openai', access: 'edit' });
+  });
+});
+
+describe('configurazione a due', () => {
+  const both: CodeConfig = { ...CONFIG, partner: { model: 'gpt-6.3-astra', effort: 'ultra' } };
+  it('controlla anche modello e sforzo dell’altro', () => {
+    expect(parseCodeConfig(both)).toEqual(both);
+    expect(parseCodeConfig({ ...both, partner: { model: 'claude-opus-5-6', effort: 'high' } })).toMatch(/Codex/);
+    expect(parseCodeConfig({ ...both, partner: { model: 'gpt-6-luna', effort: 'ultra' } })).toMatch(/Codex/);
+    expect(parseCodeConfig({ ...both, partner: null })).toMatch(/Codex/);
+  });
+  it('separa le scelte dei due', () => {
+    expect(soloConfig(both, 'anthropic')).toEqual(CONFIG);
+    expect(soloConfig(both, 'openai')).toEqual({ ...CONFIG, provider: 'openai', model: 'gpt-6.3-astra', effort: 'ultra' });
   });
 });
 
@@ -192,4 +206,27 @@ describe('server', () => {
     code.removeSession(session.id);
     expect(db.getCodeSession(first, session.id)).toBeNull();
   }, 15_000);
+
+  it('ricorda le conversazioni dei due agenti, anche delle sessioni di prima', () => {
+    const session = { id: 'mem', title: 't', config: CONFIG, createdAt: 1, updatedAt: 1 };
+    db.insertCodeSession(first, session);
+    expect(db.getAgentMemories('mem')).toEqual({});
+    db.setAgentMemory('mem', 'anthropic', { id: 'c' });
+    db.setAgentMemory('mem', 'openai', { id: 'x' });
+    db.setAgentMemory('mem', 'anthropic', null);
+    expect(db.getAgentMemories('mem')).toEqual({ openai: { id: 'x' } });
+  });
+
+  it('in demo lavora a due dall’inizio alla fine', async () => {
+    const config: CodeConfig = { ...CONFIG, access: 'edit', folder: path.join(root, 'sito'), partner: { model: 'gpt-6.2-sol', effort: 'low' } };
+    const { session, task } = code.startSession(first, config, 'Cambia il saluto');
+    await vi.waitFor(() => expect(code.liveTask(task.id)).toBeUndefined(), 25_000);
+    const [saved] = db.listCodeTasks(session.id, code.liveTask);
+    expect(saved).toMatchObject({ status: 'done', notices: [] });
+    expect(saved.steps!.map((s) => s.kind)).toEqual(['plan', 'plan', 'work', 'review']);
+    expect(saved.steps!.at(-1)).toMatchObject({ provider: 'openai', agrees: true });
+    const swapped: CodeConfig = { ...config, provider: 'openai', model: 'gpt-6.2-sol', partner: { model: 'claude-sonnet-5-6', effort: 'low' } };
+    expect(code.configureSession(session, { config: swapped }).config.provider).toBe('openai');
+    expect(() => code.configureSession(session, { config: { ...config, partner: undefined } })).toThrow(/nuova sessione/);
+  }, 30_000);
 });

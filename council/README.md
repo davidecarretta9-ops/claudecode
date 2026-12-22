@@ -1,6 +1,6 @@
 # Council
 
-Fai una domanda difficile, ChatGPT e Claude ne discutono tra loro e ricevi una risposta sola. In più: bot che lavorano da soli e una modalità Codice, con Claude Agent o Codex che lavorano sui file del tuo computer.
+Fai una domanda difficile, ChatGPT e Claude ne discutono tra loro e ricevi una risposta sola. In più: bot che lavorano da soli e una modalità Code, con Claude Agent e Codex che lavorano, insieme o da soli, sui file del tuo computer.
 
 ## Avvio in locale
 
@@ -19,7 +19,7 @@ Apri <http://localhost:3000>, crea un account e scegli:
 
 Per l'uso quotidiano è più veloce la versione ottimizzata: `npm run build`, poi `npm start`.
 
-`npm install` scarica circa 800 MB: sono i programmi di Claude Agent e Codex. Se non ti serve la modalità Codice usa `npm install --omit=optional`.
+`npm install` scarica circa 800 MB: sono i programmi di Claude Agent e Codex. Se non ti serve la modalità Code usa `npm install --omit=optional`.
 
 L'avviso `SQLite is an experimental feature` che compare nel terminale è innocuo.
 
@@ -88,11 +88,11 @@ Da sapere:
 - Ogni controllo usa il tuo credito API. Ogni bot ha un limite di spesa mensile, 5 $ se non lo cambi. È calcolato sui prezzi di listino e non conta i lavori interrotti o falliti, quindi imposta un limite anche sui siti di OpenAI e Anthropic.
 - Se la chiave o il credito non funzionano, il bot si mette in pausa e te lo dice.
 
-## Codice
+## Code
 
-In alto nella barra laterale scegli **Chat** o **Codice**. In Codice un agente lavora su una cartella del tuo computer: legge i file, li modifica e prova il risultato.
+In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavorano su una cartella del tuo computer: leggono i file, li modificano e provano il risultato.
 
-1. Scegli l'agente: **Claude Agent**, lo stesso motore di Claude Code, oppure **Codex** di OpenAI.
+1. Scegli chi lavora: **Insieme**, **Solo Claude Agent** (lo stesso motore di Claude Code) o **Solo Codex** (l'agente di OpenAI).
 2. Scegli la cartella.
 3. Scegli cosa può fare e scrivi la richiesta.
 
@@ -101,6 +101,14 @@ In alto nella barra laterale scegli **Chat** o **Codice**. In Codice un agente l
 | Solo lettura | legge e basta | legge, può eseguire comandi che non modificano nulla |
 | Chiede prima | chiede prima di ogni modifica o comando | non disponibile |
 | Modifica da solo | modifica i file della cartella ed esegue comandi isolati, chiede per il resto | uguale, ma ciò che non è permesso gli è vietato |
+
+**Insieme** funziona così:
+
+1. Entrambi studiano la richiesta e preparano un piano, senza modificare nulla.
+2. Uno dei due, quello che scegli, fa il lavoro tenendo conto dei due piani.
+3. L'altro controlla i file. Se trova problemi, il primo li corregge e c'è un secondo controllo. Dopo due controlli ci si ferma: se restano osservazioni, un avviso te lo dice.
+
+Scrive sempre uno solo, così non si sovrascrivono a vicenda. In sola lettura si fermano a una risposta comune. Se la richiesta è una domanda e non cambia nessun file, il controllo si salta. Costa di più e dura di più di un agente solo: gli interventi vanno da 3 a 7.
 
 Da sapere:
 
@@ -149,7 +157,7 @@ src/
     task.ts        scelta automatica di chi scrive la risposta
     turn.ts        stato di una discussione
     bots.ts        orari, limiti e formato delle risposte dei bot
-    code.ts        stato e permessi della modalità Codice
+    code.ts        stato e permessi della modalità Code
   instrumentation.ts   avvia la sveglia dei bot insieme al server
   server/        solo server
     council.ts     regia della discussione
@@ -159,8 +167,9 @@ src/
     runs.ts        discussioni in corso
     bots.ts        lavoro dei bot e sveglia
     bot-prompts.ts, bot-providers.ts, bot-demo.ts
-    code.ts        lavori della modalità Codice
+    code.ts        lavori della modalità Code
     code-agents.ts Claude Agent e Codex
+    code-together.ts, code-prompts.ts  lavoro a due
     code-access.ts chi può usarla e su quali cartelle
     code-demo.ts   lavoro simulato
     oauth.ts       accesso con Google e GitHub
@@ -198,7 +207,7 @@ I modelli Claude attuali non accettano più un numero fisso di token di ragionam
 
 ## Pubblicarla online
 
-- La modalità Codice resta spenta: lavorerebbe sui file del server. Lasciala così.
+- La modalità Code resta spenta: lavorerebbe sui file del server. Lasciala così.
 - Serve un server sempre acceso con disco permanente e **un solo processo**: un VPS, oppure un contenitore con un volume. Le piattaforme serverless come Vercel non vanno bene senza sostituire SQLite e `runs.ts`.
 - Usa HTTPS e imposta `COUNCIL_SECRET` (vedi `.env.example`).
 - Per l'accesso con Google e GitHub imposta `COUNCIL_URL` e registra gli indirizzi di ritorno del sito pubblico. Per GitHub conviene creare una seconda app, separata da quella di prova.
@@ -209,7 +218,7 @@ I modelli Claude attuali non accettano più un numero fisso di token di ragionam
 - Non c'è il recupero della password.
 - I costi sono stime. Non considerano i prezzi maggiorati che alcuni modelli applicano ai testi molto lunghi.
 - Non si possono allegare file.
-- La modalità Codice non è provata su Windows.
+- La modalità Code non è provata su Windows.
 
 ## Controlli
 

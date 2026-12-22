@@ -8,25 +8,25 @@ import { clip } from '@/lib/code';
 import { findCredentials, getUser, ownerId } from './db';
 import { HttpError } from './http';
 
-// La modalità Codice fa lavorare un programma sul computer dove gira Council: chi la usa può
+// La modalità Code fa lavorare un programma sul computer dove gira Council: chi la usa può
 // modificarne i file. Per questo è riservata al proprietario e, salvo scelta esplicita, si apre
 // solo dal computer stesso. Chi si registra da un altro dispositivo della rete resta fuori.
 
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
-/** Motivo per cui la modalità Codice non è disponibile, oppure null se lo è. */
+/** Motivo per cui la modalità Code non è disponibile, oppure null se lo è. */
 export function codeBlocked(userId: string, headers: Pick<Headers, 'get'>): string | null {
   const setting = process.env.COUNCIL_CODE?.trim().toLowerCase();
-  if (setting === 'off') return 'La modalità Codice è disattivata su questo server.';
+  if (setting === 'off') return 'La modalità Code è disattivata su questo server.';
   const hosts = [headers.get('host'), headers.get('x-forwarded-host')].filter((h) => h !== null);
   if (setting !== 'on' && !(hosts.length && hosts.every((h) => LOCAL.test(h)))) {
-    return 'Per sicurezza la modalità Codice funziona solo sul computer dove gira Council, dall’indirizzo http://localhost.';
+    return 'Per sicurezza la modalità Code funziona solo sul computer dove gira Council, dall’indirizzo http://localhost.';
   }
   const chosen = process.env.COUNCIL_OWNER?.trim().toLowerCase();
   const owner = chosen ? findCredentials(chosen)?.id : ownerId();
   if (owner !== userId) {
     const email = chosen ?? (owner && getUser(owner)?.email) ?? '';
-    return `La modalità Codice può modificare i file del computer, quindi è riservata al proprietario di Council: ${maskEmail(email)}. Accedi con quell’account, oppure indica il tuo in COUNCIL_OWNER (vedi il README).`;
+    return `La modalità Code può modificare i file del computer, quindi è riservata al proprietario di Council: ${maskEmail(email)}. Accedi con quell’account, oppure indica il tuo in COUNCIL_OWNER (vedi il README).`;
   }
   return null;
 }

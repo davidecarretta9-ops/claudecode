@@ -2,15 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { COMPANY_NAME } from '@/lib/catalog';
-import { AGENT_NAME, applyCodeEvent, folderName, type Ask, type CodeConfig, type CodeEvent, type CodeSession, type CodeSessionSummary, type CodeTask } from '@/lib/code';
+import { AGENT_NAME, applyCodeEvent, folderName, otherAgent, type Ask, type CodeConfig, type CodeEvent, type CodeSession, type CodeSessionSummary, type CodeTask } from '@/lib/code';
 import { titleFrom } from '@/lib/turn';
-import type { AppError } from '@/lib/types';
-import { workFolder } from './code-access';
-import { agentsDir, claudeAgent, codexAgent, type Agent, type Answer } from './code-agents';
+import type { AppError, Provider } from '@/lib/types';
+import { pendingChanges, workFolder } from './code-access';
+import { agentsDir, claudeAgent, codexAgent, type Agent, type AgentCall, type Answer } from './code-agents';
 import { demoAgent } from './code-demo';
+import { workTogether } from './code-together';
 import {
   deleteCodeSession,
-  getAgentMemory,
+  getAgentMemories,
   getUser,
   insertCodeSession,
   listCodeSessions,
@@ -53,28 +54,39 @@ export const codeSummaries = (userId: string) => listCodeSessions(userId).map(su
 /** Una cartella dentro l'altra: due agenti si pesterebbero i piedi. */
 const overlap = (a: string, b: string) => a === b || a.startsWith(b + path.sep) || b.startsWith(a + path.sep);
 
-function agentFor(userId: string, config: CodeConfig): { agent: Agent; apiKey: string; demo: boolean } {
-  if (getUser(userId)?.demo) return { agent: demoAgent, apiKey: '', demo: true };
-  const apiKey = loadKey(userId, config.provider);
-  if (!apiKey) {
-    throw new HttpError(
-      409,
-      `Per usare ${AGENT_NAME[config.provider]} serve la chiave API di ${COMPANY_NAME[config.provider]}. Aggiungila dalle impostazioni o attiva la modalità demo.`,
-    );
+const AGENTS: Record<Provider, Agent> = { openai: codexAgent, anthropic: claudeAgent };
+
+interface Crew {
+  demo: boolean;
+  keys: Partial<Record<Provider, string>>;
+}
+
+function crewFor(userId: string, { provider, partner }: CodeConfig): Crew {
+  if (getUser(userId)?.demo) return { demo: true, keys: {} };
+  const keys: Crew['keys'] = {};
+  for (const p of partner ? [provider, otherAgent(provider)] : [provider]) {
+    const key = loadKey(userId, p);
+    if (!key) {
+      throw new HttpError(
+        409,
+        `Per usare ${AGENT_NAME[p]} serve la chiave API di ${COMPANY_NAME[p]}. Aggiungila dalle impostazioni o attiva la modalità demo.`,
+      );
+    }
+    keys[p] = key;
   }
-  return { agent: config.provider === 'anthropic' ? claudeAgent : codexAgent, apiKey, demo: false };
+  return { demo: false, keys };
 }
 
 /** Controlla tutto prima di creare qualcosa: un errore non deve lasciare sessioni vuote. */
 function prepare(userId: string, sessionId: string | null, config: CodeConfig) {
-  const chosen = agentFor(userId, config);
+  const crew = crewFor(userId, config);
   const folder = workFolder(config.folder);
   if (sessionId && runOf(sessionId)) throw new HttpError(409, 'L’agente sta ancora lavorando. Aspetta che finisca o interrompilo.');
   if (runs.size >= MAX_RUNNING) throw new HttpError(409, `Ci sono già ${MAX_RUNNING} lavori in corso. Aspetta che uno finisca.`);
-  if ([...runs.values()].some((r) => !r.task.demo && !chosen.demo && overlap(r.task.config.folder, folder))) {
+  if ([...runs.values()].some((r) => !r.task.demo && !crew.demo && overlap(r.task.config.folder, folder))) {
     throw new HttpError(409, `Un altro agente sta già lavorando in “${folderName(folder)}”. Aspetta che finisca.`);
   }
-  return { ...chosen, config: { ...config, folder } };
+  return { ...crew, config: { ...config, folder } };
 }
 
 export function startSession(userId: string, raw: CodeConfig, prompt: string) {
@@ -92,22 +104,22 @@ export function continueSession(userId: string, session: CodeSession, prompt: st
   return { session: summaryOf({ ...session, updatedAt: Date.now() }), task };
 }
 
-/** Agente e cartella restano quelli iniziali: la memoria del lavoro dipende da loro. */
+/** Agenti e cartella restano quelli iniziali: la memoria del lavoro dipende da loro. Se sono in due, può cambiare chi scrive. */
 export function configureSession(session: CodeSession, patch: { title?: string; config?: CodeConfig }): CodeSessionSummary {
   const { config } = patch;
-  if (config && (config.provider !== session.config.provider || config.folder !== session.config.folder)) {
-    throw new HttpError(400, 'Per cambiare agente o cartella apri una nuova sessione.');
+  const was = session.config;
+  if (
+    config &&
+    (config.folder !== was.folder || !config.partner !== !was.partner || (!was.partner && config.provider !== was.provider))
+  ) {
+    throw new HttpError(400, 'Per cambiare agenti o cartella apri una nuova sessione.');
   }
   const next = { ...session, title: patch.title ?? session.title, config: config ?? session.config };
   saveCodeSession(next);
   return summaryOf(next);
 }
 
-function start(
-  session: CodeSession,
-  prompt: string,
-  { agent, apiKey, demo, config }: { agent: Agent; apiKey: string; demo: boolean; config: CodeConfig },
-): CodeTask {
+function start(session: CodeSession, prompt: string, { demo, keys, config }: Crew & { config: CodeConfig }): CodeTask {
   const task: CodeTask = {
     id: randomUUID(),
     sessionId: session.id,
@@ -158,19 +170,22 @@ function start(
     return next;
   };
 
+  const runAgent = (provider: Provider, call: Omit<AgentCall, 'apiKey' | 'memory' | 'remember'>) =>
+    (demo ? demoAgent : AGENTS[provider])({
+      ...call,
+      apiKey: keys[provider] ?? '',
+      memory: demo ? null : (getAgentMemories(session.id)[provider] ?? null),
+      remember: (memory) => setAgentMemory(session.id, provider, memory),
+    });
+
   run.done = (async () => {
     let error: AppError | undefined;
     try {
-      await agent({
-        config,
-        prompt,
-        apiKey,
-        memory: demo ? null : getAgentMemory(session.id),
-        signal,
-        emit,
-        ask,
-        remember: (memory) => setAgentMemory(session.id, memory),
-      });
+      if (config.partner) {
+        // In demo la cartella non si legge nemmeno.
+        const changes = () => (demo ? Promise.resolve('') : pendingChanges(config.folder).catch(() => null));
+        await workTogether({ config, prompt, signal, emit, ask, changes, run: runAgent });
+      } else await runAgent(config.provider, { config, prompt, signal, emit, ask });
     } catch (e) {
       if (!(e instanceof CouncilError)) console.error(e);
       error = e instanceof CouncilError ? e.app : { code: 'internal', message: 'Errore imprevisto durante il lavoro.' };
@@ -206,16 +221,16 @@ export function followTask(id: string, listener: (ev: CodeEvent) => void) {
 export function removeSession(id: string) {
   const run = runOf(id);
   run?.abort.abort();
-  const memory = getAgentMemory(id);
+  const before = Object.values(getAgentMemories(id));
   deleteCodeSession(id);
-  if (memory) void forget(memory.id, run?.done).catch(console.error);
+  if (before.length) void forget(before.map((m) => m.id), run?.done).catch(console.error);
 }
 
-async function forget(memoryId: string, done?: Promise<void>) {
+async function forget(memoryIds: string[], done?: Promise<void>) {
   await done; // finché lavora, l'agente potrebbe riscriverli
   // Gli agenti tengono una copia della conversazione: i file portano il suo identificativo nel nome.
   const files = await readdir(agentsDir(), { recursive: true, withFileTypes: true }).catch(() => []);
   for (const f of files) {
-    if (f.name.includes(memoryId)) await rm(path.join(f.parentPath, f.name), { recursive: true, force: true });
+    if (memoryIds.some((id) => f.name.includes(id))) await rm(path.join(f.parentPath, f.name), { recursive: true, force: true });
   }
 }

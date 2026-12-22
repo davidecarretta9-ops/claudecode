@@ -23,7 +23,7 @@ export function App({
   initialChats: ChatSummary[];
   initialBots: BotSummary[];
   initialCode: CodeSessionSummary[];
-  /** Perché la modalità Codice non è disponibile, oppure null. */
+  /** Perché la modalità Code non è disponibile, oppure null. */
   codeBlocked: string | null;
   /** Accessi esterni configurati sul server. */
   socials: Record<Social, boolean>;

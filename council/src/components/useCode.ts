@@ -7,7 +7,7 @@ import { followStream } from './stream';
 
 type StreamMessage = CodeEvent | { type: 'snapshot'; task: CodeTask };
 
-/** Sessioni della modalità Codice. I lavori in corso si seguono anche quando la loro sessione non è aperta. */
+/** Sessioni della modalità Code. I lavori in corso si seguono anche quando la loro sessione non è aperta. */
 export function useCode(initial: CodeSessionSummary[]) {
   const [sessions, setSessions] = useState(initial);
   const [tasks, setTasks] = useState<Record<string, CodeTask[]>>({});

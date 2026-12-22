@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { estimateCost } from '@/lib/catalog';
 import { SEARCH_PRICE } from '@/lib/bots';
-import { clip, type Ask, type CodeConfig, type CodeEvent, type CodeItem, type FileChange } from '@/lib/code';
+import { clip, type Ask, type CodeConfig, type CodeEvent, type CodeItem, type CodeStep, type FileChange } from '@/lib/code';
 import type { ErrorCode, Provider, Usage } from '@/lib/types';
 import { dataDir, type AgentMemory } from './db';
 import { appError, CouncilError } from './errors';
@@ -20,6 +20,8 @@ export interface Answer {
 export interface AgentCall {
   config: CodeConfig;
   prompt: string;
+  /** Fase del lavoro, se gli agenti sono due. Serve solo alla demo. */
+  stage?: CodeStep['kind'];
   apiKey: string;
   memory: AgentMemory | null;
   signal: AbortSignal;

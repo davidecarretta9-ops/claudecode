@@ -1,4 +1,4 @@
-// Modalità Codice: un agente (Claude Agent o Codex) lavora su una cartella del computer.
+// Modalità Code: Claude Agent, Codex o entrambi insieme lavorano su una cartella del computer.
 
 import { modelInfo } from './catalog';
 import type { AppError, CodeEffort, Provider, Usage } from './types';
@@ -47,13 +47,26 @@ export function codeEfforts(provider: Provider, model: string): CodeEffort[] {
 }
 
 export interface CodeConfig {
+  /** L'agente che lavora. Se sono in due, quello che scrive il codice. */
   provider: Provider;
   /** Percorso completo della cartella. */
   folder: string;
   model: string;
   effort: CodeEffort;
   access: Access;
+  /** Presente se lavorano insieme: modello e sforzo dell'altro agente, che prepara un suo piano e controlla. */
+  partner?: { model: string; effort: CodeEffort };
 }
+
+export const otherAgent = (p: Provider): Provider => (p === 'openai' ? 'anthropic' : 'openai');
+
+/** La configurazione di uno solo dei due. */
+export function soloConfig({ partner, ...config }: CodeConfig, provider: Provider): CodeConfig {
+  return provider === config.provider || !partner ? config : { ...config, ...partner, provider };
+}
+
+/** Chi lavora, in breve. */
+export const crewName = (c: CodeConfig) => (c.partner ? 'Claude e Codex' : AGENT_NAME[c.provider]);
 
 export interface CodeSession {
   id: string;
@@ -80,7 +93,7 @@ export interface FileChange {
 }
 
 /** Un passaggio del lavoro. */
-export type CodeItem = { id: string; status: ItemStatus } & (
+export type CodeItem = { id: string; status: ItemStatus; /** Intervento di cui fa parte, se lavorano insieme. */ step?: string } & (
   | { kind: 'text'; text: string }
   /** Aggiornamento breve scritto tra un'azione e l'altra. */
   | { kind: 'note'; text: string }
@@ -90,6 +103,20 @@ export type CodeItem = { id: string; status: ItemStatus } & (
   | { kind: 'look'; text: string }
   | { kind: 'todo'; todos: { text: string; done: boolean }[] }
 );
+
+/** Un intervento, quando i due agenti lavorano insieme. */
+export interface CodeStep {
+  id: string;
+  kind: 'plan' | 'work' | 'answer' | 'review' | 'fix';
+  provider: Provider;
+  model: string;
+  effort: CodeEffort;
+  status: ItemStatus;
+  /** Solo per i controlli: il lavoro va bene così. */
+  agrees?: boolean;
+  startedAt: number;
+  ms?: number;
+}
 
 /** Permesso richiesto dall'agente. */
 export interface Ask {
@@ -110,6 +137,8 @@ export interface CodeTask {
   demo: boolean;
   status: 'running' | 'done' | 'error' | 'stopped';
   items: CodeItem[];
+  /** Solo se lavorano insieme. */
+  steps?: CodeStep[];
   ask?: Ask;
   notices: string[];
   error?: AppError;
@@ -120,6 +149,8 @@ export interface CodeTask {
 }
 
 export type CodeEvent =
+  /** Comincia o finisce un intervento. */
+  | { type: 'step'; step: CodeStep }
   /** Aggiunge un passaggio o ne sostituisce uno con lo stesso id. */
   | { type: 'item'; item: CodeItem }
   | { type: 'delta'; id: string; text: string }
@@ -131,6 +162,15 @@ export type CodeEvent =
 /** Come `applyEvent` per le discussioni: gira uguale sul server e nel browser. */
 export function applyCodeEvent(task: CodeTask, ev: CodeEvent): CodeTask {
   switch (ev.type) {
+    case 'step': {
+      const steps = task.steps ?? [];
+      const known = steps.some((s) => s.id === ev.step.id);
+      return {
+        ...task,
+        steps: known ? steps.map((s) => (s.id === ev.step.id ? ev.step : s)) : [...steps, ev.step],
+        items: ev.step.status === 'running' ? task.items : task.items.map((i) => (i.step === ev.step.id ? closeItem(i) : i)),
+      };
+    }
     case 'item': {
       const known = task.items.some((i) => i.id === ev.item.id);
       return {
@@ -159,10 +199,13 @@ export function closeTask(task: CodeTask): CodeTask {
   return {
     ...task,
     ask: undefined,
-    items: task.items.map((i) =>
-      i.status === 'running' ? { ...i, status: i.kind === 'text' || i.kind === 'note' ? 'done' : 'error' } : i,
-    ),
+    items: task.items.map(closeItem),
+    ...(task.steps && { steps: task.steps.map((s) => (s.status === 'running' ? { ...s, status: 'error' as const } : s)) }),
   };
+}
+
+function closeItem(i: CodeItem): CodeItem {
+  return i.status === 'running' ? { ...i, status: i.kind === 'text' || i.kind === 'note' ? 'done' : 'error' } : i;
 }
 
 /** Testo tagliato al centro: di un output lungo servono l'inizio e la fine. */
@@ -196,5 +239,11 @@ export function parseCodeConfig(raw: unknown): CodeConfig | string {
   if (!effort) return 'Il livello di sforzo non è disponibile per questo modello.';
   const access = accessFor(provider).find((a) => a.id === c.access)?.id;
   if (!access) return 'Il permesso scelto non è disponibile per questo agente.';
-  return { provider, folder: c.folder.trim(), model: c.model, effort, access };
+  const config: CodeConfig = { provider, folder: c.folder.trim(), model: c.model, effort, access };
+  if (c.partner === undefined) return config;
+  const other = otherAgent(provider);
+  const { model, effort: level } = (c.partner ?? {}) as Record<string, unknown>;
+  const partnerEffort = typeof model === 'string' && codeEfforts(other, model).find((e) => e === level);
+  if (typeof model !== 'string' || !partnerEffort) return `Controlla modello e sforzo di ${AGENT_NAME[other]}.`;
+  return { ...config, partner: { model, effort: partnerEffort } };
 }

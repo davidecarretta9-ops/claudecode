@@ -58,7 +58,7 @@ export function Option({
           <span className="font-medium">{title}</span>
           {side && <span className="text-sm whitespace-nowrap text-faint tabular-nums">{side}</span>}
         </span>
-        <span className="block text-sm text-muted">{hint}</span>
+        <span className={cx('block text-sm', !checked && 'text-muted')}>{hint}</span>
       </span>
     </label>
   );

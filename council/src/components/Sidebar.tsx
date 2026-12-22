@@ -80,7 +80,7 @@ export function Sidebar({
           onChange={(a) => onArea(a as Area)}
           options={[
             { id: 'chat', label: 'Chat' },
-            { id: 'code', label: 'Codice' },
+            { id: 'code', label: 'Code' },
           ]}
         />
         <button
@@ -160,7 +160,11 @@ export function Sidebar({
                   onRename={(t) => onRenameCode(s.id, t)}
                   onDelete={() => onDeleteCode(s)}
                 >
-                  <Mark provider={s.config.provider} size={12} working={!!s.runningId && !s.asking} />
+                  {s.config.partner ? (
+                    <Logo size={12} working={!!s.runningId && !s.asking} />
+                  ) : (
+                    <Mark provider={s.config.provider} size={12} working={!!s.runningId && !s.asking} />
+                  )}
                   {s.asking ? (
                     <span className="truncate font-medium text-text">Aspetta il tuo permesso</span>
                   ) : (

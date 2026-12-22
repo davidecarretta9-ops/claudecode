@@ -1,14 +1,15 @@
 'use client';
 
-import { AlertTriangle, Check, ChevronDown, Circle, Eye, FilePen, Info, ShieldQuestion, Terminal } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Circle, Eye, FilePen, Info, RotateCcw, ShieldQuestion, Terminal } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
-import { AGENT_NAME, countLines, type Ask, type CodeItem, type CodeTask, type FileChange } from '@/lib/code';
+import { AGENT_NAME, countLines, crewName, otherAgent, soloConfig, type Ask, type CodeItem, type CodeStep, type CodeTask, type FileChange } from '@/lib/code';
 import { effortText, modelName } from '@/lib/catalog';
 import { formatCost, formatDuration } from '@/lib/format';
 import type { ErrorCode } from '@/lib/types';
 import { Diff } from './Diff';
 import { Markdown } from './Markdown';
-import { Button, cx, Mark } from './ui';
+import { useNow } from './Roundtable';
+import { Button, cx, Logo, Mark } from './ui';
 
 const KEY_ERRORS: ErrorCode[] = ['invalid_key', 'missing_key', 'forbidden'];
 
@@ -34,18 +35,16 @@ export const CodeTaskView = memo(function CodeTaskView({
 }) {
   const running = task.status === 'running';
   const { provider } = task.config;
+  const { steps } = task;
   const last = task.items.at(-1);
-  // Se l'ultimo passaggio è già finito, l'agente sta decidendo il prossimo.
-  const thinking = running && !task.ask && !(last?.status === 'running' && 'text' in last && last.text);
+  const thinking = running && !task.ask && !steps && isThinking(task.items);
   return (
     <article className="space-y-4">
       <div className="pane ml-auto w-fit max-w-[85%] rounded-[24px] rounded-br-lg px-5 py-3 text-[17px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
         {task.prompt}
       </div>
 
-      {group(task.items).map((g) =>
-        Array.isArray(g) ? <Looks key={g[0].id} items={g} onOpen={onInspect} /> : <Item key={g.id} item={g} onOpen={onInspect} />,
-      )}
+      {steps ? <Steps task={task} steps={steps} onOpen={onInspect} /> : <Items items={task.items} onOpen={onInspect} />}
 
       {task.ask && (
         <AskBox key={task.ask.id} ask={task.ask} name={AGENT_NAME[provider]} onAnswer={(a) => onAnswer(task.id, task.ask!, a)} />
@@ -88,10 +87,14 @@ export const CodeTaskView = memo(function CodeTaskView({
 
       {!running && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-sm text-faint">
-          <Mark provider={provider} size={12} />
-          <span>
-            {modelName(provider, task.config.model)}, {effortText(task.config.effort)}
-          </span>
+          {(task.config.partner ? [provider, otherAgent(provider)] : [provider]).map((p) => {
+            const { model, effort } = soloConfig(task.config, p);
+            return (
+              <span key={p} className="flex items-center gap-2">
+                <Mark provider={p} size={12} /> {modelName(p, model)}, {effortText(effort)}
+              </span>
+            );
+          })}
           {showMetrics && task.ms !== undefined && <span>{formatDuration(task.ms)}</span>}
           {showMetrics && (task.demo || task.usage) && (
             <span>{task.demo ? 'demo, nessun costo' : `circa ${formatCost(task.cost ?? 0)}`}</span>
@@ -101,6 +104,106 @@ export const CodeTaskView = memo(function CodeTaskView({
     </article>
   );
 });
+
+/** Se l'ultimo passaggio è già finito, l'agente sta decidendo il prossimo. */
+function isThinking(items: CodeItem[]) {
+  const last = items.at(-1);
+  return !(last?.status === 'running' && 'text' in last && last.text);
+}
+
+function Items({ items, onOpen }: { items: CodeItem[]; onOpen: () => void }) {
+  return group(items).map((g) =>
+    Array.isArray(g) ? <Looks key={g[0].id} items={g} onOpen={onOpen} /> : <Item key={g.id} item={g} onOpen={onOpen} />,
+  );
+}
+
+const STEP_TITLE: Record<CodeStep['kind'], string> = {
+  plan: 'Piano',
+  work: 'Fa il lavoro',
+  answer: 'Risponde',
+  review: 'Controlla',
+  fix: 'Rivede il lavoro',
+};
+
+/** Il lavoro a due: prima i piani, chiusi ma consultabili, poi un intervento alla volta. */
+function Steps({ task, steps, onOpen }: { task: CodeTask; steps: CodeStep[]; onOpen: () => void }) {
+  const now = useNow(task.status === 'running');
+  const itemsOf = (s: CodeStep) => task.items.filter((i) => i.step === s.id);
+  const plans = steps.filter((s) => s.kind === 'plan').toSorted((a) => (a.provider === 'openai' ? -1 : 1));
+  const planning = steps.length === plans.length;
+  return (
+    <>
+      <section aria-label="Piani" className="space-y-2.5">
+        <p className="flex items-center gap-2.5 px-1 text-[15px] text-muted" role="status">
+          <Logo size={16} working={planning && task.status === 'running'} />
+          {planning && task.status === 'running'
+            ? 'Ognuno studia la richiesta e prepara un piano'
+            : plans.every((s) => s.status === 'done')
+              ? `${crewName(task.config)} hanno preparato i piani`
+              : 'Piani incompleti'}
+        </p>
+        <div className="grid items-start gap-2.5 md:grid-cols-2">
+          {plans.map((s) => (
+            <Plan key={s.id} step={s} items={itemsOf(s)} now={now} onOpen={onOpen} />
+          ))}
+        </div>
+      </section>
+      {steps
+        .filter((s) => s.kind !== 'plan')
+        .map((s) => {
+          const items = itemsOf(s);
+          return (
+            <section key={s.id} aria-label={`${AGENT_NAME[s.provider]}: ${STEP_TITLE[s.kind]}`} className="space-y-4 border-t border-line pt-5">
+              <h3 className="flex items-center gap-2.5 px-1">
+                <Mark provider={s.provider} size={18} working={s.status === 'running'} />
+                <span className="font-semibold">{AGENT_NAME[s.provider]}</span>
+                <span className="text-[15px] text-muted">{STEP_TITLE[s.kind]}</span>
+                <span className="ml-auto text-sm text-faint tabular-nums">{formatDuration(s.ms ?? now - s.startedAt)}</span>
+              </h3>
+              <Items items={s.kind === 'review' ? items.map(withoutVerdict) : items} onOpen={onOpen} />
+              {s.status === 'running' && !task.ask && isThinking(items) && (
+                <p className="animate-think px-1 text-muted" role="status">
+                  Lavora
+                </p>
+              )}
+              {s.kind === 'review' && s.status === 'done' && (
+                <p className="flex items-center gap-2 px-1 font-medium">
+                  {s.agrees ? <Check size={17} /> : <RotateCcw size={17} />}
+                  {s.agrees ? 'Il lavoro va bene' : 'Ci sono cose da rivedere'}
+                </p>
+              )}
+            </section>
+          );
+        })}
+    </>
+  );
+}
+
+/** Il verdetto si mostra a parte, con parole normali. */
+const withoutVerdict = (i: CodeItem): CodeItem =>
+  i.kind === 'text' ? { ...i, text: i.text.replace(/\n*[*_`#\s]*VERDETTO.*$/is, '') } : i;
+
+function Plan({ step, items, now, onOpen }: { step: CodeStep; items: CodeItem[]; now: number; onOpen: () => void }) {
+  const running = step.status === 'running';
+  const last = items.at(-1);
+  const doing = running ? (last?.kind === 'look' ? last.text : 'Studia la richiesta') : step.status === 'error' ? 'Non consegnato' : 'Piano pronto';
+  return (
+    <details className="group/plan pane min-w-0 overflow-hidden rounded-[20px]" onToggle={(e) => e.currentTarget.open && onOpen()}>
+      <summary className="press flex min-h-15 cursor-pointer list-none items-center gap-3 rounded-[20px] px-4 py-2 [&::-webkit-details-marker]:hidden">
+        <Mark provider={step.provider} size={20} working={running} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold">{AGENT_NAME[step.provider]}</span>
+          <span className="block truncate text-sm text-muted">{doing}</span>
+        </span>
+        <span className="text-sm text-faint tabular-nums">{formatDuration(step.ms ?? now - step.startedAt)}</span>
+        <ChevronDown size={16} className="shrink-0 text-faint transition-[rotate] duration-300 group-open/plan:rotate-180" />
+      </summary>
+      <div className="space-y-3 border-t border-line p-4">
+        {items.length ? <Items items={items} onOpen={onOpen} /> : <p className="text-[15px] text-muted">Ancora nulla da leggere.</p>}
+      </div>
+    </details>
+  );
+}
 
 type Look = Extract<CodeItem, { kind: 'look' }>;
 
