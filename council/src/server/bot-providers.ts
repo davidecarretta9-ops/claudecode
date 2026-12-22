@@ -5,6 +5,7 @@ import type { BotStep, Source } from '@/lib/bots';
 import type { Effort, Provider, Usage } from '@/lib/types';
 import { RefusalError } from './errors';
 import type { Part } from './files';
+import { claudeCounter } from './meter';
 import { anthropicUsage, claudeContent, claudeEffort, guarded, isDeep, openAIContent, openAIUsage, stepTimeout } from './providers';
 
 export interface BotCall {
@@ -20,6 +21,8 @@ export interface BotCall {
   signal: AbortSignal;
   /** Avvisa a ogni ricerca, per mostrare cosa sta facendo il bot. */
   onSearch: (query: string) => void;
+  /** Come in `CallRequest`. */
+  onUsage?: (usage: Usage) => void;
 }
 
 export interface BotCallResult {
@@ -129,6 +132,7 @@ async function callAnthropic(apiKey: string, req: BotCall, signal: AbortSignal):
   let text = '';
   let paidSearches = 0;
   let container: string | undefined;
+  const counter = claudeCounter(req.onUsage);
 
   // Con le ricerche l'API può mettersi in pausa: si rimanda indietro ciò che ha prodotto e continua da lì.
   for (let resumes = 0; ; resumes++) {
@@ -163,6 +167,7 @@ async function callAnthropic(apiKey: string, req: BotCall, signal: AbortSignal):
       const query = (block.input as { query?: unknown } | null)?.query;
       if (typeof query === 'string' && query) req.onSearch(query);
     });
+    stream.on('streamEvent', (ev) => counter.event(ev));
     const msg = await stream.finalMessage();
 
     const u = anthropicUsage(msg.usage);

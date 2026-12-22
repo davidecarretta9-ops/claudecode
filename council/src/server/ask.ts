@@ -8,6 +8,7 @@ import { demoCaller } from './demo';
 import { materials } from './files';
 import { HttpError } from './http';
 import { loadKey } from './keys';
+import { metered } from './meter';
 import { planCaller } from './plan-callers';
 import { assertPlan } from './plan-programs';
 import { liveCaller, type Caller } from './providers';
@@ -22,6 +23,7 @@ export function parseQuestion(raw: unknown, files: Attachment[] = []): string {
 }
 
 interface Voice {
+  userId: string;
   call: Caller;
   demo: boolean;
   plan?: boolean;
@@ -30,10 +32,10 @@ interface Voice {
 /** Sceglie tra abbonamenti, chiavi API e demo. Non passa mai di nascosto da uno all'altro: se manca qualcosa c'è un errore chiaro. */
 export async function callerFor(userId: string): Promise<Voice> {
   const user = getUser(userId);
-  if (user?.demo) return { call: demoCaller, demo: true };
+  if (user?.demo) return { userId, call: demoCaller, demo: true };
   if (user?.source === 'plan') {
     await assertPlan();
-    return { call: planCaller, demo: false, plan: true };
+    return { userId, call: planCaller, demo: false, plan: true };
   }
   const openai = loadKey(userId, 'openai');
   const anthropic = loadKey(userId, 'anthropic');
@@ -41,11 +43,11 @@ export async function callerFor(userId: string): Promise<Voice> {
     const missing = [!openai && 'OpenAI', !anthropic && 'Anthropic'].filter(Boolean).join(' e ');
     throw new HttpError(409, `Manca la chiave API di ${missing}. Aggiungila dalle impostazioni o attiva la modalità demo.`);
   }
-  return { call: liveCaller({ openai, anthropic } satisfies Record<Provider, string>), demo: false };
+  return { userId, call: liveCaller({ openai, anthropic } satisfies Record<Provider, string>), demo: false };
 }
 
 /** Avvia la discussione su una domanda e restituisce subito: il seguito arriva dallo stream. */
-export function ask(chat: ChatSummary, question: string, attachments: Attachment[], { call, demo, plan }: Voice): Turn {
+export function ask(chat: ChatSummary, question: string, attachments: Attachment[], { userId, call, demo, plan }: Voice): Turn {
   const past = listTurns(chat.id, liveTurn).flatMap((t) => {
     const answer = t.status === 'done' ? finalStep(t)?.text : undefined;
     // Le risposte demo non devono finire nel contesto dei modelli veri.
@@ -66,6 +68,6 @@ export function ask(chat: ChatSummary, question: string, attachments: Attachment
     notices: [],
     createdAt: Date.now(),
   };
-  startRun(turn, history, parts.at(-1), call);
+  startRun(turn, history, parts.at(-1), demo ? call : metered({ userId, area: 'chat', ref: chat.id }, call));
   return turn;
 }

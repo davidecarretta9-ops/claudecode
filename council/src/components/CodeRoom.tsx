@@ -1,7 +1,7 @@
 'use client';
 
 import { FileDiff, PanelLeftOpen, SlidersHorizontal, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError, errorText } from '@/lib/api';
 import { ACCESS, AGENT_NAME, crewName, folderName, type Ask, type CodeConfig, type CodeSessionSummary, type CodeTask } from '@/lib/code';
 import type { User } from '@/lib/types';
@@ -19,6 +19,7 @@ export function CodeRoom({
   tasks,
   sessions,
   user,
+  tokens,
   blocked,
   sidebarOpen,
   onSidebar,
@@ -34,6 +35,8 @@ export function CodeRoom({
   tasks: CodeTask[] | undefined;
   sessions: CodeSessionSummary[];
   user: User;
+  /** Riga con i token della sessione. */
+  tokens: ReactNode;
   /** Perché la modalità non è disponibile. */
   blocked: string | null;
   sidebarOpen: boolean;
@@ -186,6 +189,7 @@ export function CodeRoom({
                 busy={busy}
               />
             ))}
+            {tokens}
           </div>
         ) : (
           <div className="grid h-full place-items-center" role="status" aria-label="Caricamento della sessione">

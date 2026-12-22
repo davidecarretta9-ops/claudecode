@@ -106,7 +106,7 @@ export function Settings({
           />
           <Switch
             label={user.source === 'plan' ? 'Mostra tempo e token' : 'Mostra tempo, token e costi'}
-            hint={user.source === 'plan' ? 'Una riga sotto ogni risposta. Con gli abbonamenti non c’è un costo a consumo.' : 'Una riga sotto ogni risposta. I costi sono una stima.'}
+            hint={user.source === 'plan' ? 'Sotto ogni risposta e nella barra laterale. Con gli abbonamenti non c’è un costo a consumo.' : 'Sotto ogni risposta e nella barra laterale. I costi sono una stima.'}
             checked={user.showMetrics}
             onChange={(showMetrics) => update({ showMetrics })}
           />

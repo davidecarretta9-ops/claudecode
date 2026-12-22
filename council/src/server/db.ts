@@ -8,7 +8,8 @@ import type { CloudKey } from '@/lib/cloud';
 import { closeTask, type CodeSession, type CodeTask } from '@/lib/code';
 import { DEFAULT_LOOK, parseLook } from '@/lib/look';
 import type { Social } from '@/lib/social';
-import type { ChatSummary, KeyInfo, Provider, SessionConfig, Source, Turn, User } from '@/lib/types';
+import type { ChatSummary, KeyInfo, Provider, SessionConfig, Source, Turn, Usage, User } from '@/lib/types';
+import type { TokenArea, TokenReport, TokenTable } from '@/lib/tokens';
 
 export const dataDir = () => path.resolve(/* turbopackIgnore: true */ process.env.COUNCIL_DATA_DIR || 'data');
 
@@ -110,6 +111,19 @@ function db(): DatabaseSync {
     );
     CREATE INDEX IF NOT EXISTS files_user ON files(user_id);
     CREATE INDEX IF NOT EXISTS files_owner ON files(owner);
+    CREATE TABLE IF NOT EXISTS token_use (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      day TEXT NOT NULL,
+      area TEXT NOT NULL,
+      ref TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      input INTEGER NOT NULL,
+      cache_read INTEGER NOT NULL,
+      cache_write INTEGER NOT NULL,
+      output INTEGER NOT NULL,
+      PRIMARY KEY (user_id, ref, day, area, provider)
+    );
+    CREATE INDEX IF NOT EXISTS token_use_day ON token_use(user_id, day);
   `);
   // Colonne aggiunte dopo: chi aveva già Council le riceve al primo avvio.
   const columns = d.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
@@ -405,8 +419,10 @@ export interface AgentMemory {
   id: string;
   /** Nata con l'abbonamento: chi usa le chiavi API non può riprenderla, e viceversa. */
   plan?: boolean;
-  /** Token già conteggiati: Codex comunica sempre il totale della conversazione. */
-  counted?: { input: number; cacheRead: number; cacheWrite: number; output: number };
+  /** Token già conteggiati: gli agenti comunicano sempre il totale della conversazione. */
+  counted?: Usage;
+  /** Come `counted`, per il costo comunicato da Claude. */
+  cost?: number;
 }
 
 const toSession = (r: Row): CodeSession => ({ ...JSON.parse(String(r.data)), id: String(r.id), updatedAt: Number(r.updated_at) });
@@ -516,4 +532,60 @@ export function staleFiles(before: number): string[] {
        AND NOT EXISTS (SELECT 1 FROM code_sessions WHERE id = owner)))`,
     before,
   ).map((r) => String(r.id));
+}
+
+// ---------- Token usati ----------
+
+/** Il giorno sul computer dove gira Council, come 2026-01-31. */
+const dayOf = (t: Date) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+const daysAgo = (n: number, now = new Date()) => dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
+
+export function addTokens(where: { userId: string; area: TokenArea; ref: string; provider: Provider }, u: Usage) {
+  run(
+    `INSERT INTO token_use (user_id, day, area, ref, provider, input, cache_read, cache_write, output)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT DO UPDATE SET
+       input = input + excluded.input,
+       cache_read = cache_read + excluded.cache_read,
+       cache_write = cache_write + excluded.cache_write,
+       output = output + excluded.output`,
+    where.userId,
+    dayOf(new Date()),
+    where.area,
+    where.ref,
+    where.provider,
+    u.input,
+    u.cacheRead,
+    u.cacheWrite,
+    u.output,
+  );
+}
+
+const TOKEN_SUMS = 'SUM(input) AS input, SUM(cache_read) AS cache_read, SUM(cache_write) AS cache_write, SUM(output) AS output';
+
+/** `ref` è la conversazione aperta: di quella si dà il totale da quando è nata. */
+export function tokenReport(userId: string, ref: string | null): Omit<TokenReport, 'working'> {
+  const since = (day: string) => {
+    const table: TokenTable = { openai: {}, anthropic: {} };
+    for (const r of all(`SELECT provider, area, ${TOKEN_SUMS} FROM token_use WHERE user_id = ? AND day >= ? GROUP BY provider, area`, userId, day)) {
+      table[r.provider as Provider][r.area as TokenArea] = {
+        input: Number(r.input),
+        cacheRead: Number(r.cache_read),
+        cacheWrite: Number(r.cache_write),
+        output: Number(r.output),
+      };
+    }
+    return table;
+  };
+  const use = { openai: 0, anthropic: 0 };
+  if (ref) {
+    for (const r of all(
+      'SELECT provider, SUM(input + cache_read + cache_write + output) AS n FROM token_use WHERE user_id = ? AND ref = ? GROUP BY provider',
+      userId,
+      ref,
+    )) {
+      use[r.provider as Provider] = Number(r.n);
+    }
+  }
+  return { periods: { today: since(daysAgo(0)), week: since(daysAgo(6)), month: since(daysAgo(29)) }, here: ref ? { id: ref, use } : null };
 }

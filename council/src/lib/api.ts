@@ -4,6 +4,7 @@ import type { CloudKey, CloudLinks } from './cloud';
 import type { CodeConfig, CodeSessionSummary, CodeTask } from './code';
 import type { PlanLinks } from './plan';
 import type { Social } from './social';
+import type { TokenReport } from './tokens';
 import type { ChatSummary, Provider, SessionConfig, Turn, User } from './types';
 
 export class ApiError extends Error {
@@ -59,6 +60,7 @@ export const api = {
   saveKey: (p: Provider, key: string) => call<UserRes>('PUT', `/keys/${p}`, { key }),
   checkKey: (p: Provider) => call('POST', `/keys/${p}`),
   removeKey: (p: Provider) => call<UserRes>('DELETE', `/keys/${p}`),
+  tokens: (ref: string | null) => call<TokenReport>('GET', ref ? `/tokens?di=${encodeURIComponent(ref)}` : '/tokens'),
   plan: () => call<{ links: PlanLinks }>('GET', '/plan'),
   createChat: (config: SessionConfig, question: string, files: string[]) =>
     call<{ chat: ChatSummary; turn: Turn }>('POST', '/chats', { config, question, files }),

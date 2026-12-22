@@ -6,9 +6,11 @@ import { modelName } from '@/lib/catalog';
 import { dayGroup, shortDate } from '@/lib/format';
 import type { BotSummary } from '@/lib/bots';
 import { folderName, type CodeSessionSummary } from '@/lib/code';
+import type { TokenReport } from '@/lib/tokens';
 import type { ChatSummary, User } from '@/lib/types';
 import { BotFace } from './BotFace';
 import { Segmented } from './form';
+import { TokenMeter } from './Tokens';
 import { cx, IconButton, Logo, Mark } from './ui';
 
 export type Area = 'chat' | 'code';
@@ -33,6 +35,8 @@ export function Sidebar({
   onNew,
   onRename,
   onDelete,
+  tokens,
+  onTokens,
   onSettings,
   onLook,
   onCollapse,
@@ -56,6 +60,9 @@ export function Sidebar({
   onNew: () => void;
   onRename: (id: string, title: string) => void;
   onDelete: (chat: ChatSummary) => void;
+  /** Assente finché non arriva il primo conteggio, o se l'utente ha nascosto i token. */
+  tokens: TokenReport | null;
+  onTokens: () => void;
   onSettings: () => void;
   onLook: () => void;
   onCollapse: () => void;
@@ -179,6 +186,7 @@ export function Sidebar({
           ))}
       </nav>
 
+      {tokens && <TokenMeter report={tokens} onOpen={onTokens} />}
       <div className="m-2.5 flex items-center gap-1">
         <button
           type="button"

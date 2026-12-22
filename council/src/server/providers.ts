@@ -4,6 +4,7 @@ import { modelInfo } from '@/lib/catalog';
 import type { Effort, Provider, StepRole, Usage } from '@/lib/types';
 import type { Part } from './files';
 import { CouncilError, RefusalError, toAppError } from './errors';
+import { claudeCounter } from './meter';
 
 /** Una domanda precedente con la sua risposta finale. */
 export interface Exchange {
@@ -28,6 +29,8 @@ export interface CallRequest {
   instruction: string;
   signal: AbortSignal;
   onText: (text: string) => void;
+  /** Token usati finora, per chi sa dirli prima della fine. */
+  onUsage?: (usage: Usage) => void;
 }
 
 export interface CallResult {
@@ -171,6 +174,8 @@ async function callAnthropic(apiKey: string, req: CallRequest, signal: AbortSign
     { signal },
   );
   stream.on('text', req.onText);
+  const counter = claudeCounter(req.onUsage);
+  stream.on('streamEvent', (ev) => counter.event(ev));
   const msg = await stream.finalMessage();
 
   if (msg.stop_reason === 'refusal') throw new RefusalError(msg.stop_details?.explanation ?? '');
@@ -181,14 +186,6 @@ async function callAnthropic(apiKey: string, req: CallRequest, signal: AbortSign
     servedBy: msg.model === req.model ? undefined : msg.model,
   };
 }
-
-/** Come `openAIUsage`, per il programma di Codex. */
-export const codexUsage = (u: { input_tokens: number; cached_input_tokens: number; cache_write_input_tokens: number; output_tokens: number }): Usage => ({
-  input: Math.max(0, u.input_tokens - u.cached_input_tokens - u.cache_write_input_tokens),
-  cacheRead: u.cached_input_tokens,
-  cacheWrite: u.cache_write_input_tokens,
-  output: u.output_tokens,
-});
 
 /** Tempo massimo, interruzioni ed errori sono gestiti allo stesso modo per ogni chiamata ai modelli. */
 export async function guarded<T extends { text: string }>(

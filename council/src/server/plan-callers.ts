@@ -9,8 +9,9 @@ import { type BotCaller, type BotCallResult, MAX_SEARCHES } from './bot-provider
 import { load } from './code-agents';
 import { CouncilError, RefusalError } from './errors';
 import type { Part } from './files';
+import { claudeCounter, claudeUsage, codexUsage } from './meter';
 import { assertPlanSession, CLAUDE_ERROR, claudePlanOptions, codexEvents, planError, setting, without } from './plan-programs';
-import { claudeEffort, claudeParts, codexUsage, guarded, type Caller } from './providers';
+import { claudeEffort, claudeParts, guarded, type Caller } from './providers';
 
 // Chat e bot con gli abbonamenti. I programmi ufficiali nascono per lavorare sui file: qui ricevono
 // una cartella vuota e nessuno strumento, tranne la ricerca sul web quando il bot ne ha bisogno.
@@ -30,6 +31,7 @@ interface Talk {
   signal: AbortSignal;
   onText: (text: string) => void;
   onSearch: (query: string) => void;
+  onUsage?: (usage: Usage) => void;
 }
 
 interface Reply {
@@ -67,7 +69,7 @@ export function flatten(messages: Message[]): Part[] {
 
 // ---------- Claude ----------
 
-async function askClaude({ model, effort, system, content, web, signal, onText, onSearch }: Talk): Promise<Reply> {
+async function askClaude({ model, effort, system, content, web, signal, onText, onSearch, onUsage }: Talk): Promise<Reply> {
   const { query } = await load(() => import(/* turbopackIgnore: true */ '@anthropic-ai/claude-agent-sdk'), 'anthropic');
   const abort = new AbortController();
   const stop = () => abort.abort();
@@ -89,13 +91,14 @@ async function askClaude({ model, effort, system, content, web, signal, onText, 
     yield { type: 'user', message: { role: 'user', content: claudeParts(content) as never }, parent_tool_use_id: null };
   }
 
-  const usage: Usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+  let usage: Usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
   const pages = new Map<string, string>();
   let text = '';
   let servedBy: string | undefined;
   let stopReason: string | null = null;
   let failure: CouncilError | null = null;
   let stderr = '';
+  const counter = claudeCounter(onUsage);
   try {
     const stream = query({
       prompt: message(),
@@ -121,6 +124,7 @@ async function askClaude({ model, effort, system, content, web, signal, onText, 
       },
     });
     for await (const m of stream) {
+      counter.read(m);
       if (m.type === 'system' && m.subtype === 'init') assertPlanSession(m.apiKeySource);
       else if (m.type === 'system' && m.subtype === 'model_refusal_fallback') servedBy = m.fallback_model;
       else if (m.type === 'stream_event' && !m.parent_tool_use_id) {
@@ -139,12 +143,7 @@ async function askClaude({ model, effort, system, content, web, signal, onText, 
           if (typeof r === 'object') for (const p of r.content ?? []) pages.set(p.url, p.title);
         }
       } else if (m.type === 'result') {
-        for (const u of Object.values(m.modelUsage)) {
-          usage.input += u.inputTokens;
-          usage.cacheRead += u.cacheReadInputTokens;
-          usage.cacheWrite += u.cacheCreationInputTokens;
-          usage.output += u.outputTokens;
-        }
+        usage = claudeUsage(m.modelUsage);
         stopReason = m.stop_reason;
         if (m.subtype !== 'success') failure ??= planError('anthropic', m.errors.join('\n'));
         else if (m.is_error) failure ??= planError('anthropic', m.result);

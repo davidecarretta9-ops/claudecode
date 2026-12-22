@@ -44,6 +44,7 @@ import { NEEDS_USER, toAppError } from './errors';
 import { materials, removeFilesOf } from './files';
 import { HttpError } from './http';
 import { loadKey } from './keys';
+import { metered } from './meter';
 import { planBotCaller } from './plan-callers';
 import { assertPlan } from './plan-programs';
 
@@ -302,7 +303,7 @@ async function work(
     for (const p of botTeam(bot)) {
       const key = paid && loadKey(userId, p);
       if (paid && !key) throw new NotReady('missing_key', missingKey(p));
-      callers[p] = example || (plan ? planBotCaller : liveBotCaller(key as string));
+      callers[p] = example || metered({ userId, area: 'bot', ref: id }, plan ? planBotCaller : liveBotCaller(key as string));
     }
     if (paid && limitReached(bot, startedAt)) throw new NotReady('stopped', LIMIT_TEXT);
 

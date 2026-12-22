@@ -1,4 +1,4 @@
-import type { CanUseTool, EffortLevel, HookCallback, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool, EffortLevel, HookCallback, PermissionUpdate, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { ModelReasoningEffort, ThreadEvent, ThreadItem } from '@openai/codex-sdk';
 import { writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -8,12 +8,13 @@ import { SEARCH_PRICE } from '@/lib/bots';
 import { clip, type Ask, type CodeConfig, type CodeEvent, type CodeItem, type CodeStep, type FileChange } from '@/lib/code';
 import { covers } from '@/lib/split';
 import type { ErrorCode, Provider, Usage } from '@/lib/types';
-import { agentEnv, agentHome, loginFiles, secretPlaces } from './agent-env';
+import { NO_USE, subtractUsage } from '@/lib/tokens';
+import { agentEnv, agentHome, loginFiles, planMemories, secretPlaces } from './agent-env';
 import { dataDir, type AgentMemory } from './db';
 import type { AgentFiles } from './files';
 import { appError, CouncilError } from './errors';
 import { assertPlanSession, CLAUDE_ERROR, claudePlanOptions, codeFrom, codexEvents, planError, setting, without } from './plan-programs';
-import { codexUsage } from './providers';
+import { claudeCounter, claudeUsage, codexUsage, watchCodex } from './meter';
 
 export interface Answer {
   allow: boolean;
@@ -38,6 +39,8 @@ export interface AgentCall {
   /** Si ferma finché l'utente non risponde. */
   ask: (ask: Omit<Ask, 'id'>) => Promise<Answer>;
   remember: (memory: AgentMemory | null) => void;
+  /** Token usati finora, mentre lavora. Il conto finale arriva con l'evento `usage`. */
+  onUsage?: (usage: Usage) => void;
 }
 
 /** Svolge un lavoro. Termina quando ha finito, lancia un errore se qualcosa va storto. */
@@ -176,7 +179,7 @@ async function projectNotes(folder: string): Promise<string> {
   return text.trim() ? `\n\n# Istruzioni del progetto (CLAUDE.md)\n\n${clip(text, 40_000)}` : '';
 }
 
-export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], apiKey, memory, signal, emit, ask, remember }) => {
+export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], apiKey, memory, signal, emit, ask, remember, onUsage }) => {
   const { query } = await load(() => import(/* turbopackIgnore: true */ '@anthropic-ai/claude-agent-sdk'), 'anthropic');
   const { folder } = config;
   const plan = apiKey === null;
@@ -218,6 +221,8 @@ export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], ap
   let message = '';
   let stderr = '';
   let failure: { code?: ErrorCode; text: string } | null = null;
+  const counter = claudeCounter(onUsage);
+  let sessionId = '';
 
   try {
     const stream = query({
@@ -269,9 +274,12 @@ export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], ap
     });
 
     for await (const m of stream) {
+      counter.read(m);
       if (m.type === 'system' && m.subtype === 'init') {
         if (plan) assertPlanSession(m.apiKeySource);
-        remember({ id: m.session_id, plan });
+        // Senza `counted`: se il lavoro si interrompe, il prossimo non sa quanto era già stato contato.
+        sessionId = m.session_id;
+        remember({ id: sessionId, plan });
       } else if (m.type === 'system' && m.subtype === 'model_refusal_fallback') {
         emit({ type: 'notice', text: 'I filtri di sicurezza hanno bloccato il modello scelto: ha proseguito un altro modello Claude.' });
       } else if (m.type === 'stream_event' && !m.parent_tool_use_id) {
@@ -306,14 +314,9 @@ export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], ap
           put(finishItem(item, output, !!b.is_error, m.tool_use_result));
         }
       } else if (m.type === 'result') {
-        const usage: Usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
-        for (const u of Object.values(m.modelUsage)) {
-          usage.input += u.inputTokens;
-          usage.cacheRead += u.cacheReadInputTokens;
-          usage.cacheWrite += u.cacheCreationInputTokens;
-          usage.output += u.outputTokens;
-        }
-        emit({ type: 'usage', usage, cost: plan ? 0 : m.total_cost_usd });
+        const { usage, cost, total } = claudeSpent(config.model, m, memory, counter.total());
+        if (sessionId) remember({ id: sessionId, plan, counted: total, cost: m.total_cost_usd });
+        emit({ type: 'usage', usage, cost: plan ? 0 : cost });
         if (m.subtype !== 'success') failure ??= { text: m.errors.join('\n') };
         else if (m.is_error) failure ??= { text: m.result };
         else failure = null; // un errore passeggero, poi superato
@@ -337,6 +340,26 @@ export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], ap
   }
   throw agentError('anthropic', failure.text, plan, failure.code);
 };
+
+/**
+ * Quando riprende una conversazione, Claude comunica token e costo dall'inizio: il lavoro di adesso è la differenza.
+ * Se non si sa quanto era già stato contato, vale la somma dei messaggi visti passare.
+ */
+export function claudeSpent(
+  model: string,
+  { modelUsage, total_cost_usd }: Pick<SDKResultMessage, 'modelUsage' | 'total_cost_usd'>,
+  before: AgentMemory | null,
+  seen: Usage,
+): { usage: Usage; cost: number; total: Usage } {
+  const total = claudeUsage(modelUsage);
+  if (!before) return { usage: total, cost: total_cost_usd, total };
+  if (before.counted && before.cost !== undefined) {
+    const usage = subtractUsage(total, before.counted);
+    const cost = total_cost_usd - before.cost;
+    if (cost >= 0 && Object.values(usage).every((n) => n >= 0)) return { usage, cost, total };
+  }
+  return { usage: seen, cost: estimateCost('anthropic', model, seen), total };
+}
 
 // ---------- Codex ----------
 
@@ -462,17 +485,29 @@ async function codexKeyEvents(apiKey: string, { config, files, memory, signal, p
 }
 
 export const codexAgent: Agent = async (call) => {
-  const { config, apiKey, memory, signal, emit, remember } = call;
+  const { config, apiKey, memory, signal, emit, remember, onUsage } = call;
   const plan = apiKey === null;
   let known = memory;
   let searches = 0;
   let failure = '';
   let finished = false;
+  // Codex dà il totale della conversazione: il lavoro di adesso è la differenza.
+  const spent = (total: Usage): Usage => {
+    const more = subtractUsage(total, (known?.id === memory?.id && memory?.counted) || NO_USE);
+    return { input: Math.max(0, more.input), cacheRead: Math.max(0, more.cacheRead), cacheWrite: Math.max(0, more.cacheWrite), output: Math.max(0, more.output) };
+  };
+  let seen: Usage | undefined;
+  let unwatch = () => {};
   try {
     for await (const ev of plan ? codexPlanEvents(call) : await codexKeyEvents(apiKey, call)) {
       if (ev.type === 'thread.started') {
         known = { id: ev.thread_id, plan, counted: known?.id === ev.thread_id ? known.counted : undefined };
         remember(known);
+        unwatch();
+        unwatch = watchCodex(plan ? planMemories()[1] : path.join(agentHome('codex'), 'sessions'), ev.thread_id, (total) => {
+          seen = total;
+          onUsage?.(spent(total));
+        });
       } else if (ev.type === 'item.started' || ev.type === 'item.updated' || ev.type === 'item.completed') {
         if (ev.type === 'item.completed' && ev.item.type === 'web_search') searches++;
         if (ev.type === 'item.completed' && ev.item.type === 'error' && ev.item.severity !== 'warning') failure = ev.item.message;
@@ -480,16 +515,9 @@ export const codexAgent: Agent = async (call) => {
         if (item) emit({ type: 'item', item });
       } else if (ev.type === 'turn.completed') {
         finished = true;
-        // Codex dà il totale della conversazione: il lavoro di adesso è la differenza.
+        unwatch();
         const total = codexUsage(ev.usage);
-        const before = known?.counted;
-        const minus = (k: keyof Usage) => Math.max(0, total[k] - (before?.[k] ?? 0));
-        const usage: Usage = {
-          input: minus('input'),
-          cacheRead: minus('cacheRead'),
-          cacheWrite: minus('cacheWrite'),
-          output: minus('output'),
-        };
+        const usage = spent(total);
         emit({ type: 'usage', usage, cost: plan ? 0 : estimateCost('openai', config.model, usage) + searches * SEARCH_PRICE });
         if (known) remember({ ...known, counted: total });
       } else if (ev.type === 'turn.failed') failure = ev.error.message;
@@ -501,6 +529,10 @@ export const codexAgent: Agent = async (call) => {
     // Se il programma si chiude male, il motivo utile è l'ultimo errore comunicato.
     failure ||= e instanceof Error ? e.message : 'errore imprevisto';
     finished = false;
+  } finally {
+    unwatch();
+    // Interrotto a metà: il prossimo lavoro non deve contare di nuovo questi token.
+    if (!finished && known && seen) remember({ ...known, counted: seen });
   }
   if (finished || signal.aborted) return;
   if (memory && /no (rollout|thread|session|conversation) found|not found.*(rollout|thread)/i.test(failure)) {

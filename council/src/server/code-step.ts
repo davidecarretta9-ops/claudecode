@@ -28,9 +28,3 @@ export function recordStep(id: string, signal: AbortSignal, emit: Emit, onUsage:
   };
 }
 
-export const addUsage = (a: Usage, b: Usage): Usage => ({
-  input: a.input + b.input,
-  cacheRead: a.cacheRead + b.cacheRead,
-  cacheWrite: a.cacheWrite + b.cacheWrite,
-  output: a.output + b.output,
-});

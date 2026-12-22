@@ -21,6 +21,7 @@ import { LookDialog } from './LookDialog';
 import { glide } from './motion';
 import { Settings } from './Settings';
 import { Sidebar, type Area } from './Sidebar';
+import { TokenDialog, TokensHere } from './Tokens';
 import { TurnView } from './TurnView';
 import { Button, cx, Dialog, IconButton, Logo, Mark } from './ui';
 import { useBots } from './useBots';
@@ -29,10 +30,12 @@ import { useAttachments } from './useAttachments';
 import { useCode } from './useCode';
 import { useFollow } from './useFollow';
 import { useLook } from './useLook';
+import { useTokens } from './useTokens';
 
 type OpenDialog =
   | { kind: 'config'; editing: boolean; sendAfter?: boolean }
   | { kind: 'settings' }
+  | { kind: 'tokens' }
   | { kind: 'look'; area: Area }
   | { kind: 'delete'; chat: ChatSummary }
   | { kind: 'delete-code'; session: CodeSessionSummary }
@@ -149,6 +152,8 @@ export function Workspace({
   }
 
   const files = useAttachments();
+  const tokens = useTokens(activeCodeId ?? activeBotId ?? activeId, user.showMetrics && !user.demo);
+  const openTokens = useCallback(() => setDialog({ kind: 'tokens' }), []);
 
   // ---------- Azioni ----------
   const attempt = useCallback(async (fn: () => Promise<void>) => {
@@ -274,6 +279,8 @@ export function Workspace({
           onNew={() => (area === 'code' ? go('/code') : newSession())}
           onRename={(id, title) => attempt(async () => replaceChat((await api.updateChat(id, { title })).chat))}
           onDelete={(c) => setDialog({ kind: 'delete', chat: c })}
+          tokens={tokens}
+          onTokens={openTokens}
           onSettings={openSettings}
           onLook={() => setDialog({ kind: 'look', area })}
           onCollapse={() => toggleSidebar(false)}
@@ -288,6 +295,7 @@ export function Workspace({
             tasks={activeCodeId ? code.tasks[activeCodeId] : undefined}
             sessions={code.sessions}
             user={user}
+            tokens={activeCodeId && <TokensHere report={tokens} id={activeCodeId} onOpen={openTokens} />}
             blocked={codeBlocked}
             sidebarOpen={sidebar.desktop}
             onSidebar={() => toggleSidebar(true)}
@@ -308,6 +316,7 @@ export function Workspace({
             onSidebar={() => toggleSidebar(true)}
             onEdit={() => setDialog({ kind: 'bot', id: bot.id })}
             onSettings={openSettings}
+            tokens={<TokensHere report={tokens} id={bot.id} onOpen={openTokens} />}
             onLoad={loadBot}
             onThread={applyBot}
           />
@@ -364,6 +373,7 @@ export function Workspace({
                       onInspect={stopFollowing}
                     />
                   ))}
+                  {activeId && <TokensHere report={tokens} id={activeId} onOpen={openTokens} />}
                 </div>
               ) : (
                 <div className="grid h-full place-items-center" role="status" aria-label="Caricamento della sessione">
@@ -427,6 +437,7 @@ export function Workspace({
           }}
         />
       )}
+      {dialog?.kind === 'tokens' && tokens && <TokenDialog report={tokens} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'look' && (
         <LookDialog
           look={look}

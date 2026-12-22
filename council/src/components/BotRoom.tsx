@@ -1,7 +1,7 @@
 'use client';
 
 import { AlertTriangle, Bell, ChevronDown, Info, PanelLeftOpen, Play, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError, errorText } from '@/lib/api';
 import { limitReached, whenLabel, type BotEntry, type BotStep, type BotSummary } from '@/lib/bots';
 import { modelName, PROVIDER_NAME } from '@/lib/catalog';
@@ -32,6 +32,7 @@ export function BotRoom({
   bot,
   entries,
   user,
+  tokens,
   sidebarOpen,
   onSidebar,
   onEdit,
@@ -42,6 +43,8 @@ export function BotRoom({
   bot: BotSummary;
   entries: BotEntry[] | undefined;
   user: User;
+  /** Riga con i token del bot. */
+  tokens: ReactNode;
   sidebarOpen: boolean;
   onSidebar: () => void;
   onEdit: () => void;
@@ -174,6 +177,7 @@ export function BotRoom({
                 ),
               )}
             </ol>
+            <div className="mt-7 empty:hidden">{tokens}</div>
           </div>
         ) : (
           <div className="grid h-full place-items-center" role="status" aria-label="Caricamento della chat">

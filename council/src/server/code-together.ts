@@ -5,7 +5,8 @@ import { parseVerdict } from '@/lib/turn';
 import type { AppError, Provider, Usage } from '@/lib/types';
 import type { Agent, AgentCall } from './code-agents';
 import * as prompts from './code-prompts';
-import { addUsage, recordStep } from './code-step';
+import { addUsage } from '@/lib/tokens';
+import { recordStep } from './code-step';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
 
 /** Dopo il secondo controllo chi scrive corregge ancora, poi ci si ferma: costi e tempi restano prevedibili. */

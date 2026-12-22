@@ -14,7 +14,7 @@ import { claudeAgent, codexAgent, type Agent, type AgentCall, type Answer } from
 import { prepareBrief } from './code-brief';
 import { demoAgent } from './code-demo';
 import { cloudKeys, finalText, openCloud, type Cloud, type CloudKeys } from './code-cloud';
-import { addUsage } from './code-step';
+import { addUsage } from '@/lib/tokens';
 import { workTogether } from './code-together';
 import {
   deleteCodeSession,
@@ -33,6 +33,7 @@ import { agentFiles, claim, removeFilesOf, type AgentFiles } from './files';
 import { compare, openPull } from './github';
 import { HttpError } from './http';
 import { loadKey } from './keys';
+import { openMeter } from './meter';
 import { assertPlan } from './plan-programs';
 
 // Come le discussioni, i lavori girano sul server: se chiudi la pagina vanno avanti.
@@ -120,14 +121,14 @@ export async function startSession(userId: string, raw: CodeConfig, text: unknow
   const prompt = parseQuestion(text, attachments);
   const session: CodeSession = { id, title: titleFrom(prompt || attachments[0].name), config: ready.config, createdAt: now, updatedAt: now };
   insertCodeSession(userId, session);
-  const task = start(session, prompt, attachments, ready);
+  const task = start(userId, session, prompt, attachments, ready);
   return { session: summaryOf(session), task };
 }
 
 export async function continueSession(userId: string, session: CodeSession, text: unknown, files?: unknown) {
   const ready = prepare(await crewFor(userId, session.config), session.id, session.config, files);
   const attachments = claim(userId, session.id, files, ready.demo);
-  const task = start(session, parseQuestion(text, attachments), attachments, ready);
+  const task = start(userId, session, parseQuestion(text, attachments), attachments, ready);
   touchCodeSession(session.id);
   return { session: summaryOf({ ...session, updatedAt: Date.now() }), task };
 }
@@ -147,7 +148,13 @@ export function configureSession(session: CodeSession, patch: { title?: string; 
   return summaryOf(next);
 }
 
-function start(session: CodeSession, prompt: string, attachments: Attachment[], { demo, plan, keys, config }: Crew & { config: CodeConfig }): CodeTask {
+function start(
+  userId: string,
+  session: CodeSession,
+  prompt: string,
+  attachments: Attachment[],
+  { demo, plan, keys, config }: Crew & { config: CodeConfig },
+): CodeTask {
   const earlier = demo ? [] : listCodeTasks(session.id, liveTask).flatMap((t) => t.attachments ?? []);
   const task: CodeTask = {
     id: randomUUID(),
@@ -205,7 +212,7 @@ function start(session: CodeSession, prompt: string, attachments: Attachment[], 
   /** Chi ha già visto le immagini allegate: le ricorda, non serve rimandarle. */
   const seen = new Set<Provider>();
   let cloud: Cloud | undefined;
-  const runAgent = async (provider: Provider, call: Omit<AgentCall, 'apiKey' | 'memory' | 'remember'>) => {
+  const runAgent = async (provider: Provider, call: Omit<AgentCall, 'apiKey' | 'memory' | 'remember' | 'onUsage'>) => {
     if (cloud) return cloud.run(provider, call);
     let memory = demo ? null : (getAgentMemories(session.id)[provider] ?? null);
     if (memory && !memory.plan !== !plan) {
@@ -213,13 +220,23 @@ function start(session: CodeSession, prompt: string, attachments: Attachment[], 
       memory = null;
       emit({ type: 'notice', text: `${AGENT_NAME[provider]} riparte senza ricordare i lavori precedenti: è cambiato il modo in cui è collegato.` });
     }
-    await (demo ? demoAgent : AGENTS[provider])({
-      ...call,
-      files: files && { ...files, images: seen.has(provider) ? [] : files.images },
-      apiKey: plan ? null : (keys[provider] ?? ''),
-      memory,
-      remember: (memory) => setAgentMemory(session.id, provider, memory),
-    });
+    const meter = demo ? undefined : openMeter({ userId, area: 'code', ref: session.id }, provider);
+    try {
+      await (demo ? demoAgent : AGENTS[provider])({
+        ...call,
+        emit: (ev) => {
+          if (ev.type === 'usage') meter?.set(ev.usage);
+          call.emit(ev);
+        },
+        onUsage: meter?.set,
+        files: files && { ...files, images: seen.has(provider) ? [] : files.images },
+        apiKey: plan ? null : (keys[provider] ?? ''),
+        memory,
+        remember: (memory) => setAgentMemory(session.id, provider, memory),
+      });
+    } finally {
+      meter?.close();
+    }
     seen.add(provider);
   };
 

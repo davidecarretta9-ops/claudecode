@@ -225,6 +225,19 @@ Premi la tavolozza in basso nella barra laterale. Ogni scelta si vede e si salva
 
 **Ripristina** riporta tutto com'era all'inizio.
 
+## Token usati
+
+In basso nella barra laterale vedi i **token di oggi**: quelli di ChatGPT, quelli di Claude e il totale. Il numero sale mentre lavorano.
+
+- Sotto ogni conversazione, bot o sessione di Code c'è il conto di quella soltanto.
+- Premi uno dei due per il dettaglio: oggi, 7 o 30 giorni, divisi tra Chat, Bot e Code.
+- **Claude** si aggiorna mentre scrive: per qualche secondo è una stima, poi arriva il numero vero.
+- **ChatGPT** si aggiorna a ogni passaggio in Code, e alla fine di ogni risposta in Chat e con i bot: prima non comunica quanti token ha usato.
+- Se interrompi un lavoro, resta contato ciò che Council ha visto fino a quel momento.
+- Non sono compresi Code nel cloud, le risposte demo, ciò che usi fuori da Council e quello che hai fatto prima di questa funzione.
+
+Per nasconderli: **Impostazioni → Mostra tempo e token**. Il conteggio continua comunque.
+
 ## Come funziona
 
 ```
@@ -268,6 +281,7 @@ src/
     plan.ts        uso con gli abbonamenti
     cloud.ts       cosa serve per lavorare nel cloud
     look.ts        ambienti e colori scelti dall'utente
+    tokens.ts      somme dei token usati
   instrumentation.ts   avvia la sveglia dei bot insieme al server
   server/        solo server
     council.ts     regia della discussione
@@ -277,6 +291,7 @@ src/
     plan-programs.ts  avvia Claude Code e Codex, controlla gli accessi
     demo.ts        discussione simulata
     runs.ts        discussioni in corso
+    meter.ts       conta i token in diretta
     bots.ts        lavoro dei bot e sveglia
     bot-together.ts  ChatGPT e Claude insieme in un bot
     bot-prompts.ts, bot-providers.ts, bot-demo.ts
