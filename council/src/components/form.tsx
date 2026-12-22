@@ -2,6 +2,8 @@
 
 import { Check } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
+import { EFFORT_HINT, EFFORT_LABEL } from '@/lib/catalog';
+import type { CodeEffort } from '@/lib/types';
 import { cx } from './ui';
 
 export function Group({ title, className, children }: { title: ReactNode; className?: string; children: ReactNode }) {
@@ -59,6 +61,38 @@ export function Option({
         <span className="block text-sm text-muted">{hint}</span>
       </span>
     </label>
+  );
+}
+
+/** Livelli di sforzo del modello scelto, con la spiegazione di quello attivo. */
+export function EffortSelect<E extends CodeEffort>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: E;
+  options: E[];
+  onChange: (e: E) => void;
+}) {
+  const hint = useId();
+  return (
+    <div className="space-y-1.5">
+      <label className="block space-y-1.5">
+        <span className="block text-sm text-muted">{label}</span>
+        <select value={value} onChange={(e) => onChange(e.target.value as E)} aria-describedby={hint} className="field">
+          {options.map((e) => (
+            <option key={e} value={e}>
+              {EFFORT_LABEL[e]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p id={hint} className="text-sm text-muted">
+        {EFFORT_HINT[value]}
+      </p>
+    </div>
   );
 }
 

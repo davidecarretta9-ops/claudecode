@@ -1,5 +1,5 @@
-import type { CanUseTool, PermissionUpdate, SDKAssistantMessageError } from '@anthropic-ai/claude-agent-sdk';
-import type { ThreadItem } from '@openai/codex-sdk';
+import type { CanUseTool, EffortLevel, PermissionUpdate, SDKAssistantMessageError } from '@anthropic-ai/claude-agent-sdk';
+import type { ModelReasoningEffort, ThreadItem } from '@openai/codex-sdk';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -245,7 +245,7 @@ export const claudeAgent: Agent = async ({ config, prompt, apiKey, memory, signa
         canUseTool,
         verbatimPrompts: true,
         model: config.model,
-        effort: config.effort,
+        effort: config.effort as EffortLevel, // `codeEfforts` propone solo quelli di Claude
         resume: memory?.id,
         includePartialMessages: true,
         tools: config.access === 'read' ? READ_TOOLS : ALL_TOOLS,
@@ -377,6 +377,15 @@ function codexItem(folder: string, i: ThreadItem, finished: boolean): CodeItem |
       };
     case 'web_search':
       return { id: i.id, status, kind: 'look', text: i.query ? `Cerca sul web “${i.query}”` : 'Cerca sul web' };
+    case 'collab_tool_call':
+      // Livello Ultra: Codex affida parti del lavoro ad altri agenti.
+      if (i.tool !== 'spawn_agent' && i.tool !== 'followup_task') return null;
+      return {
+        id: i.id,
+        status: i.status === 'failed' ? 'error' : status,
+        kind: 'look',
+        text: `Affida a un altro agente: ${clip((i.prompt ?? '').replace(/\s+/g, ' ').trim(), 200) || 'una parte del lavoro'}`,
+      };
     case 'todo_list':
       return { id: i.id, status, kind: 'todo', todos: i.items.map((t) => ({ text: t.text, done: t.completed })) };
     default:
@@ -412,7 +421,7 @@ export const codexAgent: Agent = async ({ config, prompt, apiKey, memory, signal
   const options = {
     workingDirectory: config.folder,
     model: config.model,
-    modelReasoningEffort: config.effort,
+    modelReasoningEffort: config.effort as ModelReasoningEffort,
     // Senza `sandboxMode`: valgono i permessi scritti da `codexHome`, che tengono spenta anche la rete.
     approvalPolicy: 'never',
     webSearchMode: 'cached',

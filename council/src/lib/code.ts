@@ -1,7 +1,7 @@
 // Modalità Codice: un agente (Claude Agent o Codex) lavora su una cartella del computer.
 
-import { EFFORTS, modelInfo } from './catalog';
-import type { AppError, Effort, Provider, Usage } from './types';
+import { modelInfo } from './catalog';
+import type { AppError, CodeEffort, Provider, Usage } from './types';
 
 /** Nome dell'agente. Le regole di Anthropic non permettono di chiamare "Claude Code" una funzione di un'altra app. */
 export const AGENT_NAME: Record<Provider, string> = { openai: 'Codex', anthropic: 'Claude Agent' };
@@ -40,12 +40,18 @@ export const ACCESS: { id: Access; label: string; hint: Record<Provider, string>
 /** Codex, usato da un'altra app, non può fermarsi a chiedere: o può fare una cosa, o gli è vietata. */
 export const accessFor = (p: Provider) => ACCESS.filter((a) => p === 'anthropic' || a.id !== 'ask');
 
+/** Codex non offre "Nessuno", ma ha livelli tutti suoi. */
+export function codeEfforts(provider: Provider, model: string): CodeEffort[] {
+  const m = modelInfo(provider, model);
+  return m ? [...m.efforts.filter((e) => e !== 'none'), ...(m.codexEfforts ?? [])] : [];
+}
+
 export interface CodeConfig {
   provider: Provider;
   /** Percorso completo della cartella. */
   folder: string;
   model: string;
-  effort: Effort;
+  effort: CodeEffort;
   access: Access;
 }
 
@@ -186,8 +192,8 @@ export function parseCodeConfig(raw: unknown): CodeConfig | string {
   const provider = c.provider;
   if (typeof c.folder !== 'string' || !c.folder.trim()) return 'Scegli la cartella su cui lavorare.';
   if (typeof c.model !== 'string' || !modelInfo(provider, c.model)) return 'Il modello scelto non è disponibile.';
-  const effort = EFFORTS.find((e) => e.id === c.effort)?.id;
-  if (!effort) return 'Il livello di sforzo non è valido.';
+  const effort = codeEfforts(provider, c.model).find((e) => e === c.effort);
+  if (!effort) return 'Il livello di sforzo non è disponibile per questo modello.';
   const access = accessFor(provider).find((a) => a.id === c.access)?.id;
   if (!access) return 'Il permesso scelto non è disponibile per questo agente.';
   return { provider, folder: c.folder.trim(), model: c.model, effort, access };

@@ -4,7 +4,7 @@ import { modelInfo } from '@/lib/catalog';
 import type { Source } from '@/lib/bots';
 import type { Effort, Provider, Usage } from '@/lib/types';
 import { RefusalError } from './errors';
-import { anthropicUsage, guarded, openAIUsage, stepTimeout } from './providers';
+import { anthropicUsage, claudeEffort, guarded, isDeep, openAIUsage, stepTimeout } from './providers';
 
 export interface BotCall {
   provider: Provider;
@@ -31,7 +31,7 @@ export interface BotCallResult {
 /** Come `Caller`, ma per i bot: conversazione libera e ricerca sul web. */
 export type BotCaller = (req: BotCall) => Promise<BotCallResult>;
 
-const MAX_OUTPUT_TOKENS = 16_000;
+const maxTokens = (e: Effort) => (isDeep(e) ? 64_000 : 16_000);
 // Tetto alle ricerche di un singolo lavoro: tiene prevedibile il costo.
 const MAX_SEARCHES = 5;
 
@@ -46,14 +46,14 @@ class Sources {
 }
 
 async function callOpenAI(apiKey: string, req: BotCall, signal: AbortSignal): Promise<BotCallResult> {
-  const client = new OpenAI({ apiKey, timeout: stepTimeout() });
+  const client = new OpenAI({ apiKey, timeout: stepTimeout(req.effort) });
   const stream = await client.responses.create(
     {
       model: req.model,
       instructions: req.system,
       input: req.messages,
       reasoning: { effort: req.effort },
-      max_output_tokens: MAX_OUTPUT_TOKENS,
+      max_output_tokens: maxTokens(req.effort),
       store: false,
       stream: true,
       ...(req.web && {
@@ -113,7 +113,7 @@ async function callOpenAI(apiKey: string, req: BotCall, signal: AbortSignal): Pr
 }
 
 async function callAnthropic(apiKey: string, req: BotCall, signal: AbortSignal): Promise<BotCallResult> {
-  const client = new Anthropic({ apiKey, timeout: stepTimeout() });
+  const client = new Anthropic({ apiKey, timeout: stepTimeout(req.effort) });
   const messages: Anthropic.Beta.BetaMessageParam[] = [...req.messages];
   const sources = new Sources();
   const usage: Usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
@@ -126,9 +126,9 @@ async function callAnthropic(apiKey: string, req: BotCall, signal: AbortSignal):
     const stream = client.beta.messages.stream(
       {
         model: req.model,
-        max_tokens: MAX_OUTPUT_TOKENS,
+        max_tokens: maxTokens(req.effort),
         thinking: { type: 'adaptive' },
-        output_config: { effort: req.effort },
+        output_config: { effort: claudeEffort(req.effort) },
         system: req.system,
         messages,
         ...(container && { container }),
@@ -185,6 +185,6 @@ async function callAnthropic(apiKey: string, req: BotCall, signal: AbortSignal):
 export const liveBotCaller =
   (apiKey: string): BotCaller =>
   (req) =>
-    guarded(req.provider, req.signal, (signal) =>
+    guarded(req, req.signal, (signal) =>
       (req.provider === 'openai' ? callOpenAI : callAnthropic)(apiKey, req, signal),
     );

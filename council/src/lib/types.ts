@@ -3,7 +3,9 @@
 import type { Social } from './social';
 
 export type Provider = 'openai' | 'anthropic';
-export type Effort = 'low' | 'medium' | 'high';
+export type Effort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+/** Livelli che esistono solo dentro Codex. */
+export type CodeEffort = Effort | 'ultra' | 'persistent';
 export type Mode = 'debate' | 'devil';
 export type Writer = Provider | 'auto';
 

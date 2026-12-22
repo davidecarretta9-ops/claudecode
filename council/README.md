@@ -176,7 +176,17 @@ tests/
 - **Regola della scelta automatica:** `src/lib/task.ts`.
 - **Colori, vetro e animazioni:** `src/app/globals.css`. Lo sfondo è in `src/components/Lights.tsx`.
 
-I livelli Basso, Medio e Alto diventano `reasoning.effort` per OpenAI e `output_config.effort` per Anthropic. I modelli Claude attuali non accettano più un numero fisso di token di ragionamento.
+I livelli di sforzo diventano `reasoning.effort` per OpenAI e `output_config.effort` per Anthropic. Ogni modello mostra solo quelli che accetta, elencati in `catalog.ts`:
+
+| Livello | Dove |
+|---|---|
+| Nessuno | GPT-6.1 Terra e GPT-6 Luna, non in Codex |
+| Basso, Medio, Alto, Molto alto, Massimo | tutti i modelli |
+| Ultra: divide il lavoro tra più agenti | solo Codex, tranne GPT-6 Luna |
+| Continuo: lavora a lungo da solo | solo Codex con GPT-6.3 Astra |
+
+Con Molto alto e Massimo ogni intervento può durare fino a 60 minuti invece di 15 (`COUNCIL_STEP_TIMEOUT_MS`). Con Ultra il costo mostrato potrebbe non comprendere gli agenti aggiuntivi.
+I modelli Claude attuali non accettano più un numero fisso di token di ragionamento.
 
 ## Sicurezza e dati
 

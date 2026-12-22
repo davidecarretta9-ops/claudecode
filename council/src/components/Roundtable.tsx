@@ -2,7 +2,7 @@
 
 import { AlertTriangle, Check, ChevronDown, RotateCcw } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { EFFORT_LABEL, modelName, PROVIDER_NAME } from '@/lib/catalog';
+import { effortText, modelName, PROVIDER_NAME } from '@/lib/catalog';
 import { formatDuration } from '@/lib/format';
 import { finalStep } from '@/lib/turn';
 import type { Provider, Step, StepRole, Turn } from '@/lib/types';
@@ -164,8 +164,7 @@ function Speaker({ step }: { step: Step }) {
       <Mark provider={step.provider} working={step.status === 'running'} size={18} />
       <span className="font-semibold">{PROVIDER_NAME[step.provider]}</span>
       <span className="truncate text-sm text-muted">
-        {modelName(step.provider, step.servedBy ?? step.model).replace(/^Claude /, '')}, sforzo{' '}
-        {EFFORT_LABEL[step.effort].toLowerCase()}
+        {modelName(step.provider, step.servedBy ?? step.model).replace(/^Claude /, '')}, {effortText(step.effort)}
       </span>
     </span>
   );

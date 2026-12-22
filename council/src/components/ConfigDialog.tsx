@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { COMPANY_NAME, EFFORTS, MODELS, MODES, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
-import type { Provider, SessionConfig, User } from '@/lib/types';
-import { Group, Option, Segmented } from './form';
+import { COMPANY_NAME, effortsFor, fitEffort, MODELS, MODES, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
+import type { Effort, Provider, SessionConfig, User } from '@/lib/types';
+import { EffortSelect, Group, Option, Segmented } from './form';
 import { Button, Dialog, Mark } from './ui';
 
 /** Scelta di modelli, sforzo e modalità. Obbligatoria prima di ogni nuova sessione. */
@@ -54,15 +54,19 @@ export function ConfigDialog({
           provider="openai"
           model={config.openaiModel}
           effort={config.openaiEffort}
-          onModel={(openaiModel) => set({ openaiModel })}
-          onEffort={(e) => set({ openaiEffort: e as SessionConfig['openaiEffort'] })}
+          onModel={(openaiModel) =>
+            set({ openaiModel, openaiEffort: fitEffort(effortsFor('openai', openaiModel), config.openaiEffort) })
+          }
+          onEffort={(openaiEffort) => set({ openaiEffort })}
         />
         <ProviderColumn
           provider="anthropic"
           model={config.anthropicModel}
           effort={config.anthropicEffort}
-          onModel={(anthropicModel) => set({ anthropicModel })}
-          onEffort={(e) => set({ anthropicEffort: e as SessionConfig['anthropicEffort'] })}
+          onModel={(anthropicModel) =>
+            set({ anthropicModel, anthropicEffort: fitEffort(effortsFor('anthropic', anthropicModel), config.anthropicEffort) })
+          }
+          onEffort={(anthropicEffort) => set({ anthropicEffort })}
         />
       </div>
       <p className="mt-3 text-sm text-faint">
@@ -114,9 +118,9 @@ function ProviderColumn({
 }: {
   provider: Provider;
   model: string;
-  effort: string;
+  effort: Effort;
   onModel: (id: string) => void;
-  onEffort: (id: string) => void;
+  onEffort: (e: Effort) => void;
 }) {
   return (
     <div className="space-y-4">
@@ -141,9 +145,12 @@ function ProviderColumn({
           ))}
         </div>
       </Group>
-      <Group title={`Sforzo di ${PROVIDER_NAME[provider]}`}>
-        <Segmented value={effort} onChange={onEffort} options={EFFORTS} />
-      </Group>
+      <EffortSelect
+        label={`Sforzo di ${PROVIDER_NAME[provider]}`}
+        value={effort}
+        options={effortsFor(provider, model)}
+        onChange={onEffort}
+      />
     </div>
   );
 }

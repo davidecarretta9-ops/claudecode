@@ -32,7 +32,12 @@ export interface CallResult {
 export type Caller = (req: CallRequest) => Promise<CallResult>;
 
 const MAX_OUTPUT_TOKENS = 64_000;
-export const stepTimeout = () => Number(process.env.COUNCIL_STEP_TIMEOUT_MS) || 15 * 60_000;
+/** Ai due livelli più alti il ragionamento è molto più lungo: servono più tempo e più spazio per la risposta. */
+export const isDeep = (e: Effort) => e === 'xhigh' || e === 'max';
+export const stepTimeout = (e: Effort) =>
+  Number(process.env.COUNCIL_STEP_TIMEOUT_MS) || (isDeep(e) ? 60 : 15) * 60_000;
+/** Anthropic non ha un livello "Nessuno": `effortsFor` non lo propone mai. */
+export const claudeEffort = (e: Effort) => (e === 'none' ? 'low' : e);
 
 export function openAIUsage(u: OpenAI.Responses.ResponseUsage | undefined | null): Usage {
   const cacheRead = u?.input_tokens_details?.cached_tokens ?? 0;
@@ -54,7 +59,7 @@ export const anthropicUsage = (u: Anthropic.Beta.BetaUsage): Usage => ({
 });
 
 async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal): Promise<CallResult> {
-  const client = new OpenAI({ apiKey, timeout: stepTimeout() });
+  const client = new OpenAI({ apiKey, timeout: stepTimeout(req.effort) });
   const stream = await client.responses.create(
     {
       model: req.model,
@@ -67,7 +72,8 @@ async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal)
         { role: 'user', content: `${req.question}\n\n${req.instruction}` },
       ],
       reasoning: { effort: req.effort },
-      max_output_tokens: MAX_OUTPUT_TOKENS,
+      // Senza limite vale il massimo del modello.
+      max_output_tokens: isDeep(req.effort) ? undefined : MAX_OUTPUT_TOKENS,
       store: false, // OpenAI non conserva la conversazione
       stream: true,
     },
@@ -101,13 +107,13 @@ async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal)
 }
 
 async function callAnthropic(apiKey: string, req: CallRequest, signal: AbortSignal): Promise<CallResult> {
-  const client = new Anthropic({ apiKey, timeout: stepTimeout() });
+  const client = new Anthropic({ apiKey, timeout: stepTimeout(req.effort) });
   const stream = client.beta.messages.stream(
     {
       model: req.model,
-      max_tokens: MAX_OUTPUT_TOKENS,
+      max_tokens: isDeep(req.effort) ? 128_000 : MAX_OUTPUT_TOKENS,
       thinking: { type: 'adaptive' },
-      output_config: { effort: req.effort },
+      output_config: { effort: claudeEffort(req.effort) },
       system: req.system,
       messages: [
         ...req.history.flatMap((h) => [
@@ -146,11 +152,11 @@ async function callAnthropic(apiKey: string, req: CallRequest, signal: AbortSign
 
 /** Tempo massimo, interruzioni ed errori sono gestiti allo stesso modo per ogni chiamata ai modelli. */
 export async function guarded<T extends { text: string }>(
-  provider: Provider,
+  { provider, effort }: { provider: Provider; effort: Effort },
   outer: AbortSignal,
   fn: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
-  const timeout = AbortSignal.timeout(stepTimeout());
+  const timeout = AbortSignal.timeout(stepTimeout(effort));
   const signal = AbortSignal.any([outer, timeout]);
   try {
     const result = await fn(signal);
@@ -173,7 +179,7 @@ export async function guarded<T extends { text: string }>(
 /** Modelli reali, con le chiavi dell'utente. */
 export function liveCaller(keys: Record<Provider, string>): Caller {
   return (req) =>
-    guarded(req.provider, req.signal, (signal) =>
+    guarded(req, req.signal, (signal) =>
       (req.provider === 'openai' ? callOpenAI : callAnthropic)(keys[req.provider], req, signal),
     );
 }

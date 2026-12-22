@@ -3,7 +3,7 @@
 import { AlertTriangle, Check, ChevronDown, Circle, Eye, FilePen, Info, ShieldQuestion, Terminal } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
 import { AGENT_NAME, countLines, type Ask, type CodeItem, type CodeTask, type FileChange } from '@/lib/code';
-import { EFFORT_LABEL, modelName } from '@/lib/catalog';
+import { effortText, modelName } from '@/lib/catalog';
 import { formatCost, formatDuration } from '@/lib/format';
 import type { ErrorCode } from '@/lib/types';
 import { Diff } from './Diff';
@@ -90,7 +90,7 @@ export const CodeTaskView = memo(function CodeTaskView({
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-sm text-faint">
           <Mark provider={provider} size={12} />
           <span>
-            {modelName(provider, task.config.model)}, sforzo {EFFORT_LABEL[task.config.effort].toLowerCase()}
+            {modelName(provider, task.config.model)}, {effortText(task.config.effort)}
           </span>
           {showMetrics && task.ms !== undefined && <span>{formatDuration(task.ms)}</span>}
           {showMetrics && (task.demo || task.usage) && (

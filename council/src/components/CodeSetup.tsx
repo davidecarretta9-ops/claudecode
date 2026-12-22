@@ -3,10 +3,10 @@
 import { ChevronLeft, Folder, Info } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, errorText, type FolderList } from '@/lib/api';
-import { accessFor, AGENT_HINT, AGENT_MODEL, AGENT_NAME, folderName, type Access, type CodeConfig } from '@/lib/code';
-import { COMPANY_NAME, EFFORTS, MODELS } from '@/lib/catalog';
-import type { Effort, Provider, User } from '@/lib/types';
-import { Group, Option } from './form';
+import { accessFor, AGENT_HINT, AGENT_MODEL, AGENT_NAME, codeEfforts, folderName, type Access, type CodeConfig } from '@/lib/code';
+import { COMPANY_NAME, fitEffort, MODELS } from '@/lib/catalog';
+import type { Provider, User } from '@/lib/types';
+import { EffortSelect, Group, Option } from './form';
 import { Button, cx, Dialog, ErrorText, Logo, Mark } from './ui';
 
 /** Si riparte dall'ultima sessione; se è la prima, dall'agente di cui c'è già la chiave. */
@@ -34,11 +34,17 @@ export function CodeSetup({
   const [picking, setPicking] = useState(false);
   const set = (patch: Partial<CodeConfig>) => onChange({ ...c, ...patch });
 
+  /** Ogni modello ha i suoi livelli di sforzo. */
+  function setModel(model: string, patch: Partial<CodeConfig> = {}) {
+    const efforts = codeEfforts(patch.provider ?? c.provider, model);
+    set({ ...patch, model, effort: fitEffort(efforts, c.effort) });
+  }
+
   function setProvider(provider: Provider) {
     if (provider === c.provider) return;
     // Codex non può chiedere il permesso: si passa al livello più prudente che ha.
     const access = accessFor(provider).some((a) => a.id === c.access) ? c.access : 'read';
-    set({ provider, model: AGENT_MODEL[provider], access });
+    setModel(AGENT_MODEL[provider], { provider, access });
   }
 
   return (
@@ -135,7 +141,7 @@ export function CodeSetup({
       <div className={cx('grid gap-3', !fixed && 'sm:grid-cols-2')}>
         <label className="block space-y-1.5">
           <span className="block text-sm text-muted">Modello (prezzo di entrata / uscita)</span>
-          <select value={c.model} onChange={(e) => set({ model: e.target.value })} className="field">
+          <select value={c.model} onChange={(e) => setModel(e.target.value)} className="field">
             {MODELS[c.provider].map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name} ({m.price.input.toLocaleString('it-IT')} / {m.price.output.toLocaleString('it-IT')} $)
@@ -143,16 +149,12 @@ export function CodeSetup({
             ))}
           </select>
         </label>
-        <label className="block space-y-1.5">
-          <span className="block text-sm text-muted">Sforzo</span>
-          <select value={c.effort} onChange={(e) => set({ effort: e.target.value as Effort })} className="field">
-            {EFFORTS.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <EffortSelect
+          label="Sforzo"
+          value={c.effort}
+          options={codeEfforts(c.provider, c.model)}
+          onChange={(effort) => set({ effort })}
+        />
       </div>
 
       {picking && (

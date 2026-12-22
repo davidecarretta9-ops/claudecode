@@ -1,4 +1,4 @@
-import { EFFORTS, estimateCost, modelInfo } from './catalog';
+import { effortsFor, estimateCost, modelInfo } from './catalog';
 import type { AppError, Effort, Provider, Usage } from './types';
 
 // Bot: assistenti che lavorano in background e scrivono per primi.
@@ -253,8 +253,8 @@ export function parseBotConfig(raw: unknown): BotConfig | string {
   const provider = c.provider;
   if (provider !== 'openai' && provider !== 'anthropic') return 'Scegli chi guida il bot.';
   if (typeof c.model !== 'string' || !modelInfo(provider, c.model)) return 'Scegli un modello dall’elenco.';
-  const effort = EFFORTS.find((e) => e.id === c.effort)?.id;
-  if (!effort) return 'Scegli il livello di sforzo.';
+  const effort = effortsFor(provider, c.model).find((e) => e === c.effort);
+  if (!effort) return 'Il livello di sforzo non è disponibile per questo modello.';
   const schedule = parseSchedule(c.schedule);
   if (!schedule) return 'Controlla giorno e orario.';
   const limit = c.monthlyLimit;

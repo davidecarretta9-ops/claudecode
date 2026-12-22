@@ -2,7 +2,7 @@
 
 import { AlertTriangle, Check, ChevronDown, Copy, Info } from 'lucide-react';
 import { memo, useState } from 'react';
-import { EFFORT_LABEL, modelName, PROVIDER_NAME } from '@/lib/catalog';
+import { effortText, modelName, PROVIDER_NAME } from '@/lib/catalog';
 import { formatCost, formatDuration, formatInt } from '@/lib/format';
 import { finalStep, totals } from '@/lib/turn';
 import type { ErrorCode, Step, Turn, Usage } from '@/lib/types';
@@ -151,7 +151,7 @@ function Footer({ turn, answer, showMetrics }: { turn: Turn; answer: Step; showM
                 <tr key={s.id} className="border-t border-line [&>td]:py-1.5 [&>td]:pr-4 [&>td]:whitespace-nowrap">
                   <td>{s.phase}</td>
                   <td>
-                    {modelName(s.provider, s.servedBy ?? s.model)} ({EFFORT_LABEL[s.effort].toLowerCase()})
+                    {modelName(s.provider, s.servedBy ?? s.model)} ({effortText(s.effort)})
                   </td>
                   <td className="text-right">{s.ms === undefined ? '' : formatDuration(s.ms)}</td>
                   <td className="text-right">{s.usage ? formatInt(inputTokens(s.usage)) : ''}</td>

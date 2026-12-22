@@ -189,7 +189,7 @@ export const sleep = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', onAbort, { once: true });
   });
 
-const THINK_MS = { low: 900, medium: 1600, high: 2400 };
+const THINK_MS = { none: 300, low: 900, medium: 1600, high: 2400, xhigh: 3200, max: 4000 };
 
 export const demoCaller: Caller = async (req) => {
   // Uno dei due è un po' più lento, come succede davvero.

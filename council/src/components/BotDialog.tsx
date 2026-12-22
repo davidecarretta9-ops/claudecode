@@ -16,12 +16,12 @@ import {
   type BotSummary,
   type Schedule,
 } from '@/lib/bots';
-import { COMPANY_NAME, EFFORTS, MODELS, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
+import { COMPANY_NAME, effortsFor, fitEffort, MODELS, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
 import { errorText } from '@/lib/api';
 import { formatCost } from '@/lib/format';
-import type { Effort, Provider, User } from '@/lib/types';
+import type { Provider, User } from '@/lib/types';
 import { BotFace } from './BotFace';
-import { Group, Segmented } from './form';
+import { EffortSelect, Group, Segmented } from './form';
 import { Button, cx, Dialog, ErrorText, IconButton, Switch } from './ui';
 
 /** Punto di partenza: i bot lavorano spesso, quindi si propone il modello che bilancia qualità e costo. */
@@ -119,6 +119,9 @@ export function BotDialog({
     setError('');
     setConfig((x) => ({ ...x, ...patch }));
   };
+  /** Ogni modello ha i suoi livelli di sforzo. */
+  const setModel = (model: string, provider = c.provider) =>
+    set({ provider, model, effort: fitEffort(effortsFor(provider, model), c.effort) });
   const [limit, setLimit] = useState(String(c.monthlyLimit).replace('.', ','));
   const [memory, setMemory] = useState(bot?.memory ?? '');
   const [active, setActive] = useState(bot?.active ?? true);
@@ -336,7 +339,7 @@ export function BotDialog({
         <Group title="Chi lo guida">
           <Segmented
             value={c.provider}
-            onChange={(p) => p !== c.provider && set({ provider: p as Provider, model: START_MODEL[p as Provider] })}
+            onChange={(p) => p !== c.provider && setModel(START_MODEL[p as Provider], p as Provider)}
             options={PROVIDERS.map((p) => ({ id: p, label: PROVIDER_NAME[p] }))}
           />
           {missing && (
@@ -347,7 +350,7 @@ export function BotDialog({
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="block space-y-1.5">
               <span className="block text-sm text-muted">Modello</span>
-              <select value={c.model} onChange={(e) => set({ model: e.target.value })} className="field">
+              <select value={c.model} onChange={(e) => setModel(e.target.value)} className="field">
                 {MODELS[c.provider].map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name} ({m.price.input.toLocaleString('it-IT')} / {m.price.output.toLocaleString('it-IT')} $)
@@ -355,16 +358,12 @@ export function BotDialog({
                 ))}
               </select>
             </label>
-            <label className="block space-y-1.5">
-              <span className="block text-sm text-muted">Sforzo</span>
-              <select value={c.effort} onChange={(e) => set({ effort: e.target.value as Effort })} className="field">
-                {EFFORTS.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <EffortSelect
+              label="Sforzo"
+              value={c.effort}
+              options={effortsFor(c.provider, c.model)}
+              onChange={(effort) => set({ effort })}
+            />
           </div>
         </Group>
 

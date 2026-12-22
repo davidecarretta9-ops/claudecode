@@ -182,3 +182,19 @@ it('verifica le chiavi', async () => {
   handler = (_p, _b, res) => json(res, 403, oa(null));
   await verifyKey('openai', 'sk-x'); // permessi limitati: accettata
 });
+
+it('ai livelli più alti lascia più spazio alla risposta', async () => {
+  handler = (_p, _b, res) => sse(res, claudeEvents('end_turn'));
+  await request('anthropic', { effort: 'max' }).result;
+  expect(seen[0].body).toMatchObject({ output_config: { effort: 'max' }, max_tokens: 128_000 });
+  handler = (_p, _b, res) =>
+    sse(res, [
+      { type: 'response.output_text.delta', delta: 'Ciao' },
+      { type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 1, output_tokens: 1 } } },
+    ]);
+  await request('openai', { effort: 'xhigh' }).result;
+  expect(seen[1].body.reasoning).toEqual({ effort: 'xhigh' });
+  expect(seen[1].body.max_output_tokens).toBeUndefined();
+  await request('openai', { effort: 'none', model: 'gpt-6-luna' }).result;
+  expect(seen[2].body).toMatchObject({ reasoning: { effort: 'none' }, max_output_tokens: 64_000 });
+});

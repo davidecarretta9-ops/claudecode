@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEFAULT_CONFIG, parseConfig } from '@/lib/catalog';
+import { DEFAULT_CONFIG, EFFORT_HINT, effortsFor, fitEffort, MODELS, parseConfig, PROVIDERS } from '@/lib/catalog';
+import { codeEfforts, parseCodeConfig } from '@/lib/code';
 import { chooseWriter } from '@/lib/task';
 import { parseVerdict, titleFrom } from '@/lib/turn';
 import { validateCredentials } from '@/lib/validation';
@@ -48,7 +49,7 @@ it('accorcia i titoli senza spezzare le parole', () => {
 it('rifiuta configurazioni inventate', () => {
   expect(parseConfig(DEFAULT_CONFIG)).toEqual(DEFAULT_CONFIG);
   expect(parseConfig({ ...DEFAULT_CONFIG, openaiModel: 'x' })).toBeNull();
-  expect(parseConfig({ ...DEFAULT_CONFIG, openaiEffort: 'max' })).toBeNull();
+  expect(parseConfig({ ...DEFAULT_CONFIG, openaiEffort: 'ultra' })).toBeNull();
   expect(parseConfig(null)).toBeNull();
 });
 
@@ -76,4 +77,36 @@ it('controlla le password', async () => {
   const h = await hashPassword('password lunga');
   expect(await checkPassword('password lunga', h)).toBe(true);
   expect(await checkPassword('altra password', h)).toBe(false);
+});
+
+describe('livelli di sforzo', () => {
+  it('ogni modello accetta tutti e soli i suoi', () => {
+    for (const p of PROVIDERS) {
+      for (const m of MODELS[p]) {
+        expect(effortsFor(p, m.id)).toEqual(expect.arrayContaining(['low', 'medium', 'high', 'xhigh', 'max']));
+        for (const effort of codeEfforts(p, m.id)) {
+          expect(EFFORT_HINT[effort]).toBeTruthy();
+          expect(parseCodeConfig({ provider: p, folder: '/x', model: m.id, effort, access: 'edit' })).toMatchObject({ effort });
+        }
+      }
+    }
+    expect(effortsFor('openai', 'gpt-6-luna')).toContain('none');
+    expect(effortsFor('openai', 'gpt-6.3-astra')).not.toContain('none');
+    expect(effortsFor('anthropic', 'claude-haiku-5-5')).not.toContain('none');
+    expect(codeEfforts('openai', 'gpt-6.3-astra')).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']);
+    expect(codeEfforts('openai', 'gpt-6-luna')).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+  });
+
+  it('rifiuta un livello che il modello non ha', () => {
+    expect(parseConfig({ ...DEFAULT_CONFIG, openaiEffort: 'none' })).toBeNull();
+    expect(parseConfig({ ...DEFAULT_CONFIG, openaiModel: 'gpt-6-luna', openaiEffort: 'none' })).not.toBeNull();
+    expect(parseConfig({ ...DEFAULT_CONFIG, openaiEffort: 'max', anthropicEffort: 'xhigh' })).not.toBeNull();
+  });
+
+  it('cambiando modello passa al livello più vicino', () => {
+    expect(fitEffort(effortsFor('openai', 'gpt-6.3-astra'), 'none')).toBe('low');
+    expect(fitEffort(codeEfforts('openai', 'gpt-6.2-sol'), 'persistent')).toBe('max');
+    expect(fitEffort(codeEfforts('openai', 'gpt-6.1-terra'), 'ultra')).toBe('ultra');
+    expect(fitEffort(effortsFor('anthropic', 'claude-opus-5-6'), 'xhigh')).toBe('xhigh');
+  });
 });
