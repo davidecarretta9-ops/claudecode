@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { NoticeCode, Social } from '@/lib/social';
+import type { BotSummary } from '@/lib/bots';
 import type { ChatSummary, User } from '@/lib/types';
 import { AuthScreen } from './AuthScreen';
 import { Onboarding } from './Onboarding';
@@ -11,11 +12,13 @@ import { Workspace } from './Workspace';
 export function App({
   initialUser,
   initialChats,
+  initialBots,
   socials,
   notice,
 }: {
   initialUser: User | null;
   initialChats: ChatSummary[];
+  initialBots: BotSummary[];
   /** Accessi esterni configurati sul server. */
   socials: Record<Social, boolean>;
   /** Esito dell'ultimo accesso con Google o GitHub. */
@@ -32,6 +35,13 @@ export function App({
   if (!user) return <AuthScreen socials={socials} notice={notice} onDone={() => window.location.reload()} />;
   if (!user.onboarded) return <Onboarding user={user} onUser={setUser} />;
   return (
-    <Workspace user={user} onUser={setUser} initialChats={initialChats} socials={socials} notice={notice} />
+    <Workspace
+      user={user}
+      onUser={setUser}
+      initialChats={initialChats}
+      initialBots={initialBots}
+      socials={socials}
+      notice={notice}
+    />
   );
 }

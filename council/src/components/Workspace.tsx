@@ -2,13 +2,16 @@
 
 import { PanelLeftOpen, SlidersHorizontal, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, ApiError, errorText } from '@/lib/api';
 import { DEFAULT_CONFIG, EFFORT_LABEL, modelName, MODES, parseConfig } from '@/lib/catalog';
 import { DEMO_QUESTION } from '@/lib/demo-question';
+import type { BotSummary } from '@/lib/bots';
 import type { NoticeCode, Social } from '@/lib/social';
 import type { ChatSummary, Provider, SessionConfig, User } from '@/lib/types';
+import { BotDialog, type BotPatch } from './BotDialog';
+import { BotRoom } from './BotRoom';
 import { Composer } from './Composer';
 import { ConfigDialog } from './ConfigDialog';
 import { Lights } from './Lights';
@@ -17,12 +20,16 @@ import { Settings } from './Settings';
 import { Sidebar } from './Sidebar';
 import { TurnView } from './TurnView';
 import { Button, cx, Dialog, IconButton, Logo, Mark } from './ui';
+import { useBots } from './useBots';
 import { useChats } from './useChats';
+import { useFollow } from './useFollow';
 
 type OpenDialog =
   | { kind: 'config'; editing: boolean; sendAfter?: boolean }
   | { kind: 'settings' }
   | { kind: 'delete'; chat: ChatSummary }
+  | { kind: 'bot'; id?: string }
+  | { kind: 'delete-bot'; bot: BotSummary }
   | null;
 
 const EXAMPLES = [
@@ -37,17 +44,21 @@ export function Workspace({
   user,
   onUser,
   initialChats,
+  initialBots,
   socials,
   notice,
 }: {
   user: User;
   onUser: (u: User) => void;
   initialChats: ChatSummary[];
+  initialBots: BotSummary[];
   socials: Record<Social, boolean>;
   notice: NoticeCode | null;
 }) {
   const { chats, turns, runningIds, load, addTurn, replaceChat, removeChat } = useChats(initialChats);
-  const activeId = /^\/c\/([^/]+)/.exec(usePathname())?.[1] ?? null;
+  const pathname = usePathname();
+  const activeId = /^\/c\/([^/]+)/.exec(pathname)?.[1] ?? null;
+  const activeBotId = /^\/b\/([^/]+)/.exec(pathname)?.[1] ?? null;
   const chat = chats.find((c) => c.id === activeId);
   const list = activeId ? turns[activeId] : undefined;
 
@@ -71,6 +82,21 @@ export function Workspace({
     setSidebar((s) => ({ ...s, mobile: false }));
   }, []);
 
+  const openBot = useCallback((id: string) => go(`/b/${id}`), [go]);
+  const { bots, threads, load: loadBot, apply: applyBot, put: putBot, remove: removeBot } = useBots(
+    initialBots,
+    activeBotId,
+    openBot,
+  );
+  const bot = bots.find((b) => b.id === activeBotId);
+  useEffect(() => {
+    if (activeBotId && !bot) window.history.replaceState(null, '', '/'); // eliminato, o indirizzo sbagliato
+  }, [activeBotId, bot]);
+  const unread = bots.reduce((n, b) => n + b.unread, 0);
+  useEffect(() => {
+    document.title = unread ? `(${unread}) Council` : 'Council';
+  }, [unread]);
+
   useEffect(() => {
     if (!activeId || loaded) return;
     let current = true;
@@ -85,36 +111,7 @@ export function Workspace({
     };
   }, [activeId, loaded, load]);
 
-  // ---------- Scorrimento: segue la risposta finché l'utente non torna indietro a leggere ----------
-  const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  const lastTop = useRef(0);
-  useLayoutEffect(() => {
-    stick.current = true;
-  }, [activeId, list?.length]);
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el || !activeId) return;
-    const observer = new ResizeObserver(() => {
-      if (stick.current) el.scrollTop = el.scrollHeight;
-    });
-    // `border-box`: conta anche il margine in fondo, che segue l'altezza del campo domanda.
-    observer.observe(el.firstElementChild!, { box: 'border-box' });
-    return () => observer.disconnect();
-  }, [activeId, loaded]);
-  /** Chi apre o chiude la tavola rotonda vuole leggere lì: la pagina smette di inseguire il fondo. */
-  const stopFollowing = useCallback(() => {
-    stick.current = false;
-  }, []);
-
-  // Il campo domanda galleggia sul testo: la sua altezza diventa lo spazio libero in fondo.
-  const dock = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = dock.current!;
-    const observer = new ResizeObserver(() => scroller.current?.style.setProperty('--dock', `${el.offsetHeight}px`));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+  const { scroller, dock, onScroll, stopFollowing } = useFollow(activeId, list?.length, loaded);
 
   /** Su desktop la colonna si ricentra: gli elementi `data-slide` scivolano nella posizione nuova. */
   function toggleSidebar(open: boolean) {
@@ -176,6 +173,13 @@ export function Workspace({
     else go('/');
   }
 
+  async function saveBot(id: string | undefined, patch: BotPatch) {
+    const res = id ? await api.updateBot(id, patch) : await api.createBot(patch.config);
+    putBot(res.bot);
+    setDialog(null);
+    if (!id) openBot(res.bot.id);
+  }
+
   const retry = useCallback(() => {
     if (!activeId) return;
     void attempt(async () => {
@@ -190,10 +194,11 @@ export function Workspace({
   // Si riparte dall'ultima configurazione usata, se i suoi modelli esistono ancora.
   const suggested = parseConfig(config) ?? parseConfig(chats[0]?.config) ?? DEFAULT_CONFIG;
   const empty = !activeId;
+  const editedBot = dialog?.kind === 'bot' && dialog.id ? bots.find((b) => b.id === dialog.id) : undefined;
 
   return (
     <div className="h-dvh overflow-hidden">
-      <Lights mood={running ? 'live' : empty ? 'idle' : 'calm'} />
+      <Lights mood={running ? 'live' : empty && !bot ? 'idle' : 'calm'} />
 
       {/* Barra laterale: lastra che galleggia a sinistra; su telefono sta sopra la pagina */}
       <div
@@ -216,6 +221,10 @@ export function Workspace({
           chats={chats}
           activeId={activeId}
           runningIds={runningIds}
+          bots={bots}
+          activeBotId={activeBotId}
+          onOpenBot={openBot}
+          onNewBot={() => setDialog({ kind: 'bot' })}
           user={user}
           onOpen={(id) => go(`/c/${id}`)}
           onNew={newSession}
@@ -227,100 +236,111 @@ export function Workspace({
       </aside>
 
       <main className={cx('relative h-full', sidebar.desktop && 'md:ml-[18.75rem]')}>
-        <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-2 p-3 *:pointer-events-auto">
-          <IconButton
-            label="Apri la barra laterale"
-            className={cx('glass size-12 animate-pop', sidebar.desktop && 'md:hidden')}
-            onClick={() => toggleSidebar(true)}
-          >
-            <PanelLeftOpen size={18} />
-          </IconButton>
-          {config ? (
-            <ConfigSummary config={config} onClick={editConfig} />
-          ) : (
-            !activeId && (
-              <Button variant="ghost" className="glass min-h-12" data-slide onClick={newSession}>
-                <SlidersHorizontal size={16} /> Configura la sessione
-              </Button>
-            )
-          )}
-          {user.demo && (
-            <button
-              type="button"
-              onClick={openSettings}
-              title="Le risposte sono simulate. Apri le impostazioni per collegare le chiavi."
-              className="press glass ml-auto min-h-12 shrink-0 rounded-full px-5 text-[15px] font-medium text-muted hover:text-text max-sm:px-4"
-            >
-              Demo
-            </button>
-          )}
-        </header>
-
-        <div
-          ref={scroller}
-          data-scroller
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            // Smette di seguire solo se è l'utente a tornare indietro, non se il testo si allunga.
-            if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) stick.current = true;
-            else if (el.scrollTop < lastTop.current) stick.current = false;
-            lastTop.current = el.scrollTop;
-          }}
-          className="edge-fade h-full scroll-pt-24 scroll-pb-(--dock) overflow-y-auto"
-        >
-          {empty ? (
-            <Welcome onExample={setText} />
-          ) : loaded ? (
-            <div data-slide className="mx-auto max-w-4xl space-y-14 px-4 pt-24 pb-[calc(var(--dock)+1.5rem)] sm:px-6">
-              {list.map((t, i) => (
-                <TurnView
-                  key={t.id}
-                  turn={t}
-                  isLast={i === list.length - 1}
-                  showMetrics={user.showMetrics}
-                  onRetry={retry}
-                  onSettings={openSettings}
-                  onConfig={editConfig}
-                  onInspect={stopFollowing}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="grid h-full place-items-center" role="status" aria-label="Caricamento della sessione">
-              <Logo size={32} working />
-            </div>
-          )}
-        </div>
-
-        <div
-          ref={dock}
-          data-slide
-          className="absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-4xl px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
-        >
-          {error && (
-            <div
-              role="alert"
-              className="glass mb-2 flex animate-rise items-center gap-3 rounded-[26px] py-1.5 pr-1.5 pl-5 text-[15px] ring-1 ring-danger/45"
-            >
-              <span className="flex-1">{error}</span>
-              <IconButton label="Chiudi avviso" onClick={() => setError('')}>
-                <X size={16} />
-              </IconButton>
-            </div>
-          )}
-          <Composer
-            value={text}
-            onChange={setText}
-            onSend={send}
-            onStop={() => {
-              const t = list?.find((x) => x.status === 'running');
-              if (t) void api.stop(t.id).catch((e) => setError(errorText(e)));
-            }}
-            running={running}
-            busy={busy || (!!activeId && !loaded)}
-            focusKey={`${activeId}${draft ? 1 : 0}`}
+        {bot ? (
+          <BotRoom
+            key={bot.id}
+            bot={bot}
+            entries={threads[bot.id]}
+            user={user}
+            sidebarOpen={sidebar.desktop}
+            onSidebar={() => toggleSidebar(true)}
+            onEdit={() => setDialog({ kind: 'bot', id: bot.id })}
+            onSettings={openSettings}
+            onLoad={loadBot}
+            onThread={applyBot}
           />
-        </div>
+        ) : (
+          <>
+            <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-2 p-3 *:pointer-events-auto">
+              <IconButton
+                label="Apri la barra laterale"
+                className={cx('glass size-12 animate-pop', sidebar.desktop && 'md:hidden')}
+                onClick={() => toggleSidebar(true)}
+              >
+                <PanelLeftOpen size={18} />
+              </IconButton>
+              {config ? (
+                <ConfigSummary config={config} onClick={editConfig} />
+              ) : (
+                !activeId && (
+                  <Button variant="ghost" className="glass min-h-12" data-slide onClick={newSession}>
+                    <SlidersHorizontal size={16} /> Configura la sessione
+                  </Button>
+                )
+              )}
+              {user.demo && (
+                <button
+                  type="button"
+                  onClick={openSettings}
+                  title="Le risposte sono simulate. Apri le impostazioni per collegare le chiavi."
+                  className="press glass ml-auto min-h-12 shrink-0 rounded-full px-5 text-[15px] font-medium text-muted hover:text-text max-sm:px-4"
+                >
+                  Demo
+                </button>
+              )}
+            </header>
+
+            <div
+              ref={scroller}
+              data-scroller
+              onScroll={onScroll}
+              className="edge-fade h-full scroll-pt-24 scroll-pb-(--dock) overflow-y-auto"
+            >
+              {empty ? (
+                <Welcome onExample={setText} />
+              ) : loaded ? (
+                <div data-slide className="mx-auto max-w-4xl space-y-14 px-4 pt-24 pb-[calc(var(--dock)+1.5rem)] sm:px-6">
+                  {list.map((t, i) => (
+                    <TurnView
+                      key={t.id}
+                      turn={t}
+                      isLast={i === list.length - 1}
+                      showMetrics={user.showMetrics}
+                      onRetry={retry}
+                      onSettings={openSettings}
+                      onConfig={editConfig}
+                      onInspect={stopFollowing}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="grid h-full place-items-center" role="status" aria-label="Caricamento della sessione">
+                  <Logo size={32} working />
+                </div>
+              )}
+            </div>
+
+            <div
+              ref={dock}
+              data-slide
+              className="absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-4xl px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
+            >
+              {error && (
+                <div
+                  role="alert"
+                  className="glass mb-2 flex animate-rise items-center gap-3 rounded-[26px] py-1.5 pr-1.5 pl-5 text-[15px] ring-1 ring-danger/45"
+                >
+                  <span className="flex-1">{error}</span>
+                  <IconButton label="Chiudi avviso" onClick={() => setError('')}>
+                    <X size={16} />
+                  </IconButton>
+                </div>
+              )}
+              <Composer
+                value={text}
+                onChange={setText}
+                onSend={send}
+                onStop={() => {
+                  const t = list?.find((x) => x.status === 'running');
+                  if (t) void api.stop(t.id).catch((e) => setError(errorText(e)));
+                }}
+                running={running}
+                busy={busy || (!!activeId && !loaded)}
+                focusKey={`${activeId}${draft ? 1 : 0}`}
+              />
+            </div>
+          </>
+        )}
       </main>
 
       {dialog?.kind === 'config' && (
@@ -343,6 +363,44 @@ export function Workspace({
             setSettingsNotice(null);
           }}
         />
+      )}
+      {dialog?.kind === 'bot' && (!dialog.id || editedBot) && (
+        <BotDialog
+          bot={editedBot}
+          user={user}
+          onSave={(patch) => saveBot(dialog.id, patch)}
+          onDelete={() => editedBot && setDialog({ kind: 'delete-bot', bot: editedBot })}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'delete-bot' && (
+        <Dialog
+          title={`Eliminare ${dialog.bot.name}?`}
+          width="max-w-md"
+          onClose={() => setDialog(null)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setDialog(null)}>
+                Annulla
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const { id } = dialog.bot;
+                  setDialog(null);
+                  void attempt(async () => {
+                    await removeBot(id);
+                    if (id === activeBotId) go('/');
+                  });
+                }}
+              >
+                Elimina
+              </Button>
+            </>
+          }
+        >
+          <p className="text-muted">Messaggi, appunti e promemoria verranno eliminati. Non si può annullare.</p>
+        </Dialog>
       )}
       {dialog?.kind === 'delete' && (
         <Dialog

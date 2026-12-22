@@ -69,6 +69,23 @@ GITHUB_CLIENT_SECRET=...
 - Council chiede solo l'email e non conserva i permessi ricevuti.
 - Se hai già un account con password e la stessa email, entra con la password e collega Google o GitHub da **Impostazioni**. Non succede in automatico, perché Council non verifica le email di chi si registra con la password.
 
+## Bot
+
+Un bot è un assistente che lavora in background e ti scrive per primo. Premi **+** accanto a **Bot** nella barra laterale, dagli un nome e spiega cosa deve fare.
+
+- **Controlla da solo** agli orari che scegli, cerca sul web e ti scrive. Se non c'è nulla di utile resta in silenzio: nella chat vedi solo una riga con i controlli fatti.
+- **Promemoria:** scrivigli “ricordami venerdì alle 9 di chiamare Anna”.
+- **Appunti:** si segna ciò che serve ricordare. Li leggi e li correggi da **Modifica bot**.
+- **Notifiche:** arrivano dal browser se Council è aperto in un'altra scheda o finestra.
+- **Chiave:** ne basta una, quella del modello che lo guida.
+
+Da sapere:
+
+- Lavora solo mentre il server di Council è acceso. Al riavvio recupera l'ultimo controllo saltato e i promemoria scaduti.
+- Non può leggere email o calendario, né fare acquisti: cerca sul web e scrive messaggi.
+- Ogni controllo usa il tuo credito API. Ogni bot ha un limite di spesa mensile, 5 $ se non lo cambi. È calcolato sui prezzi di listino e non conta i lavori interrotti o falliti, quindi imposta un limite anche sui siti di OpenAI e Anthropic.
+- Se la chiave o il credito non funzionano, il bot si mette in pausa e te lo dice.
+
 ## Come funziona
 
 ```
@@ -104,12 +121,16 @@ src/
     catalog.ts     modelli, prezzi, livelli di sforzo
     task.ts        scelta automatica di chi scrive la risposta
     turn.ts        stato di una discussione
+    bots.ts        orari, limiti e formato delle risposte dei bot
+  instrumentation.ts   avvia la sveglia dei bot insieme al server
   server/        solo server
     council.ts     regia della discussione
     prompts.ts     istruzioni date ai modelli
     providers.ts   chiamate a OpenAI e Anthropic
     demo.ts        discussione simulata
     runs.ts        discussioni in corso
+    bots.ts        lavoro dei bot e sveglia
+    bot-prompts.ts, bot-providers.ts, bot-demo.ts
     oauth.ts       accesso con Google e GitHub
     db.ts, crypto.ts, keys.ts, http.ts
 tests/
@@ -119,6 +140,7 @@ tests/
 
 - **Modelli o prezzi nuovi:** `src/lib/catalog.ts`.
 - **Come ragionano e discutono:** `src/server/prompts.ts`.
+- **Istruzioni dei bot:** `src/server/bot-prompts.ts`. I modelli pronti sono in `src/components/BotDialog.tsx`.
 - **Regola della scelta automatica:** `src/lib/task.ts`.
 - **Colori, vetro e animazioni:** `src/app/globals.css`. Lo sfondo è in `src/components/Lights.tsx`.
 
@@ -148,7 +170,7 @@ I livelli Basso, Medio e Alto diventano `reasoning.effort` per OpenAI e `output_
 ## Controlli
 
 ```bash
-npm test            # motore, provider, accessi, errori, cifratura
+npm test            # motore, bot, provider, accessi, errori, cifratura
 npm run typecheck
 ```
 

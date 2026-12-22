@@ -1,0 +1,437 @@
+'use client';
+
+import { Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import {
+  DAYS,
+  describeSchedule,
+  HOURS,
+  MAX_INSTRUCTIONS,
+  MAX_MEMORY,
+  SEARCH_PRICE,
+  SHAPES,
+  spentNow,
+  whenLabel,
+  type BotConfig,
+  type BotSummary,
+  type Schedule,
+} from '@/lib/bots';
+import { COMPANY_NAME, EFFORTS, MODELS, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
+import { errorText } from '@/lib/api';
+import { formatCost } from '@/lib/format';
+import type { Effort, Provider, User } from '@/lib/types';
+import { BotFace } from './BotFace';
+import { Group, Segmented } from './form';
+import { Button, cx, Dialog, ErrorText, IconButton, Switch } from './ui';
+
+/** Punto di partenza: i bot lavorano spesso, quindi si propone il modello che bilancia qualità e costo. */
+const START_MODEL: Record<Provider, string> = { openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-6' };
+
+type Template = { label: string } & Pick<BotConfig, 'name' | 'shape' | 'instructions' | 'web' | 'schedule'>;
+const TEMPLATES: Template[] = [
+  {
+    label: 'Rassegna del mattino',
+    name: 'Gazzetta',
+    shape: 'quadro',
+    instructions:
+      'Ogni mattina preparami una rassegna breve su [i temi che segui]. Al massimo 5 notizie delle ultime 24 ore, una riga ciascuna con il link. Se un giorno non c’è niente di importante, scrivimelo in una riga.',
+    web: true,
+    schedule: { kind: 'weekdays', time: '08:10' },
+  },
+  {
+    label: 'Tieni d’occhio qualcosa',
+    name: 'Vedetta',
+    shape: 'goccia',
+    instructions:
+      'Tieni d’occhio [un prodotto, un sito, un argomento]. Scrivimi solo quando succede qualcosa di importante: un cambio di prezzo, una data, un annuncio. Dimmi cosa è cambiato rispetto a prima.',
+    web: true,
+    schedule: { kind: 'hours', every: 6 },
+  },
+  {
+    label: 'Promemoria',
+    name: 'Memo',
+    shape: 'arco',
+    instructions:
+      'Aiutami a ricordare impegni e scadenze. Quando te ne parlo, imposta un promemoria e scrivimi all’ora giusta. Se manca il giorno o l’ora, chiedimelo.',
+    web: false,
+    schedule: { kind: 'manual' },
+  },
+  {
+    label: 'Compagno di studio',
+    name: 'Tutor',
+    shape: 'fiore',
+    instructions:
+      'Aiutami a imparare [la materia]. Ogni giorno mandami una domanda breve, più difficile se rispondo bene. Correggi le mie risposte e segnati dove sbaglio, per tornarci sopra.',
+    web: false,
+    schedule: { kind: 'daily', time: '18:20' },
+  },
+];
+
+export function blankBot(user: User): BotConfig {
+  const provider = PROVIDERS.find((p) => user.keys[p]) ?? 'openai';
+  return {
+    name: '',
+    shape: 'disco',
+    instructions: '',
+    provider,
+    model: START_MODEL[provider],
+    effort: 'medium',
+    web: true,
+    schedule: { kind: 'daily', time: '08:10' },
+    monthlyLimit: 5,
+  };
+}
+
+const KINDS: { id: Schedule['kind']; label: string }[] = [
+  { id: 'manual', label: 'Solo quando glielo chiedo' },
+  { id: 'hours', label: 'Ogni tot ore' },
+  { id: 'daily', label: 'Ogni giorno' },
+  { id: 'weekdays', label: 'Dal lunedì al venerdì' },
+  { id: 'weekly', label: 'Una volta alla settimana' },
+];
+
+export interface BotPatch {
+  config: BotConfig;
+  memory?: string;
+  active?: boolean;
+  removeReminders?: string[];
+}
+
+/** Crea o modifica un bot. */
+export function BotDialog({
+  bot,
+  user,
+  onSave,
+  onDelete,
+  onClose,
+}: {
+  /** Assente quando se ne crea uno nuovo. */
+  bot?: BotSummary;
+  user: User;
+  onSave: (patch: BotPatch) => Promise<void>;
+  onDelete: () => void;
+  onClose: () => void;
+}) {
+  // Il bot può aggiornare i suoi appunti mentre la finestra è aperta: si salva solo ciò che l'utente ha toccato.
+  const [opened] = useState(bot);
+  const [c, setConfig] = useState<BotConfig>(bot ?? blankBot(user));
+  const set = (patch: Partial<BotConfig>) => {
+    setError('');
+    setConfig((x) => ({ ...x, ...patch }));
+  };
+  const [limit, setLimit] = useState(String(c.monthlyLimit).replace('.', ','));
+  const [memory, setMemory] = useState(bot?.memory ?? '');
+  const [active, setActive] = useState(bot?.active ?? true);
+  const [gone, setGone] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+
+  const missing = !user.demo && !user.keys[c.provider];
+  const reminders = bot?.reminders.filter((r) => !gone.includes(r.id)) ?? [];
+
+  function use(t: Template) {
+    const { label: _label, ...patch } = t;
+    set(patch);
+    // Si seleziona la parte da completare, così basta scriverci sopra.
+    const start = t.instructions.indexOf('[');
+    const end = t.instructions.indexOf(']') + 1;
+    if (start >= 0) {
+      requestAnimationFrame(() => {
+        area.current?.focus();
+        area.current?.setSelectionRange(start, end);
+      });
+    }
+  }
+
+  function setKind(kind: Schedule['kind']) {
+    const time = 'time' in c.schedule ? c.schedule.time : '08:10';
+    set({
+      schedule:
+        kind === 'manual'
+          ? { kind }
+          : kind === 'hours'
+            ? { kind, every: 6 }
+            : kind === 'weekly'
+              ? { kind, day: 1, time }
+              : { kind, time },
+    });
+  }
+
+  async function save() {
+    setError('');
+    if (/\[[^\]]+\]/.test(c.instructions) && !bot) {
+      setError('Completa la parte tra parentesi quadre nell’incarico.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await onSave({
+        config: { ...c, monthlyLimit: Number(limit.replace(',', '.')) },
+        ...(opened && memory !== opened.memory && { memory }),
+        ...(opened && active !== opened.active && { active }),
+        ...(gone.length && { removeReminders: gone }),
+      });
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      title={bot ? 'Modifica bot' : 'Nuovo bot'}
+      width="max-w-2xl"
+      onClose={onClose}
+      footer={
+        <>
+          <div className="mr-auto flex min-w-0 flex-1 items-center">
+            <ErrorText>{error}</ErrorText>
+          </div>
+          <Button variant="ghost" onClick={onClose}>
+            Annulla
+          </Button>
+          <Button variant="primary" disabled={busy} onClick={save}>
+            {bot ? 'Salva modifiche' : 'Crea bot'}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-7">
+        {!bot && (
+          <div>
+            <p className="text-muted">
+              Un bot lavora in background, ricorda quello che gli dici e ti scrive lui quando serve.
+            </p>
+            <h3 className="mt-5 mb-2.5 text-[15px] font-medium text-muted">Parti da un’idea</h3>
+            <div className="flex flex-wrap gap-2">
+              {TEMPLATES.map((t) => (
+                <button
+                  key={t.label}
+                  type="button"
+                  onClick={() => use(t)}
+                  className="press chip flex items-center gap-2 rounded-full py-2 pr-4 pl-2.5 text-[15px]"
+                >
+                  <BotFace shape={t.shape} provider={c.provider} size={22} /> {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {bot?.problem && (
+          <p className="rounded-2xl bg-danger/12 px-4 py-3 text-[15px] ring-1 ring-danger/45 ring-inset">
+            {bot.problem} Poi riattivalo.
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
+          <label className="block min-w-52 flex-1 space-y-2">
+            <span className="block text-[17px] font-semibold">Nome</span>
+            <input value={c.name} maxLength={40} onChange={(e) => set({ name: e.target.value })} className="field" />
+          </label>
+          <fieldset>
+            <legend className="sr-only">Aspetto</legend>
+            <div className="flex gap-1">
+              {SHAPES.map((s) => (
+                <label
+                  key={s}
+                  className={cx(
+                    'press grid size-12 place-items-center rounded-2xl has-focus-visible:outline-2',
+                    c.shape === s && 'bg-fill-strong ring-[1.5px] ring-white/55 ring-inset',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="shape"
+                    aria-label={s}
+                    className="sr-only"
+                    checked={c.shape === s}
+                    onChange={() => set({ shape: s })}
+                  />
+                  <BotFace shape={s} provider={c.provider} size={30} asleep={!active} />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+
+        <label className="block space-y-2">
+          <span className="block text-[17px] font-semibold">Cosa deve fare</span>
+          <textarea
+            ref={area}
+            rows={5}
+            value={c.instructions}
+            maxLength={MAX_INSTRUCTIONS}
+            onChange={(e) => set({ instructions: e.target.value })}
+            placeholder="Spiegalo come faresti a una persona: cosa seguire, quando avvisarti, cosa ignorare."
+            className="field h-auto resize-y py-3 leading-relaxed"
+          />
+        </label>
+
+        <Group title="Quando controlla da solo">
+          <div className="flex flex-wrap gap-3">
+            <select
+              aria-label="Frequenza"
+              value={c.schedule.kind}
+              onChange={(e) => setKind(e.target.value as Schedule['kind'])}
+              className="field min-w-56 flex-1"
+            >
+              {KINDS.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+            {c.schedule.kind === 'hours' && (
+              <select
+                aria-label="Ogni quante ore"
+                value={c.schedule.every}
+                onChange={(e) => set({ schedule: { kind: 'hours', every: Number(e.target.value) } })}
+                className="field w-40"
+              >
+                {HOURS.map((h) => (
+                  <option key={h} value={h}>
+                    {describeSchedule({ kind: 'hours', every: h })}
+                  </option>
+                ))}
+              </select>
+            )}
+            {c.schedule.kind === 'weekly' && (
+              <select
+                aria-label="Giorno"
+                value={c.schedule.day}
+                onChange={(e) => c.schedule.kind === 'weekly' && set({ schedule: { ...c.schedule, day: Number(e.target.value) } })}
+                className="field w-40"
+              >
+                {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+                  <option key={d} value={d}>
+                    {DAYS[d]}
+                  </option>
+                ))}
+              </select>
+            )}
+            {'time' in c.schedule && (
+              <input
+                type="time"
+                aria-label="Ora"
+                value={c.schedule.time}
+                onChange={(e) => 'time' in c.schedule && set({ schedule: { ...c.schedule, time: e.target.value } })}
+                className="field w-36"
+              />
+            )}
+          </div>
+          <p className="mt-2 text-sm text-muted">
+            Lavora solo mentre il server di Council è acceso. Se era spento, recupera appena riparte.
+          </p>
+        </Group>
+
+        <Switch
+          label="Cerca sul web"
+          hint={`Per notizie, prezzi e tutto ciò che cambia. Ogni ricerca costa circa ${SEARCH_PRICE.toLocaleString('it-IT')} $, più il testo letto.`}
+          checked={c.web}
+          onChange={(web) => set({ web })}
+        />
+
+        <Group title="Chi lo guida">
+          <Segmented
+            value={c.provider}
+            onChange={(p) => p !== c.provider && set({ provider: p as Provider, model: START_MODEL[p as Provider] })}
+            options={PROVIDERS.map((p) => ({ id: p, label: PROVIDER_NAME[p] }))}
+          />
+          {missing && (
+            <p className="mt-3 rounded-2xl bg-fill-strong px-4 py-3 text-[15px]">
+              Manca la chiave API di {COMPANY_NAME[c.provider]}: aggiungila dalle impostazioni.
+            </p>
+          )}
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="block space-y-1.5">
+              <span className="block text-sm text-muted">Modello</span>
+              <select value={c.model} onChange={(e) => set({ model: e.target.value })} className="field">
+                {MODELS[c.provider].map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} ({m.price.input.toLocaleString('it-IT')} / {m.price.output.toLocaleString('it-IT')} $)
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block space-y-1.5">
+              <span className="block text-sm text-muted">Sforzo</span>
+              <select value={c.effort} onChange={(e) => set({ effort: e.target.value as Effort })} className="field">
+                {EFFORTS.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </Group>
+
+        <div>
+          <label className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <span className="text-[17px] font-semibold">Limite di spesa al mese</span>
+            <span className="flex items-center gap-2">
+              <input
+                inputMode="decimal"
+                value={limit}
+                onChange={(e) => setLimit(e.target.value)}
+                className="field w-28 text-right tabular-nums"
+              />
+              $
+            </span>
+          </label>
+          <p className="mt-1.5 text-sm text-muted">
+            {bot && `Questo mese ha speso circa ${formatCost(spentNow(bot))}. `}
+            Raggiunto il limite si ferma fino al mese dopo. È una stima: l’ultimo lavoro può superarlo di poco.
+          </p>
+        </div>
+
+        {bot && (
+          <>
+            {reminders.length > 0 && (
+              <Group title="Promemoria in attesa">
+                <ul className="divide-y divide-line">
+                  {reminders.map((r) => (
+                    <li key={r.id} className="flex items-center gap-3 py-2">
+                      <span className="flex-1">
+                        {r.text}
+                        <span className="block text-sm text-muted">{whenLabel(r.at)}</span>
+                      </span>
+                      <IconButton label={`Togli il promemoria “${r.text}”`} onClick={() => setGone([...gone, r.id])}>
+                        <Trash2 size={16} />
+                      </IconButton>
+                    </li>
+                  ))}
+                </ul>
+              </Group>
+            )}
+            <label className="block space-y-2">
+              <span className="block text-[17px] font-semibold">Appunti</span>
+              <textarea
+                rows={5}
+                value={memory}
+                maxLength={MAX_MEMORY}
+                onChange={(e) => setMemory(e.target.value)}
+                placeholder="Qui il bot si segna cosa ricordare."
+                className="field h-auto resize-y py-3 leading-relaxed"
+              />
+              <span className="block text-sm text-muted">
+                Li scrive il bot. Puoi correggerli o cancellare ciò che non vuoi che ricordi.
+              </span>
+            </label>
+            <Switch
+              label="Attivo"
+              hint="In pausa non fa controlli e non manda promemoria, ma risponde se gli scrivi."
+              checked={active}
+              onChange={setActive}
+            />
+            <Button variant="danger" onClick={onDelete}>
+              <Trash2 size={16} /> Elimina bot
+            </Button>
+          </>
+        )}
+      </div>
+    </Dialog>
+  );
+}

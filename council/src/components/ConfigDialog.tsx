@@ -1,10 +1,10 @@
 'use client';
 
-import { Check } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { COMPANY_NAME, EFFORTS, MODELS, MODES, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
 import type { Provider, SessionConfig, User } from '@/lib/types';
-import { Button, cx, Dialog, Mark } from './ui';
+import { Group, Option, Segmented } from './form';
+import { Button, Dialog, Mark } from './ui';
 
 /** Scelta di modelli, sforzo e modalità. Obbligatoria prima di ogni nuova sessione. */
 export function ConfigDialog({
@@ -144,107 +144,6 @@ function ProviderColumn({
       <Group title={`Sforzo di ${PROVIDER_NAME[provider]}`}>
         <Segmented value={effort} onChange={onEffort} options={EFFORTS} />
       </Group>
-    </div>
-  );
-}
-
-function Group({ title, className, children }: { title: ReactNode; className?: string; children: ReactNode }) {
-  return (
-    <fieldset className={className}>
-      <legend className="mb-2.5 text-[17px] font-semibold tracking-[-0.018em]">{title}</legend>
-      {children}
-    </fieldset>
-  );
-}
-
-function Option({
-  name,
-  checked,
-  onSelect,
-  title,
-  hint,
-  side,
-}: {
-  name: string;
-  checked: boolean;
-  onSelect: () => void;
-  title: string;
-  hint: string;
-  side?: string;
-}) {
-  return (
-    <label
-      className={cx(
-        'press flex gap-3 rounded-[18px] px-3.5 py-2.5 ring-inset has-focus-visible:outline-2 has-focus-visible:outline-offset-2',
-        checked ? 'bg-fill-strong ring-[1.5px] ring-white/55' : 'bg-white/4 ring-1 ring-line',
-      )}
-    >
-      <input type="radio" name={name} checked={checked} onChange={onSelect} className="peer sr-only" />
-      <span
-        className={cx(
-          'mt-0.5 grid size-5 shrink-0 place-items-center rounded-full ring-inset',
-          checked ? 'bg-text' : 'ring-[1.5px] ring-faint',
-        )}
-      >
-        <Check
-          size={13}
-          strokeWidth={3.2}
-          className={cx(
-            'text-ink transition-[scale,opacity] duration-400 ease-bounce',
-            checked ? 'scale-100 opacity-100' : 'scale-50 opacity-0',
-          )}
-        />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex justify-between gap-3">
-          <span className="font-medium">{title}</span>
-          {side && <span className="text-sm whitespace-nowrap text-faint tabular-nums">{side}</span>}
-        </span>
-        <span className="block text-sm text-muted">{hint}</span>
-      </span>
-    </label>
-  );
-}
-
-function Segmented({
-  value,
-  onChange,
-  options,
-}: {
-  value: string;
-  onChange: (id: string) => void;
-  options: { id: string; label: string }[];
-}) {
-  const name = useId();
-  return (
-    <div className="relative flex max-w-md rounded-full bg-black/25 p-1 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]">
-      {/* La pillola è una sola e scivola sull'opzione scelta. */}
-      <span
-        aria-hidden
-        className="absolute inset-y-1 left-1 rounded-full bg-white/18 shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_3px_10px_rgb(0_0_0/0.3)] transition-[translate] duration-500 ease-spring"
-        style={{
-          width: `calc((100% - 0.5rem) / ${options.length})`,
-          translate: `${options.findIndex((o) => o.id === value) * 100}%`,
-        }}
-      />
-      {options.map((o) => (
-        <label
-          key={o.id}
-          className={cx(
-            'relative flex-1 rounded-full px-3 py-2 text-center text-[15px] font-medium has-focus-visible:outline-2',
-            value === o.id ? 'text-text' : 'text-muted hover:text-text',
-          )}
-        >
-          <input
-            type="radio"
-            name={name}
-            className="sr-only"
-            checked={value === o.id}
-            onChange={() => onChange(o.id)}
-          />
-          {o.label}
-        </label>
-      ))}
     </div>
   );
 }

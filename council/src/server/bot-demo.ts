@@ -1,0 +1,61 @@
+import { describeSchedule, wallTime, type Bot, type EntryKind, type Reminder } from '@/lib/bots';
+import type { BotCaller } from './bot-providers';
+import { sleep } from './demo';
+
+// Modalità demo dei bot: testi già scritti che mostrano il funzionamento, senza inventare notizie.
+
+const two = (n: number) => String(n).padStart(2, '0');
+
+function script(bot: Bot, kind: EntryKind, message: string, due: Reminder[]): string {
+  if (kind === 'intro') {
+    return `<messaggio>
+Ciao, sono **${bot.name}**. Ho letto l'incarico e me ne occupo io. Controlli: ${describeSchedule(bot.schedule).toLowerCase()}.
+
+Sei in modalità demo: i miei messaggi sono esempi. Prova a scrivermi “ricordami tra 1 minuto di bere un bicchiere d'acqua”.
+</messaggio>
+<memoria>- Modalità demo: nessuna informazione reale raccolta.</memoria>`;
+  }
+  if (kind === 'reminder') {
+    return `<messaggio>\nÈ l'ora: ${due.map((r) => r.text).join(', ')}.\n</messaggio>`;
+  }
+  if (kind === 'check') {
+    // Uno su due resta in silenzio, per far vedere anche quel caso.
+    return Math.floor(Date.now() / 1000) % 2
+      ? '<nessuna_novita>Esempio: ho controllato e non c’è nulla che valga un messaggio.</nessuna_novita>'
+      : `<messaggio>
+**Esempio di segnalazione.** Con le tue chiavi API qui troveresti ciò che ho scoperto, con i link alle fonti.
+
+Il mio incarico: ${bot.instructions.split('\n')[0].slice(0, 160)}
+</messaggio>`;
+  }
+  const soon = /\btra (\d{1,3}|un) minut[oi](?: di)? ?(.*)/i.exec(message);
+  if (soon) {
+    const at = Date.now() + (Number(soon[1]) || 1) * 60_000;
+    const w = wallTime(at, bot.timezone);
+    const what = soon[2].replace(/[.!?\s]+$/, '') || 'il promemoria che mi hai chiesto';
+    return `<messaggio>\nVa bene, te lo ricordo.\n</messaggio>
+<promemoria quando="${w.year}-${two(w.month)}-${two(w.day)}T${two(w.hour)}:${two(w.minute)}">${what}</promemoria>`;
+  }
+  return `<messaggio>
+Ho ricevuto: “${message.slice(0, 200)}”.
+
+In modalità demo non posso rispondere davvero. Collega le chiavi API dalle impostazioni e ci lavoro sul serio.
+</messaggio>`;
+}
+
+export const demoBotCaller =
+  (bot: Bot, kind: EntryKind, message: string, due: Reminder[]): BotCaller =>
+  async (req) => {
+    await sleep(900, req.signal);
+    if (kind === 'check' && req.web) {
+      req.onSearch('esempio di ricerca');
+      await sleep(1800, req.signal);
+    }
+    return {
+      text: script(bot, kind, message, due),
+      usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
+      paidSearches: 0,
+      sources: [],
+      truncated: false,
+    };
+  };

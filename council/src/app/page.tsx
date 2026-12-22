@@ -1,5 +1,6 @@
 import { App } from '@/components/App';
 import { isNotice } from '@/lib/social';
+import { summaries } from '@/server/bots';
 import { getUser, listChats } from '@/server/db';
 import { currentUserId } from '@/server/http';
 import { enabledSocials } from '@/server/oauth';
@@ -12,6 +13,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     <App
       initialUser={user}
       initialChats={id && user ? listChats(id) : []}
+      initialBots={id && user ? summaries(id) : []}
       socials={enabledSocials()}
       notice={isNotice(accesso) ? accesso : null}
     />

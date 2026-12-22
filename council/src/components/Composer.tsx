@@ -11,6 +11,10 @@ export function Composer({
   running,
   busy,
   focusKey,
+  label = 'Domanda',
+  placeholder = 'Descrivi un problema difficile',
+  stopLabel = 'Interrompi la discussione',
+  hint = 'Invio per inviare, Maiusc + Invio per andare a capo. I modelli possono sbagliare: verifica le informazioni importanti.',
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -22,6 +26,10 @@ export function Composer({
   busy: boolean;
   /** Quando cambia, il cursore torna nel campo di testo. */
   focusKey: string;
+  label?: string;
+  placeholder?: string;
+  stopLabel?: string;
+  hint?: string;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -51,16 +59,16 @@ export function Composer({
             e.preventDefault();
             if (canSend) onSend();
           }}
-          aria-label="Domanda"
-          placeholder="Descrivi un problema difficile"
+          aria-label={label}
+          placeholder={placeholder}
           className="max-h-[35dvh] min-h-11 flex-1 resize-none bg-transparent py-2 text-[17px] leading-relaxed outline-none placeholder:text-faint"
         />
         {running ? (
           <button
             type="button"
             onClick={onStop}
-            aria-label="Interrompi la discussione"
-            title="Interrompi la discussione"
+            aria-label={stopLabel}
+            title={stopLabel}
             key="stop"
             className="press grid size-11 shrink-0 animate-pop place-items-center rounded-full bg-text text-ink"
           >
@@ -80,10 +88,7 @@ export function Composer({
           </button>
         )}
       </div>
-      <p className="mt-2 hidden text-center text-sm text-faint sm:block">
-        Invio per inviare, Maiusc + Invio per andare a capo. I modelli possono sbagliare: verifica le informazioni
-        importanti.
-      </p>
+      <p className="mt-2 hidden text-center text-sm text-faint sm:block">{hint}</p>
     </div>
   );
 }

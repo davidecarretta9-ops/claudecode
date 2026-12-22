@@ -1,3 +1,4 @@
+import type { BotConfig, BotEntry, BotSummary } from './bots';
 import type { Social } from './social';
 import type { ChatSummary, Provider, SessionConfig, Turn, User } from './types';
 
@@ -29,6 +30,9 @@ async function call<T>(method: string, path: string, data?: unknown): Promise<T>
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Richiesta non riuscita. Riprova.');
 
 type UserRes = { user: User };
+type BotRes = { bot: BotSummary };
+type BotThread = { bot: BotSummary; entries: BotEntry[] };
+const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export const api = {
   login: (email: string, password: string) => call<UserRes>('POST', '/auth/login', { email, password }),
@@ -48,4 +52,15 @@ export const api = {
   ask: (id: string, body: { question: string } | { retry: true }) =>
     call<{ turn: Turn; replaced?: string }>('POST', `/chats/${id}/turns`, body),
   stop: (turnId: string) => call('POST', `/turns/${turnId}/stop`),
+  bots: () => call<{ bots: BotSummary[] }>('GET', '/bots'),
+  bot: (id: string) => call<BotThread>('GET', `/bots/${id}`),
+  createBot: (config: BotConfig) => call<BotRes>('POST', '/bots', { config, timezone: timezone() }),
+  updateBot: (
+    id: string,
+    patch: { config?: BotConfig; memory?: string; active?: boolean; removeReminders?: string[] },
+  ) => call<BotRes>('PATCH', `/bots/${id}`, { ...patch, timezone: timezone() }),
+  deleteBot: (id: string) => call('DELETE', `/bots/${id}`),
+  tellBot: (id: string, text: string) => call<BotThread>('POST', `/bots/${id}/messages`, { text }),
+  botAction: (id: string, action: 'check' | 'retry' | 'stop' | 'read') =>
+    call<BotThread>('POST', `/bots/${id}/actions`, { action }),
 };

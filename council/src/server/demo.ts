@@ -175,7 +175,7 @@ function scriptText(req: CallRequest): string {
   return typeof value === 'string' ? value : value[req.provider];
 }
 
-const sleep = (ms: number, signal: AbortSignal) =>
+export const sleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason);
     const onAbort = () => {

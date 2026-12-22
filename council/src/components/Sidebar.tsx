@@ -4,15 +4,21 @@ import { PanelLeftClose, Pencil, Plus, Settings, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { modelName } from '@/lib/catalog';
 import { dayGroup, shortDate } from '@/lib/format';
+import type { BotSummary } from '@/lib/bots';
 import type { ChatSummary, User } from '@/lib/types';
+import { BotFace } from './BotFace';
 import { cx, IconButton, Logo, Mark } from './ui';
 
 export function Sidebar({
   chats,
   activeId,
   runningIds,
+  bots,
+  activeBotId,
   user,
   onOpen,
+  onOpenBot,
+  onNewBot,
   onNew,
   onRename,
   onDelete,
@@ -22,8 +28,12 @@ export function Sidebar({
   chats: ChatSummary[];
   activeId: string | null;
   runningIds: Set<string>;
+  bots: BotSummary[];
+  activeBotId: string | null;
   user: User;
   onOpen: (id: string) => void;
+  onOpenBot: (id: string) => void;
+  onNewBot: () => void;
   onNew: () => void;
   onRename: (id: string, title: string) => void;
   onDelete: (chat: ChatSummary) => void;
@@ -67,6 +77,30 @@ export function Sidebar({
         aria-label="Cronologia"
         className="mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-4 [mask-image:linear-gradient(transparent,#000_10px,#000_calc(100%-22px),transparent)]"
       >
+        <section className="mb-4">
+          <div className="flex items-center justify-between pl-3">
+            <h2 className="text-sm font-medium text-muted">Bot</h2>
+            <IconButton label="Nuovo bot" small onClick={onNewBot}>
+              <Plus size={16} />
+            </IconButton>
+          </div>
+          {bots.length ? (
+            <ul className="space-y-0.5">
+              {bots.map((b) => (
+                <BotItem key={b.id} bot={b} active={b.id === activeBotId} onOpen={() => onOpenBot(b.id)} />
+              ))}
+            </ul>
+          ) : (
+            <button
+              type="button"
+              onClick={onNewBot}
+              className="press block w-full rounded-[18px] px-3 py-2 text-left text-[15px] text-muted hover:text-text"
+            >
+              Creane uno: lavora in background e ti scrive lui.
+            </button>
+          )}
+        </section>
+
         {mounted && !chats.length && (
           <p className="px-3 pt-2 text-[15px] text-muted">Le tue sessioni compariranno qui.</p>
         )}
@@ -105,6 +139,32 @@ export function Sidebar({
         <Settings size={18} className="shrink-0 text-muted" />
       </button>
     </div>
+  );
+}
+
+function BotItem({ bot, active, onOpen }: { bot: BotSummary; active: boolean; onOpen: () => void }) {
+  const line = bot.doing ?? bot.last?.text.replace(/[*_`#>]/g, '') ?? '';
+  return (
+    <li className={cx('rounded-[18px]', active ? 'bg-fill-strong' : 'hover:bg-fill')}>
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-current={active ? 'page' : undefined}
+        className="press flex w-full items-center gap-3 rounded-[18px] px-3 py-2 text-left"
+      >
+        <BotFace shape={bot.shape} provider={bot.provider} size={30} working={!!bot.doing} asleep={!bot.active} />
+        <span className="min-w-0 flex-1">
+          <span className={cx('block truncate text-[15px]', bot.unread > 0 && 'font-semibold')}>{bot.name}</span>
+          <span className="block truncate text-[13px] text-muted">{line || '\u00a0'}</span>
+        </span>
+        {bot.unread > 0 && (
+          <span className="grid h-5 min-w-5 shrink-0 animate-pop place-items-center rounded-full bg-text px-1.5 text-xs font-semibold text-ink tabular-nums">
+            {bot.unread}
+            <span className="sr-only"> da leggere</span>
+          </span>
+        )}
+      </button>
+    </li>
   );
 }
 

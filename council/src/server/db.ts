@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { closeOpenSteps } from '@/lib/turn';
+import type { Bot, BotEntry } from '@/lib/bots';
 import type { Social } from '@/lib/social';
 import type { ChatSummary, KeyInfo, Provider, SessionConfig, Turn, User } from '@/lib/types';
 
@@ -63,15 +64,33 @@ function db(): DatabaseSync {
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat_id, created_at);
+    CREATE TABLE IF NOT EXISTS bots (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      data TEXT NOT NULL,
+      wake_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS bots_user ON bots(user_id, created_at);
+    CREATE INDEX IF NOT EXISTS bots_wake ON bots(wake_at);
+    CREATE TABLE IF NOT EXISTS bot_entries (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      id TEXT NOT NULL UNIQUE,
+      bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+      data TEXT NOT NULL,
+      unread INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS bot_entries_bot ON bot_entries(bot_id, seq);
   `);
   g.__councilDb = d;
   return d;
 }
 
 type Row = Record<string, string | number>;
-const one = (sql: string, ...args: (string | number)[]) => db().prepare(sql).get(...args) as Row | undefined;
-const all = (sql: string, ...args: (string | number)[]) => db().prepare(sql).all(...args) as Row[];
-const run = (sql: string, ...args: (string | number)[]) => db().prepare(sql).run(...args);
+type Arg = string | number | null;
+const one = (sql: string, ...args: Arg[]) => db().prepare(sql).get(...args) as Row | undefined;
+const all = (sql: string, ...args: Arg[]) => db().prepare(sql).all(...args) as Row[];
+const run = (sql: string, ...args: Arg[]) => db().prepare(sql).run(...args);
 
 // ---------- Utenti e accessi ----------
 
@@ -241,4 +260,81 @@ export function listTurns(chatId: string, live: (id: string) => Turn | undefined
       }
     );
   });
+}
+
+// ---------- Bot ----------
+
+/** Quando il bot deve svegliarsi: per un controllo o per il primo promemoria. */
+function wakeAt(bot: Bot): number | null {
+  if (!bot.active) return null;
+  const times = bot.reminders.map((r) => r.at);
+  if (bot.nextCheckAt !== null) times.push(bot.nextCheckAt);
+  return times.length ? Math.min(...times) : null;
+}
+
+const toBot = (r: Row) => JSON.parse(String(r.data)) as Bot;
+
+export function insertBot(userId: string, bot: Bot) {
+  run(
+    'INSERT INTO bots (id, user_id, data, wake_at, created_at) VALUES (?, ?, ?, ?, ?)',
+    bot.id,
+    userId,
+    JSON.stringify(bot),
+    wakeAt(bot),
+    bot.createdAt,
+  );
+}
+export function listBots(userId: string): Bot[] {
+  return all('SELECT data FROM bots WHERE user_id = ? ORDER BY created_at, rowid', userId).map(toBot);
+}
+export function getBot(userId: string, id: string): Bot | null {
+  const r = one('SELECT data FROM bots WHERE id = ? AND user_id = ?', id, userId);
+  return r ? toBot(r) : null;
+}
+/** Per lo scheduler, che lavora per tutti gli utenti. */
+export function findBot(id: string): { bot: Bot; userId: string } | null {
+  const r = one('SELECT data, user_id FROM bots WHERE id = ?', id);
+  return r ? { bot: toBot(r), userId: String(r.user_id) } : null;
+}
+/** Rilegge, modifica e salva in un colpo solo. Null se nel frattempo il bot è stato eliminato. */
+export function patchBot(id: string, patch: Partial<Bot> | ((bot: Bot) => Partial<Bot>)): Bot | null {
+  const found = findBot(id);
+  if (!found) return null;
+  const bot = { ...found.bot, ...(typeof patch === 'function' ? patch(found.bot) : patch) };
+  run('UPDATE bots SET data = ?, wake_at = ? WHERE id = ?', JSON.stringify(bot), wakeAt(bot), id);
+  return bot;
+}
+export function deleteBot(id: string) {
+  run('DELETE FROM bots WHERE id = ?', id);
+}
+export function dueBots(now: number): string[] {
+  return all('SELECT id FROM bots WHERE wake_at <= ? ORDER BY wake_at', now).map((r) => String(r.id));
+}
+
+export function saveEntry(botId: string, entry: BotEntry, unread = false) {
+  run(
+    `INSERT INTO bot_entries (id, bot_id, data, unread)
+     SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM bots WHERE id = ?)
+     ON CONFLICT(id) DO UPDATE SET data = excluded.data, unread = excluded.unread`,
+    entry.id,
+    botId,
+    JSON.stringify(entry),
+    +unread,
+    botId,
+  );
+}
+/** Le ultime righe della chat, dalla più vecchia. */
+export function listEntries(botId: string, limit = 200): BotEntry[] {
+  return all('SELECT data FROM bot_entries WHERE bot_id = ? ORDER BY seq DESC LIMIT ?', botId, limit)
+    .map((r) => JSON.parse(String(r.data)) as BotEntry)
+    .reverse();
+}
+export function deleteEntry(id: string) {
+  run('DELETE FROM bot_entries WHERE id = ?', id);
+}
+export function countUnread(botId: string): number {
+  return Number(one('SELECT COUNT(*) AS n FROM bot_entries WHERE bot_id = ? AND unread = 1', botId)?.n ?? 0);
+}
+export function markRead(botId: string) {
+  run('UPDATE bot_entries SET unread = 0 WHERE bot_id = ? AND unread = 1', botId);
 }

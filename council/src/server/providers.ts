@@ -32,7 +32,26 @@ export interface CallResult {
 export type Caller = (req: CallRequest) => Promise<CallResult>;
 
 const MAX_OUTPUT_TOKENS = 64_000;
-const stepTimeout = () => Number(process.env.COUNCIL_STEP_TIMEOUT_MS) || 15 * 60_000;
+export const stepTimeout = () => Number(process.env.COUNCIL_STEP_TIMEOUT_MS) || 15 * 60_000;
+
+export function openAIUsage(u: OpenAI.Responses.ResponseUsage | undefined | null): Usage {
+  const cacheRead = u?.input_tokens_details?.cached_tokens ?? 0;
+  const cacheWrite = u?.input_tokens_details?.cache_write_tokens ?? 0;
+  return {
+    // OpenAI include i token in cache nel totale in ingresso, Anthropic no: qui li allineiamo.
+    input: Math.max(0, (u?.input_tokens ?? 0) - cacheRead - cacheWrite),
+    cacheRead,
+    cacheWrite,
+    output: u?.output_tokens ?? 0,
+  };
+}
+
+export const anthropicUsage = (u: Anthropic.Beta.BetaUsage): Usage => ({
+  input: u.input_tokens,
+  cacheRead: u.cache_read_input_tokens ?? 0,
+  cacheWrite: u.cache_creation_input_tokens ?? 0,
+  output: u.output_tokens,
+});
 
 async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal): Promise<CallResult> {
   const client = new OpenAI({ apiKey, timeout: stepTimeout() });
@@ -70,20 +89,7 @@ async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal)
       case 'response.incomplete': {
         const truncated = ev.response.incomplete_details?.reason === 'max_output_tokens';
         if (refusal || (ev.type === 'response.incomplete' && !truncated)) throw new RefusalError(refusal);
-        const u = ev.response.usage;
-        const cacheRead = u?.input_tokens_details?.cached_tokens ?? 0;
-        const cacheWrite = u?.input_tokens_details?.cache_write_tokens ?? 0;
-        return {
-          text,
-          truncated,
-          usage: {
-            // OpenAI include i token in cache nel totale in ingresso, Anthropic no: qui li allineiamo.
-            input: Math.max(0, (u?.input_tokens ?? 0) - cacheRead - cacheWrite),
-            cacheRead,
-            cacheWrite,
-            output: u?.output_tokens ?? 0,
-          },
-        };
+        return { text, truncated, usage: openAIUsage(ev.response.usage) };
       }
       case 'response.failed':
         throw new OpenAI.APIError(undefined, ev.response.error ?? undefined, undefined, undefined);
@@ -133,41 +139,43 @@ async function callAnthropic(apiKey: string, req: CallRequest, signal: AbortSign
   return {
     text: msg.content.map((b) => (b.type === 'text' ? b.text : '')).join(''),
     truncated: msg.stop_reason === 'max_tokens' || msg.stop_reason === 'model_context_window_exceeded',
-    usage: {
-      input: msg.usage.input_tokens,
-      cacheRead: msg.usage.cache_read_input_tokens ?? 0,
-      cacheWrite: msg.usage.cache_creation_input_tokens ?? 0,
-      output: msg.usage.output_tokens,
-    },
+    usage: anthropicUsage(msg.usage),
     servedBy: msg.model === req.model ? undefined : msg.model,
   };
 }
 
+/** Tempo massimo, interruzioni ed errori sono gestiti allo stesso modo per ogni chiamata ai modelli. */
+export async function guarded<T extends { text: string }>(
+  provider: Provider,
+  outer: AbortSignal,
+  fn: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const timeout = AbortSignal.timeout(stepTimeout());
+  const signal = AbortSignal.any([outer, timeout]);
+  try {
+    const result = await fn(signal);
+    if (!result.text.trim()) {
+      // Tutto il limite di token è finito nel ragionamento: non c'è nulla da mostrare.
+      throw new CouncilError({
+        code: 'internal',
+        message: 'Il modello non ha prodotto testo. Prova con un livello di sforzo più basso.',
+        provider,
+      });
+    }
+    return result;
+  } catch (e) {
+    if (outer.aborted) throw new CouncilError({ code: 'stopped', message: 'Intervento interrotto.' });
+    if (timeout.aborted) throw new CouncilError(toAppError(new OpenAI.APIConnectionTimeoutError(), provider));
+    throw new CouncilError(toAppError(e, provider));
+  }
+}
+
 /** Modelli reali, con le chiavi dell'utente. */
 export function liveCaller(keys: Record<Provider, string>): Caller {
-  return async (req) => {
-    const timeout = AbortSignal.timeout(stepTimeout());
-    const signal = AbortSignal.any([req.signal, timeout]);
-    try {
-      const result = await (req.provider === 'openai' ? callOpenAI : callAnthropic)(keys[req.provider], req, signal);
-      if (!result.text.trim()) {
-        // Tutto il limite di token è finito nel ragionamento: non c'è nulla da mostrare.
-        throw new CouncilError({
-          code: 'internal',
-          message: 'Il modello non ha prodotto testo. Prova con un livello di sforzo più basso.',
-          provider: req.provider,
-        });
-      }
-      return result;
-    } catch (e) {
-      if (req.signal.aborted) throw new CouncilError({ code: 'stopped', message: 'Intervento interrotto.' });
-      if (timeout.aborted) {
-        const app = toAppError(new OpenAI.APIConnectionTimeoutError(), req.provider);
-        throw new CouncilError(app);
-      }
-      throw new CouncilError(toAppError(e, req.provider));
-    }
-  };
+  return (req) =>
+    guarded(req.provider, req.signal, (signal) =>
+      (req.provider === 'openai' ? callOpenAI : callAnthropic)(keys[req.provider], req, signal),
+    );
 }
 
 /**
