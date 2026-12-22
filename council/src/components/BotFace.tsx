@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { Shape } from '@/lib/bots';
 import type { Provider } from '@/lib/types';
 import { cx } from './ui';
@@ -19,21 +20,25 @@ const PATH: Record<Shape, string> = {
 
 /**
  * La faccia di un bot. La forma la sceglie l'utente; il colore dice chi lo guida,
- * come in tutto il resto dell'app. Mentre lavora si guarda intorno, in pausa chiude gli occhi.
+ * come in tutto il resto dell'app: metà e metà se lavorano insieme. Mentre lavora si guarda intorno, in pausa chiude gli occhi.
  */
 export function BotFace({
   shape,
   provider,
+  both,
   size = 32,
   working,
   asleep,
 }: {
   shape: Shape;
   provider: Provider;
+  /** ChatGPT e Claude insieme. */
+  both?: boolean;
   size?: number;
   working?: boolean;
   asleep?: boolean;
 }) {
+  const id = useId();
   return (
     <svg
       width={size}
@@ -42,7 +47,13 @@ export function BotFace({
       className={cx('shrink-0 overflow-visible', provider === 'openai' ? 'text-gpt' : 'text-claude', asleep && 'opacity-60')}
       aria-hidden
     >
-      <path d={PATH[shape]} fill="currentColor" />
+      {both && (
+        <linearGradient id={id}>
+          <stop offset="50%" stopColor="var(--color-gpt)" />
+          <stop offset="50%" stopColor="var(--color-claude)" />
+        </linearGradient>
+      )}
+      <path d={PATH[shape]} fill={both ? `url(#${id})` : 'currentColor'} />
       {asleep ? (
         <path
           d="M7.3 12.6q1.3 1.1 2.6 0M14.1 12.6q1.3 1.1 2.6 0"

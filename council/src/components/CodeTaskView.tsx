@@ -2,8 +2,8 @@
 
 import { AlertTriangle, Check, ChevronDown, Circle, Eye, FilePen, Info, RotateCcw, ShieldQuestion, Terminal } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
-import { AGENT_NAME, countLines, crewName, otherAgent, soloConfig, type Ask, type CodeItem, type CodeStep, type CodeTask, type FileChange } from '@/lib/code';
-import { effortText, modelName } from '@/lib/catalog';
+import { AGENT_NAME, countLines, crewName, soloConfig, type Ask, type CodeItem, type CodeStep, type CodeTask, type FileChange } from '@/lib/code';
+import { effortText, modelName, otherProvider } from '@/lib/catalog';
 import { formatCost, formatDuration } from '@/lib/format';
 import type { ErrorCode } from '@/lib/types';
 import { Diff } from './Diff';
@@ -87,7 +87,7 @@ export const CodeTaskView = memo(function CodeTaskView({
 
       {!running && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-sm text-faint">
-          {(task.config.partner ? [provider, otherAgent(provider)] : [provider]).map((p) => {
+          {(task.config.partner ? [provider, otherProvider(provider)] : [provider]).map((p) => {
             const { model, effort } = soloConfig(task.config, p);
             return (
               <span key={p} className="flex items-center gap-2">

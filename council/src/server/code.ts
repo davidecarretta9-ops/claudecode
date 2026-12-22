@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { COMPANY_NAME } from '@/lib/catalog';
-import { AGENT_NAME, applyCodeEvent, folderName, otherAgent, type Ask, type CodeConfig, type CodeEvent, type CodeSession, type CodeSessionSummary, type CodeTask } from '@/lib/code';
+import { COMPANY_NAME, otherProvider } from '@/lib/catalog';
+import { AGENT_NAME, applyCodeEvent, folderName, type Ask, type CodeConfig, type CodeEvent, type CodeSession, type CodeSessionSummary, type CodeTask } from '@/lib/code';
 import { titleFrom } from '@/lib/turn';
 import type { AppError, Provider } from '@/lib/types';
 import { pendingChanges, workFolder } from './code-access';
@@ -64,7 +64,7 @@ interface Crew {
 function crewFor(userId: string, { provider, partner }: CodeConfig): Crew {
   if (getUser(userId)?.demo) return { demo: true, keys: {} };
   const keys: Crew['keys'] = {};
-  for (const p of partner ? [provider, otherAgent(provider)] : [provider]) {
+  for (const p of partner ? [provider, otherProvider(provider)] : [provider]) {
     const key = loadKey(userId, p);
     if (!key) {
       throw new HttpError(

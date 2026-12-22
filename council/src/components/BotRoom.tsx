@@ -1,15 +1,16 @@
 'use client';
 
-import { AlertTriangle, Bell, Info, PanelLeftOpen, Play, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { AlertTriangle, Bell, ChevronDown, Info, PanelLeftOpen, Play, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, ApiError, errorText } from '@/lib/api';
-import { limitReached, whenLabel, type BotEntry, type BotSummary } from '@/lib/bots';
+import { limitReached, whenLabel, type BotEntry, type BotStep, type BotSummary } from '@/lib/bots';
+import { modelName, PROVIDER_NAME } from '@/lib/catalog';
 import { formatCost } from '@/lib/format';
 import type { User } from '@/lib/types';
 import { BotFace } from './BotFace';
 import { Composer } from './Composer';
 import { Markdown } from './Markdown';
-import { Button, cx, IconButton, Logo } from './ui';
+import { Button, cx, IconButton, Logo, Mark } from './ui';
 import { useFollow } from './useFollow';
 
 /** Cosa farà il bot, in una frase. Le date usano il fuso del browser: solo dopo il caricamento. */
@@ -94,7 +95,7 @@ export function BotRoom({
           data-slide
           className="press glass flex min-h-12 min-w-0 items-center gap-3 rounded-[24px] py-1.5 pr-5 pl-3 text-left"
         >
-          <BotFace shape={bot.shape} provider={bot.provider} working={working} asleep={!bot.active} />
+          <BotFace shape={bot.shape} provider={bot.provider} both={!!bot.partner} working={working} asleep={!bot.active} />
           <span className="min-w-0">
             <span className="block truncate leading-tight font-medium">{bot.name}</span>
             <span className={cx('block truncate text-[13px]', bot.problem ? 'text-danger' : 'text-muted')} aria-live="polite">
@@ -159,6 +160,7 @@ export function BotRoom({
                     entry={g.entry}
                     bot={bot}
                     showMetrics={user.showMetrics}
+                    onOpen={stopFollowing}
                     isLast={g.entry === entries.at(-1)}
                     onRetry={() => act('retry')}
                     onSettings={onSettings}
@@ -239,6 +241,7 @@ function QuietRow({ entries, onOpen }: { entries: BotEntry[]; onOpen: () => void
             <li key={e.id} className="py-2.5">
               <span className="block text-sm text-faint">{whenLabel(e.createdAt)}</span>
               {e.text}
+              {e.notice && <span className="mt-0.5 block text-sm">{e.notice}</span>}
               <Searches list={e.searches} />
             </li>
           ))}
@@ -254,6 +257,7 @@ function Row({
   entry: e,
   bot,
   showMetrics,
+  onOpen,
   isLast,
   onRetry,
   onSettings,
@@ -262,6 +266,8 @@ function Row({
   entry: BotEntry;
   bot: BotSummary;
   showMetrics: boolean;
+  /** L'utente apre un riquadro per leggere: la pagina smette di seguire il fondo. */
+  onOpen: () => void;
   isLast: boolean;
   onRetry: () => void;
   onSettings: () => void;
@@ -277,7 +283,7 @@ function Row({
   const running = e.status === 'running';
   return (
     <li className="flex animate-rise gap-3 sm:gap-4">
-      <BotFace shape={bot.shape} provider={bot.provider} size={34} working={running} asleep={!running && !!e.error} />
+      <BotFace shape={bot.shape} provider={bot.provider} both={!!bot.partner} size={34} working={running} asleep={!running && !!e.error} />
       <div className="min-w-0 flex-1 pt-1">
         {running ? (
           <p className="flex items-center gap-2 py-0.5 text-muted">
@@ -335,6 +341,7 @@ function Row({
                 ))}
               </ul>
             )}
+            {e.steps && <Steps steps={e.steps} onOpen={onOpen} />}
           </>
         )}
         {!running && (
@@ -349,6 +356,44 @@ function Row({
       </div>
     </li>
   );
+}
+
+/** Cosa ha detto ognuno dei due prima della risposta finale. */
+function Steps({ steps, onOpen }: { steps: BotStep[]; onOpen: () => void }) {
+  const review = steps.find((s) => s.kind === 'review');
+  const fixed = steps.some((s) => s.kind === 'fix' && !s.failed);
+  const outcome = !review || review.failed ? '' : review.agrees ? 'risposta controllata' : fixed ? 'risposta corretta' : 'restano osservazioni';
+  return (
+    <details className="group pane mt-4 overflow-hidden rounded-[20px]" onToggle={(e) => e.currentTarget.open && onOpen()}>
+      <summary className="press flex min-h-11 cursor-pointer list-none items-center gap-2.5 rounded-[20px] px-4 py-2 text-[15px] [&::-webkit-details-marker]:hidden">
+        <Logo size={16} />
+        <span className="min-w-0 flex-1">
+          ChatGPT e Claude insieme{outcome && <span className="text-muted">, {outcome}</span>}
+        </span>
+        <ChevronDown size={16} className="shrink-0 text-faint transition-[rotate] duration-300 group-open:rotate-180" />
+      </summary>
+      <ol className="divide-y divide-line border-t border-line px-4">
+        {steps.map((s, i) => (
+          <li key={i} className="py-3">
+            <p className="flex flex-wrap items-center gap-x-2 text-[15px]">
+              <Mark provider={s.provider} size={14} />
+              <span className="font-semibold">{PROVIDER_NAME[s.provider]}</span>
+              <span className="text-muted">{stepTitle(s)}</span>
+              <span className="ml-auto text-sm text-faint max-sm:hidden">{modelName(s.provider, s.model)}</span>
+            </p>
+            {s.text && <Markdown text={s.text} className="mt-1.5 text-[15px]" />}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function stepTitle(s: BotStep): string {
+  if (s.kind === 'draft') return 'propone';
+  if (s.kind === 'final') return 'confronta e scrive la risposta';
+  if (s.kind === 'fix') return s.failed ? 'non è riuscito a correggere' : 'corregge la risposta';
+  return s.failed ? 'non è riuscito a controllare' : s.agrees ? 'controlla: va bene' : 'controlla: c’è da correggere';
 }
 
 function Searches({ list }: { list: string[] }) {

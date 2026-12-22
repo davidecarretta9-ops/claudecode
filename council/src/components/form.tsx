@@ -2,8 +2,8 @@
 
 import { Check } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
-import { EFFORT_HINT, EFFORT_LABEL } from '@/lib/catalog';
-import type { CodeEffort } from '@/lib/types';
+import { EFFORT_HINT, EFFORT_LABEL, MODELS } from '@/lib/catalog';
+import type { CodeEffort, Provider } from '@/lib/types';
 import { cx } from './ui';
 
 export function Group({ title, className, children }: { title: ReactNode; className?: string; children: ReactNode }) {
@@ -92,6 +92,40 @@ export function EffortSelect<E extends CodeEffort>({
       <p id={hint} className="text-sm text-muted">
         {EFFORT_HINT[value]}
       </p>
+    </div>
+  );
+}
+
+/** Modello e sforzo di uno dei due. */
+export function ModelFields<E extends CodeEffort>({
+  provider,
+  model,
+  effort,
+  efforts,
+  onChange,
+  stacked,
+}: {
+  provider: Provider;
+  model: string;
+  effort: E;
+  efforts: E[];
+  onChange: (patch: { model?: string; effort?: E }) => void;
+  /** Uno sotto l'altro anche su schermi larghi. */
+  stacked?: boolean;
+}) {
+  return (
+    <div className={cx('grid gap-3', !stacked && 'sm:grid-cols-2')}>
+      <label className="block space-y-1.5">
+        <span className="block text-sm text-muted">Modello (prezzo di entrata / uscita)</span>
+        <select value={model} onChange={(e) => onChange({ model: e.target.value })} className="field">
+          {MODELS[provider].map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name} ({m.price.input.toLocaleString('it-IT')} / {m.price.output.toLocaleString('it-IT')} $)
+            </option>
+          ))}
+        </select>
+      </label>
+      <EffortSelect label="Sforzo" value={effort} options={efforts} onChange={(e) => onChange({ effort: e })} />
     </div>
   );
 }

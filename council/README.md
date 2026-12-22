@@ -79,13 +79,21 @@ Un bot è un assistente che lavora in background e ti scrive per primo. Premi **
 - **Promemoria:** scrivigli “ricordami venerdì alle 9 di chiamare Anna”.
 - **Appunti:** si segna ciò che serve ricordare. Li leggi e li correggi da **Modifica bot**.
 - **Notifiche:** arrivano dal browser se Council è aperto in un'altra scheda o finestra.
-- **Chiave:** ne basta una, quella del modello che lo guida.
+- **Chi lo guida:** **Insieme**, **ChatGPT** o **Claude**. Si cambia quando vuoi da **Modifica bot**. A un bot con un modello solo basta la chiave di quel modello.
+
+**Insieme** funziona così:
+
+1. ChatGPT e Claude preparano ognuno la propria risposta, cercando sul web se serve.
+2. Quello che scegli le confronta e scrive la risposta finale.
+3. L'altro la controlla. Se trova problemi, il primo la corregge una volta.
+
+Sotto il messaggio puoi aprire i passaggi. Per risparmiare si fermano dopo il primo passo se il messaggio è semplice (un grazie, un promemoria) o se in un controllo nessuno dei due trova novità. Se uno dei due ha un problema temporaneo risponde l'altro da solo e te lo dice. Gli interventi vanno da 2 a 5, invece di uno.
 
 Da sapere:
 
 - Lavora solo mentre il server di Council è acceso. Al riavvio recupera l'ultimo controllo saltato e i promemoria scaduti.
 - Non può leggere email o calendario, né fare acquisti: cerca sul web e scrive messaggi.
-- Ogni controllo usa il tuo credito API. Ogni bot ha un limite di spesa mensile, 5 $ se non lo cambi. È calcolato sui prezzi di listino e non conta i lavori interrotti o falliti, quindi imposta un limite anche sui siti di OpenAI e Anthropic.
+- Ogni controllo usa il tuo credito API. Ogni bot ha un limite di spesa mensile, 5 $ se non lo cambi. È calcolato sui prezzi di listino e non conta gli interventi interrotti o falliti, quindi imposta un limite anche sui siti di OpenAI e Anthropic.
 - Se la chiave o il credito non funzionano, il bot si mette in pausa e te lo dice.
 
 ## Code
@@ -166,6 +174,7 @@ src/
     demo.ts        discussione simulata
     runs.ts        discussioni in corso
     bots.ts        lavoro dei bot e sveglia
+    bot-together.ts  ChatGPT e Claude insieme in un bot
     bot-prompts.ts, bot-providers.ts, bot-demo.ts
     code.ts        lavori della modalità Code
     code-agents.ts Claude Agent e Codex

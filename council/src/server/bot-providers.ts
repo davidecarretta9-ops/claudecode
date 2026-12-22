@@ -1,12 +1,14 @@
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { modelInfo } from '@/lib/catalog';
-import type { Source } from '@/lib/bots';
+import type { BotStep, Source } from '@/lib/bots';
 import type { Effort, Provider, Usage } from '@/lib/types';
 import { RefusalError } from './errors';
 import { anthropicUsage, claudeEffort, guarded, isDeep, openAIUsage, stepTimeout } from './providers';
 
 export interface BotCall {
+  /** Fase del lavoro a due. Serve solo alla demo. */
+  stage?: BotStep['kind'];
   provider: Provider;
   model: string;
   effort: Effort;
@@ -181,7 +183,7 @@ async function callAnthropic(apiKey: string, req: BotCall, signal: AbortSignal):
   }
 }
 
-/** Modello reale con la chiave dell'utente. A un bot ne basta una: quella di chi lo guida. */
+/** Modello reale con la chiave dell'utente. */
 export const liveBotCaller =
   (apiKey: string): BotCaller =>
   (req) =>

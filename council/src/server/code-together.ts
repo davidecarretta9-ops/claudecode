@@ -1,4 +1,5 @@
 import { AGENT_NAME, applyCodeEvent, clip, soloConfig, type CodeConfig, type CodeEvent, type CodeItem, type CodeStep, type CodeTask } from '@/lib/code';
+import { otherProvider } from '@/lib/catalog';
 import { parseVerdict } from '@/lib/turn';
 import type { AppError, Provider, Usage } from '@/lib/types';
 import type { Agent, AgentCall } from './code-agents';
@@ -38,7 +39,7 @@ interface Outcome {
  */
 export async function workTogether({ config, prompt, signal, run, emit, ask, changes }: Deps): Promise<void> {
   const writer = config.provider;
-  const partner: Provider = writer === 'openai' ? 'anthropic' : 'openai';
+  const partner = otherProvider(writer);
   const readOnly = config.access === 'read';
   const inner = new AbortController();
   const linked = AbortSignal.any([signal, inner.signal]);

@@ -225,7 +225,7 @@ function BotItem({ bot, active, onOpen }: { bot: BotSummary; active: boolean; on
         aria-current={active ? 'page' : undefined}
         className="press flex w-full items-center gap-3 rounded-[18px] px-3 py-2 text-left"
       >
-        <BotFace shape={bot.shape} provider={bot.provider} size={30} working={!!bot.doing} asleep={!bot.active} />
+        <BotFace shape={bot.shape} provider={bot.provider} both={!!bot.partner} size={30} working={!!bot.doing} asleep={!bot.active} />
         <span className="min-w-0 flex-1">
           <span className={cx('block truncate text-[15px]', bot.unread > 0 && 'font-semibold')}>{bot.name}</span>
           <span className="block truncate text-[13px] text-muted">{line || '\u00a0'}</span>

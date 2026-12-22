@@ -34,6 +34,7 @@ Il mio incarico: ${bot.instructions.split('\n')[0].slice(0, 160)}
     const w = wallTime(at, bot.timezone);
     const what = soon[2].replace(/[.!?\s]+$/, '') || 'il promemoria che mi hai chiesto';
     return `<messaggio>\nVa bene, te lo ricordo.\n</messaggio>
+<semplice/>
 <promemoria quando="${w.year}-${two(w.month)}-${two(w.day)}T${two(w.hour)}:${two(w.minute)}">${what}</promemoria>`;
   }
   return `<messaggio>
@@ -43,19 +44,20 @@ In modalità demo non posso rispondere davvero. Collega le chiavi API dalle impo
 </messaggio>`;
 }
 
-export const demoBotCaller =
-  (bot: Bot, kind: EntryKind, message: string, due: Reminder[]): BotCaller =>
-  async (req) => {
-    await sleep(900, req.signal);
-    if (kind === 'check' && req.web) {
+export const demoBotCaller = (bot: Bot, kind: EntryKind, message: string, due: Reminder[]): BotCaller => {
+  const text = script(bot, kind, message, due); // uguale per tutti e due
+  return async (req) => {
+    await sleep(req.stage && req.provider === 'anthropic' ? 1300 : 900, req.signal);
+    if (kind === 'check' && req.web && (!req.stage || req.stage === 'draft')) {
       req.onSearch('esempio di ricerca');
       await sleep(1800, req.signal);
     }
     return {
-      text: script(bot, kind, message, due),
+      text: req.stage === 'review' ? 'Esempio di controllo: la risposta va bene.\n\nVERDETTO: CONCORDO' : text,
       usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
       paidSearches: 0,
       sources: [],
       truncated: false,
     };
   };
+};

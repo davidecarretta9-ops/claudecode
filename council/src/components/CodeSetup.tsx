@@ -3,10 +3,10 @@
 import { ChevronLeft, Folder, Info } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, errorText, type FolderList } from '@/lib/api';
-import { accessFor, AGENT_HINT, AGENT_MODEL, AGENT_NAME, codeEfforts, folderName, otherAgent, soloConfig, type Access, type CodeConfig } from '@/lib/code';
-import { COMPANY_NAME, fitEffort, MODELS } from '@/lib/catalog';
+import { accessFor, AGENT_HINT, AGENT_MODEL, AGENT_NAME, codeEfforts, folderName, soloConfig, type Access, type CodeConfig } from '@/lib/code';
+import { COMPANY_NAME, fitEffort, MODELS, otherProvider } from '@/lib/catalog';
 import type { CodeEffort, Provider, User } from '@/lib/types';
-import { EffortSelect, Group, Option, Segmented } from './form';
+import { Group, ModelFields, Option, Segmented } from './form';
 import { Button, cx, Dialog, ErrorText, Logo, Mark } from './ui';
 
 /** Si riparte dall'ultima sessione. Se è la prima lavorano insieme, a meno che manchi la chiave di uno dei due. */
@@ -18,7 +18,7 @@ export function suggestCode(user: User, last?: CodeConfig): CodeConfig {
 }
 
 const newPartner = (writer: Provider): NonNullable<CodeConfig['partner']> => ({
-  model: AGENT_MODEL[otherAgent(writer)],
+  model: AGENT_MODEL[otherProvider(writer)],
   effort: 'medium',
 });
 
@@ -158,7 +158,7 @@ export function CodeSetup({
             options={(['openai', 'anthropic'] as const).map((p) => ({ id: p, label: AGENT_NAME[p] }))}
           />
           <p className="mt-2.5 text-[15px] text-muted">
-            Prima ognuno prepara un piano. Poi {AGENT_NAME[c.provider]} fa il lavoro e {AGENT_NAME[otherAgent(c.provider)]} lo
+            Prima ognuno prepara un piano. Poi {AGENT_NAME[c.provider]} fa il lavoro e {AGENT_NAME[otherProvider(c.provider)]} lo
             controlla: se trova problemi, glieli fa correggere. Costa di più e richiede più tempo di un agente solo.
           </p>
         </Group>
@@ -182,19 +182,14 @@ export function CodeSetup({
       {team.map((p) => {
         const { model, effort } = soloConfig(c, p);
         const fields = (
-          <div className={cx('grid gap-3', !fixed && 'sm:grid-cols-2')}>
-            <label className="block space-y-1.5">
-              <span className="block text-sm text-muted">Modello (prezzo di entrata / uscita)</span>
-              <select value={model} onChange={(e) => tune(p, { model: e.target.value })} className="field">
-                {MODELS[p].map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.price.input.toLocaleString('it-IT')} / {m.price.output.toLocaleString('it-IT')} $)
-                  </option>
-                ))}
-              </select>
-            </label>
-            <EffortSelect label="Sforzo" value={effort} options={codeEfforts(p, model)} onChange={(e) => tune(p, { effort: e })} />
-          </div>
+          <ModelFields
+            provider={p}
+            model={model}
+            effort={effort}
+            efforts={codeEfforts(p, model)}
+            onChange={(patch) => tune(p, patch)}
+            stacked={fixed}
+          />
         );
         return c.partner ? (
           <Group

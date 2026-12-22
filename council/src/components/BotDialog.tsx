@@ -10,19 +10,21 @@ import {
   MAX_MEMORY,
   SEARCH_PRICE,
   SHAPES,
+  botTeam,
+  soloBot,
   spentNow,
   whenLabel,
   type BotConfig,
   type BotSummary,
   type Schedule,
 } from '@/lib/bots';
-import { COMPANY_NAME, effortsFor, fitEffort, MODELS, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
+import { COMPANY_NAME, effortsFor, fitEffort, otherProvider, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
 import { errorText } from '@/lib/api';
 import { formatCost } from '@/lib/format';
-import type { Provider, User } from '@/lib/types';
+import type { Effort, Provider, User } from '@/lib/types';
 import { BotFace } from './BotFace';
-import { EffortSelect, Group, Segmented } from './form';
-import { Button, cx, Dialog, ErrorText, IconButton, Switch } from './ui';
+import { Group, ModelFields, Segmented } from './form';
+import { Button, cx, Dialog, ErrorText, IconButton, Mark, Switch } from './ui';
 
 /** Punto di partenza: i bot lavorano spesso, quindi si propone il modello che bilancia qualità e costo. */
 const START_MODEL: Record<Provider, string> = { openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-6' };
@@ -67,6 +69,12 @@ const TEMPLATES: Template[] = [
   },
 ];
 
+const newPartner = (writer: Provider): NonNullable<BotConfig['partner']> => ({
+  model: START_MODEL[otherProvider(writer)],
+  effort: 'medium',
+});
+
+/** Se ci sono entrambe le chiavi si parte con ChatGPT e Claude insieme. */
 export function blankBot(user: User): BotConfig {
   const provider = PROVIDERS.find((p) => user.keys[p]) ?? 'openai';
   return {
@@ -76,6 +84,7 @@ export function blankBot(user: User): BotConfig {
     provider,
     model: START_MODEL[provider],
     effort: 'medium',
+    partner: user.demo || PROVIDERS.every((p) => user.keys[p]) ? newPartner(provider) : undefined,
     web: true,
     schedule: { kind: 'daily', time: '08:10' },
     monthlyLimit: 5,
@@ -119,9 +128,23 @@ export function BotDialog({
     setError('');
     setConfig((x) => ({ ...x, ...patch }));
   };
-  /** Ogni modello ha i suoi livelli di sforzo. */
-  const setModel = (model: string, provider = c.provider) =>
-    set({ provider, model, effort: fitEffort(effortsFor(provider, model), c.effort) });
+  /** Modello e sforzo di uno dei due. Ogni modello ha i suoi livelli di sforzo. */
+  function tune(p: Provider, patch: { model?: string; effort?: Effort }) {
+    const { model, effort } = { ...soloBot(c, p), ...patch };
+    const next = { model, effort: fitEffort(effortsFor(p, model), effort) };
+    set(p === c.provider ? next : { partner: next });
+  }
+  const crew = c.partner ? 'both' : c.provider;
+  function setCrew(id: string) {
+    if (id === crew) return;
+    if (id === 'both') return set({ partner: newPartner(c.provider) });
+    const p = id as Provider;
+    const { model, effort } = c.partner || p === c.provider ? soloBot(c, p) : { model: START_MODEL[p], effort: c.effort };
+    set({ provider: p, model, effort: fitEffort(effortsFor(p, model), effort), partner: undefined });
+  }
+  /** Chi scriveva passa al controllo, e viceversa. */
+  const setWriter = (id: string) =>
+    c.partner && id !== c.provider && set({ provider: id as Provider, ...c.partner, partner: { model: c.model, effort: c.effort } });
   const [limit, setLimit] = useState(String(c.monthlyLimit).replace('.', ','));
   const [memory, setMemory] = useState(bot?.memory ?? '');
   const [active, setActive] = useState(bot?.active ?? true);
@@ -130,7 +153,8 @@ export function BotDialog({
   const [busy, setBusy] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
 
-  const missing = !user.demo && !user.keys[c.provider];
+  const team = botTeam(c);
+  const missing = user.demo ? [] : team.filter((p) => !user.keys[p]);
   const reminders = bot?.reminders.filter((r) => !gone.includes(r.id)) ?? [];
 
   function use(t: Template) {
@@ -215,7 +239,7 @@ export function BotDialog({
                   onClick={() => use(t)}
                   className="press chip flex items-center gap-2 rounded-full py-2 pr-4 pl-2.5 text-[15px]"
                 >
-                  <BotFace shape={t.shape} provider={c.provider} size={22} /> {t.label}
+                  <BotFace shape={t.shape} provider={c.provider} both={!!c.partner} size={22} /> {t.label}
                 </button>
               ))}
             </div>
@@ -252,7 +276,7 @@ export function BotDialog({
                     checked={c.shape === s}
                     onChange={() => set({ shape: s })}
                   />
-                  <BotFace shape={s} provider={c.provider} size={30} asleep={!active} />
+                  <BotFace shape={s} provider={c.provider} both={!!c.partner} size={30} asleep={!active} />
                 </label>
               ))}
             </div>
@@ -338,34 +362,53 @@ export function BotDialog({
 
         <Group title="Chi lo guida">
           <Segmented
-            value={c.provider}
-            onChange={(p) => p !== c.provider && setModel(START_MODEL[p as Provider], p as Provider)}
-            options={PROVIDERS.map((p) => ({ id: p, label: PROVIDER_NAME[p] }))}
+            value={crew}
+            onChange={setCrew}
+            options={[{ id: 'both', label: 'Insieme' }, ...PROVIDERS.map((p) => ({ id: p, label: PROVIDER_NAME[p] }))]}
           />
-          {missing && (
-            <p className="mt-3 rounded-2xl bg-fill-strong px-4 py-3 text-[15px]">
-              Manca la chiave API di {COMPANY_NAME[c.provider]}: aggiungila dalle impostazioni.
+          {c.partner && (
+            <p className="mt-2.5 text-[15px] text-muted">
+              ChatGPT e Claude preparano ognuno la sua risposta, uno scrive quella finale e l’altro la controlla. Sono da 2 a 5
+              interventi invece di uno, quindi costa di più.
             </p>
           )}
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <label className="block space-y-1.5">
-              <span className="block text-sm text-muted">Modello</span>
-              <select value={c.model} onChange={(e) => setModel(e.target.value)} className="field">
-                {MODELS[c.provider].map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.price.input.toLocaleString('it-IT')} / {m.price.output.toLocaleString('it-IT')} $)
-                  </option>
-                ))}
-              </select>
-            </label>
-            <EffortSelect
-              label="Sforzo"
-              value={c.effort}
-              options={effortsFor(c.provider, c.model)}
-              onChange={(effort) => set({ effort })}
-            />
-          </div>
+          {missing.length > 0 && (
+            <p className="mt-3 rounded-2xl bg-fill-strong px-4 py-3 text-[15px]">
+              {missing.length > 1
+                ? 'Mancano le chiavi API di OpenAI e Anthropic: aggiungile dalle impostazioni.'
+                : `Manca la chiave API di ${COMPANY_NAME[missing[0]]}: aggiungila dalle impostazioni.`}
+            </p>
+          )}
+          {!c.partner && (
+            <div className="mt-3">
+              <Fields provider={c.provider} config={c} onChange={tune} />
+            </div>
+          )}
         </Group>
+
+        {c.partner && (
+          <>
+            <Group title="Chi scrive la risposta finale">
+              <Segmented
+                value={c.provider}
+                onChange={setWriter}
+                options={PROVIDERS.map((p) => ({ id: p, label: PROVIDER_NAME[p] }))}
+              />
+            </Group>
+            {PROVIDERS.map((p) => (
+              <Group
+                key={p}
+                title={
+                  <span className="flex items-center gap-2.5">
+                    <Mark provider={p} size={16} /> {PROVIDER_NAME[p]}
+                  </span>
+                }
+              >
+                <Fields provider={p} config={c} onChange={tune} />
+              </Group>
+            ))}
+          </>
+        )}
 
         <div>
           <label className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
@@ -432,5 +475,26 @@ export function BotDialog({
         )}
       </div>
     </Dialog>
+  );
+}
+
+function Fields({
+  provider,
+  config,
+  onChange,
+}: {
+  provider: Provider;
+  config: BotConfig;
+  onChange: (p: Provider, patch: { model?: string; effort?: Effort }) => void;
+}) {
+  const { model, effort } = soloBot(config, provider);
+  return (
+    <ModelFields
+      provider={provider}
+      model={model}
+      effort={effort}
+      efforts={effortsFor(provider, model)}
+      onChange={(patch) => onChange(provider, patch)}
+    />
   );
 }

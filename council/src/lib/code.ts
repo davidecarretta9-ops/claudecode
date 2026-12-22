@@ -1,6 +1,6 @@
 // Modalità Code: Claude Agent, Codex o entrambi insieme lavorano su una cartella del computer.
 
-import { modelInfo } from './catalog';
+import { modelInfo, otherProvider } from './catalog';
 import type { AppError, CodeEffort, Provider, Usage } from './types';
 
 /** Nome dell'agente. Le regole di Anthropic non permettono di chiamare "Claude Code" una funzione di un'altra app. */
@@ -57,8 +57,6 @@ export interface CodeConfig {
   /** Presente se lavorano insieme: modello e sforzo dell'altro agente, che prepara un suo piano e controlla. */
   partner?: { model: string; effort: CodeEffort };
 }
-
-export const otherAgent = (p: Provider): Provider => (p === 'openai' ? 'anthropic' : 'openai');
 
 /** La configurazione di uno solo dei due. */
 export function soloConfig({ partner, ...config }: CodeConfig, provider: Provider): CodeConfig {
@@ -241,7 +239,7 @@ export function parseCodeConfig(raw: unknown): CodeConfig | string {
   if (!access) return 'Il permesso scelto non è disponibile per questo agente.';
   const config: CodeConfig = { provider, folder: c.folder.trim(), model: c.model, effort, access };
   if (c.partner === undefined) return config;
-  const other = otherAgent(provider);
+  const other = otherProvider(provider);
   const { model, effort: level } = (c.partner ?? {}) as Record<string, unknown>;
   const partnerEffort = typeof model === 'string' && codeEfforts(other, model).find((e) => e === level);
   if (typeof model !== 'string' || !partnerEffort) return `Controlla modello e sforzo di ${AGENT_NAME[other]}.`;

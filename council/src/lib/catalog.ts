@@ -94,6 +94,7 @@ export const MODELS: Record<Provider, ModelInfo[]> = {
 export const PROVIDERS: Provider[] = ['openai', 'anthropic'];
 
 export const PROVIDER_NAME: Record<Provider, string> = { openai: 'ChatGPT', anthropic: 'Claude' };
+export const otherProvider = (p: Provider): Provider => (p === 'openai' ? 'anthropic' : 'openai');
 export const COMPANY_NAME: Record<Provider, string> = { openai: 'OpenAI', anthropic: 'Anthropic' };
 
 /** I livelli corrispondono a `reasoning.effort` (OpenAI) e `output_config.effort` (Anthropic). */

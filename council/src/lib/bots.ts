@@ -1,4 +1,4 @@
-import { effortsFor, estimateCost, modelInfo } from './catalog';
+import { effortsFor, estimateCost, modelInfo, otherProvider, PROVIDER_NAME } from './catalog';
 import type { AppError, Effort, Provider, Usage } from './types';
 
 // Bot: assistenti che lavorano in background e scrivono per primi.
@@ -20,14 +20,24 @@ export interface BotConfig {
   shape: Shape;
   /** Incarico, scritto dall'utente. */
   instructions: string;
+  /** Chi lo guida. Se lavorano insieme, chi scrive la risposta. */
   provider: Provider;
   model: string;
   effort: Effort;
+  /** Presente se ChatGPT e Claude lavorano insieme: modello e sforzo dell'altro. */
+  partner?: { model: string; effort: Effort };
   web: boolean;
   schedule: Schedule;
   /** Dollari al mese: raggiunto il limite il bot si ferma. */
   monthlyLimit: number;
 }
+
+/** Modello e sforzo di uno solo dei due. */
+export const soloBot = (b: BotConfig, provider: Provider): { model: string; effort: Effort } =>
+  provider === b.provider || !b.partner ? { model: b.model, effort: b.effort } : b.partner;
+
+/** Chi ci lavora, a partire da chi scrive. */
+export const botTeam = (b: BotConfig): Provider[] => (b.partner ? [b.provider, otherProvider(b.provider)] : [b.provider]);
 
 export interface Reminder {
   id: string;
@@ -67,6 +77,18 @@ export interface Source {
   url: string;
 }
 
+/** Un intervento, quando ChatGPT e Claude lavorano insieme. */
+export interface BotStep {
+  kind: 'draft' | 'final' | 'review' | 'fix';
+  provider: Provider;
+  model: string;
+  /** Proposta o osservazioni. */
+  text?: string;
+  /** Solo per i controlli: la risposta va bene. */
+  agrees?: boolean;
+  failed?: boolean;
+}
+
 export type EntryKind = 'user' | 'intro' | 'reply' | 'check' | 'reminder';
 
 /** Una riga della chat: un messaggio dell'utente oppure un lavoro del bot. */
@@ -80,6 +102,8 @@ export interface BotEntry {
   sources: Source[];
   /** Ricerche fatte sul web. */
   searches: string[];
+  /** Come ci sono arrivati, se hanno lavorato insieme. */
+  steps?: BotStep[];
   /** Promemoria impostati con questo messaggio. */
   reminders?: Reminder[];
   notice?: string;
@@ -255,6 +279,15 @@ export function parseBotConfig(raw: unknown): BotConfig | string {
   if (typeof c.model !== 'string' || !modelInfo(provider, c.model)) return 'Scegli un modello dall’elenco.';
   const effort = effortsFor(provider, c.model).find((e) => e === c.effort);
   if (!effort) return 'Il livello di sforzo non è disponibile per questo modello.';
+  let partner: BotConfig['partner'];
+  if (c.partner !== undefined) {
+    const other = otherProvider(provider);
+    const p = (c.partner ?? {}) as Record<string, unknown>;
+    const level =
+      typeof p.model === 'string' && modelInfo(other, p.model) && effortsFor(other, p.model).find((e) => e === p.effort);
+    if (typeof p.model !== 'string' || !level) return `Controlla modello e sforzo di ${PROVIDER_NAME[other]}.`;
+    partner = { model: p.model, effort: level };
+  }
   const schedule = parseSchedule(c.schedule);
   if (!schedule) return 'Controlla giorno e orario.';
   const limit = c.monthlyLimit;
@@ -268,6 +301,8 @@ export function parseBotConfig(raw: unknown): BotConfig | string {
     provider,
     model: c.model,
     effort,
+    // Sempre presente, anche vuoto: chi passa a un modello solo deve cancellare l'altro.
+    partner,
     web: c.web === true,
     schedule,
     monthlyLimit: Math.round(limit * 100) / 100,
@@ -285,7 +320,7 @@ export interface BotReply {
   reminders: { when: string; text: string }[];
 }
 
-const TAGS = 'messaggio|nessuna_novita|memoria|promemoria';
+const TAGS = 'messaggio|nessuna_novita|memoria|promemoria|semplice';
 
 /**
  * Il bot risponde con sezioni marcate (vedi `bot-prompts.ts`).

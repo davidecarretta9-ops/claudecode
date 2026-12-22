@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   botCost,
+  botTeam,
   limitReached,
   MAX_BOTS,
   MAX_MEMORY,
@@ -9,18 +10,21 @@ import {
   nextCheck,
   parseReply,
   reminderTime,
+  soloBot,
   spentNow,
   type Bot,
   type BotConfig,
   type BotEntry,
+  type BotStep,
   type BotSummary,
   type EntryKind,
   type Reminder,
 } from '@/lib/bots';
 import { COMPANY_NAME } from '@/lib/catalog';
-import type { ErrorCode } from '@/lib/types';
+import type { ErrorCode, Provider, Usage } from '@/lib/types';
 import { botSystem, checkTask, introTask, reminderTask, replyTask, wokeUp } from './bot-prompts';
-import { liveBotCaller, type BotCaller } from './bot-providers';
+import { liveBotCaller, type BotCall, type BotCaller } from './bot-providers';
+import { answerTogether } from './bot-together';
 import {
   countUnread,
   deleteBot,
@@ -181,14 +185,15 @@ export function retryLast(userId: string, bot: Bot) {
 /** Avvisa subito se il bot non può lavorare, invece di farglielo scoprire a metà. */
 function assertReady(userId: string, bot: BotConfig | Bot) {
   if (getUser(userId)?.demo) return;
-  if (!loadKey(userId, bot.provider)) {
-    throw new HttpError(409, `${missingKey(bot)} In alternativa attiva la modalità demo.`);
+  const missing = botTeam(bot).find((p) => !loadKey(userId, p));
+  if (missing) {
+    throw new HttpError(409, `${missingKey(missing)} In alternativa attiva la modalità demo.`);
   }
   if ('spent' in bot && limitReached(bot)) throw new HttpError(409, LIMIT_TEXT);
 }
 
 const LIMIT_TEXT = 'Il bot ha raggiunto il limite di spesa di questo mese. Alzalo con “Modifica bot” per continuare.';
-const missingKey = (bot: BotConfig) => `Manca la chiave API di ${COMPANY_NAME[bot.provider]}. Aggiungila dalle impostazioni.`;
+const missingKey = (p: Provider) => `Manca la chiave API di ${COMPANY_NAME[p]}. Aggiungila dalle impostazioni.`;
 
 // ---------- Lavoro ----------
 
@@ -256,6 +261,11 @@ async function work(
     saveEntry(id, { ...job.entry, ...patch, ms: Date.now() - startedAt }, unread);
   };
 
+  // Si aggiorna a ogni intervento concluso: se il lavoro si ferma a metà, quelli già fatti sono stati pagati.
+  const usage: Usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+  let cost = 0;
+  const pay = (b: Bot, now: number) => ({ spent: spentNow(b, now) + cost, spentMonth: monthOf(now, b.timezone) });
+
   try {
     const pending = before.slice(before.findLastIndex((e) => e.kind !== 'user') + 1);
     const message = pending.map((e) => e.text).join('\n\n');
@@ -268,36 +278,55 @@ async function work(
             ? checkTask(bot, startedAt, !!opts.asked)
             : reminderTask(bot, startedAt, opts.due ?? []);
 
-    let call: BotCaller;
-    if (demo) call = demoBotCaller(bot, kind, message, opts.due ?? []);
-    else {
-      const key = loadKey(userId, bot.provider);
-      if (!key) throw new NotReady('missing_key', missingKey(bot));
-      if (limitReached(bot, startedAt)) throw new NotReady('stopped', LIMIT_TEXT);
-      call = liveBotCaller(key);
+    const callers: Partial<Record<Provider, BotCaller>> = {};
+    const example = demo && demoBotCaller(bot, kind, message, opts.due ?? []);
+    for (const p of botTeam(bot)) {
+      const key = !demo && loadKey(userId, p);
+      if (!demo && !key) throw new NotReady('missing_key', missingKey(p));
+      callers[p] = example || liveBotCaller(key as string);
     }
+    if (!demo && limitReached(bot, startedAt)) throw new NotReady('stopped', LIMIT_TEXT);
 
-    const result = await call({
-      provider: bot.provider,
-      model: bot.model,
-      effort: bot.effort,
-      system: botSystem(bot),
-      messages: [
-        ...historyFor(kind === 'reply' ? before.slice(0, before.length - pending.length) : before, demo, bot.timezone),
-        { role: 'user', content: task },
-      ],
-      web: bot.web && kind !== 'intro',
-      timezone: bot.timezone,
-      signal: job.abort.signal,
-      onSearch: (query) => {
-        job.doing = `Cerca “${query}”`;
-        if (job.entry.searches.length < 20) job.entry.searches.push(query);
-      },
-    });
+    const speak = async (
+      stage: BotStep['kind'] | undefined,
+      provider: Provider,
+      messages: BotCall['messages'],
+      signal: AbortSignal,
+    ) => {
+      const solo = soloBot(bot, provider);
+      const r = await callers[provider]!({
+        stage,
+        provider,
+        ...solo,
+        system: botSystem(bot),
+        messages,
+        web: bot.web && kind !== 'intro',
+        timezone: bot.timezone,
+        signal,
+        onSearch: (query) => {
+          job.doing = `Cerca “${query}”`;
+          if (job.entry.searches.length < 20 && !job.entry.searches.includes(query)) job.entry.searches.push(query);
+        },
+      });
+      for (const k of Object.keys(usage) as (keyof Usage)[]) usage[k] += r.usage[k];
+      if (!demo) cost += botCost(provider, solo.model, r.usage, r.paidSearches);
+      return r;
+    };
+
+    const history = historyFor(
+      kind === 'reply' ? before.slice(0, before.length - pending.length) : before,
+      demo,
+      bot.timezone,
+    );
+    const { signal } = job.abort;
+    // Per presentarsi ne basta uno.
+    const result =
+      bot.partner && kind !== 'intro'
+        ? await answerTogether({ bot, kind, history, task, signal, speak, onStage: (doing) => (job.doing = doing) })
+        : { ...(await speak(undefined, bot.provider, [...history, { role: 'user', content: task }], signal)), steps: [], notices: [] };
 
     const now = Date.now();
     const reply = parseReply(result.text);
-    const cost = demo ? 0 : botCost(bot.provider, bot.model, result.usage, result.paidSearches);
 
     const set: Reminder[] = [];
     let missed = 0;
@@ -308,8 +337,7 @@ async function work(
     }
 
     const after = patchBot(id, (b) => ({
-      spent: spentNow(b, now) + cost,
-      spentMonth: monthOf(now, b.timezone),
+      ...pay(b, now),
       reminders: [...b.reminders, ...set].sort((x, y) => x.at - y.at),
       // Se nel frattempo l'utente ha corretto gli appunti, vince la sua versione.
       ...(reply.memory !== null && b.memory === bot.memory && { memory: reply.memory.slice(0, MAX_MEMORY) }),
@@ -321,6 +349,7 @@ async function work(
 
     const quiet = kind === 'check' && !reply.message;
     const notices = [
+      ...result.notices,
       missed > 0 && 'Un promemoria non è stato impostato: la data non era valida. Chiediglielo di nuovo.',
       result.truncated && 'Il messaggio ha raggiunto la lunghezza massima ed è incompleto.',
       !demo && !limitReached(bot, now) && limitReached(after, now) && LIMIT_TEXT,
@@ -333,13 +362,15 @@ async function work(
         sources: result.sources,
         ...(set.length && { reminders: set }),
         ...(notices.length && { notice: notices.join(' ') }),
-        usage: result.usage,
+        ...(result.steps.length && { steps: result.steps }),
+        usage,
         cost,
       },
       !quiet,
     );
   } catch (e) {
     if (!findBot(id)) return void live.delete(id);
+    if (cost) patchBot(id, (b) => pay(b, Date.now()));
     const error =
       e instanceof NotReady ? { code: e.code, message: e.message, provider: bot.provider } : toAppError(e, bot.provider);
 
