@@ -68,72 +68,75 @@ const NO = 'Manca un caso.\n\nVERDETTO: NON CONCORDO';
 const reply = (over: Partial<Record<CodeStep['kind'], Reply>> = {}) => (c: Call): Reply =>
   over[c.kind] ?? (c.kind === 'agree' || c.kind === 'review' ? YES : `testo ${c.kind} ${c.provider}`);
 
-describe('di norma lavora uno solo', () => {
-  it('uno realizza e l’altro controlla: due interventi', async () => {
+describe('anche un lavoro piccolo si divide', () => {
+  it('uno fa la modifica, l’altro la completa e la unisce, il primo controlla', async () => {
     const { calls, flow, task, error } = await play(reply(), { split: SOLO });
     expect(error).toBeUndefined();
-    expect(flow).toEqual(['anthropic:work', 'openai:review']);
-    expect(calls.map((c) => c.access)).toEqual(['edit', 'read']);
-    expect(calls[1].model).toBe('gpt-6.2-sol');
+    expect(flow).toEqual(['anthropic:work', 'openai:join', 'anthropic:review']);
+    expect(calls.map((c) => c.access)).toEqual(['edit', 'edit', 'read']);
     // Chi ha preparato il prompt lo conosce già, l'altro lo riceve intero.
     expect(calls[0].prompt).toContain(KNOWN);
     expect(calls[0].prompt).not.toContain('Sistema il login');
     expect(calls[1].prompt).toContain('Sistema il login');
     expect(calls[1].prompt).toContain('testo work anthropic');
-    expect(calls[1].prompt).toContain('login.ts');
-    expect(task.cost).toBe(1);
+    expect(calls[1].prompt).toContain('Poi unisci il lavoro');
+    expect(calls[2].prompt).toContain('login.ts');
+    expect(task.cost).toBe(1.5);
     expect(task.steps!.at(-1)).toMatchObject({ status: 'done', agrees: true });
     expect(task.items.at(-1)).toMatchObject({ text: 'Tutto bene.' });
     // I due agenti usano gli stessi numeri per i passaggi: non devono sovrascriversi.
     expect(new Set(task.items.map((i) => i.id)).size).toBe(task.items.length);
   });
 
-  it('chi controlla senza aver lavorato riparte da zero, con il modello equilibrato', async () => {
-    const config: CodeConfig = { ...CONFIG, partner: { model: 'gpt-6.3-astra', effort: 'high' } };
-    const { calls } = await play(reply({ review: NO }), { split: SOLO, config });
-    expect(calls.map((c) => [c.kind, c.model, c.fresh])).toEqual([
-      ['work', 'claude-opus-5-6', undefined],
-      ['review', 'gpt-6.2-sol', true],
-      ['fix', 'claude-opus-5-6', undefined],
-    ]);
-    // Chi ha già lavorato tiene ricordi e modello: rileggerli costa poco.
-    const both = await play(reply(), { split: BOTH, config });
-    expect(both.calls.filter((c) => c.fresh)).toEqual([]);
+  it('chi ha già lavorato controlla con i suoi ricordi e il suo modello', async () => {
+    const { calls } = await play(reply(), { split: SOLO });
+    expect(calls.filter((c) => c.fresh)).toEqual([]);
+    expect(calls[2].model).toBe('claude-opus-5-6');
   });
 
-  it('senza una divisione chiara non spende altri giri', async () => {
-    expect((await play(reply())).flow).toEqual(['anthropic:work', 'openai:review']);
+  it('senza una divisione chiara si divide comunque, senza altri giri', async () => {
+    expect((await play(reply())).flow).toEqual(['anthropic:work', 'openai:join', 'anthropic:review']);
   });
 
-  it('può affidare tutto all’altro', async () => {
+  it('può cominciare l’altro', async () => {
     const { flow, calls } = await play(reply(), { split: plan([['Codex', 'tutto', ['login.ts']]]) });
-    expect(flow).toEqual(['openai:work', 'anthropic:review']);
+    expect(flow).toEqual(['openai:work', 'anthropic:join', 'openai:review']);
     expect(calls[0].prompt).toContain('Sistema il login');
+  });
+
+  it('nel cloud unisce sempre chi coordina', async () => {
+    const { flow } = await play(reply(), { split: SOLO, config: { ...CONFIG, cloud: { base: 'main' } } });
+    expect(flow).toEqual(['anthropic:work', 'openai:work', 'anthropic:join', 'openai:review']);
   });
 
   it('corregge una volta sola, poi si ferma', async () => {
     const { flow, calls, task } = await play(reply({ review: NO }), { split: SOLO });
-    expect(flow).toEqual(['anthropic:work', 'openai:review', 'anthropic:fix']);
-    expect(calls[2].prompt).toContain('Manca un caso.');
-    expect(calls[2].access).toBe('edit');
+    expect(flow).toEqual(['anthropic:work', 'openai:join', 'anthropic:review', 'openai:fix']);
+    expect(calls[3].prompt).toContain('Manca un caso.');
+    expect(calls[3].access).toBe('edit');
     expect(task.notices).toEqual([]);
   });
 
   it('salta il controllo solo per un ritocco davvero piccolo', async () => {
     const tiny = plan([['Claude', 'un testo', ['login.ts']]], null, false);
     const small = await play(reply(), { split: tiny });
-    expect(small.flow).toEqual(['anthropic:work']);
-    expect(small.task.notices[0]).toMatch(/modifica piccola.*Codex non l’ha controllata/);
+    expect(small.flow).toEqual(['anthropic:work', 'openai:join']);
+    expect(small.task.notices[0]).toMatch(/modifica piccola/);
+    const apart = plan([['Claude', 'a', ['a.ts']], ['Codex', 'b', ['b.ts']]], null, false);
+    expect((await play(reply(), { split: apart })).flow).toEqual(['anthropic:work', 'openai:work', 'anthropic:join']);
     // Lo dicono le righe cambiate, non chi le ha scritte.
     let n = 0;
     const big = await play(reply(), { split: tiny, git: () => (n++ ? `--- a\n+++ b\n${'+riga\n'.repeat(61)}` : '') });
-    expect(big.flow).toEqual(['anthropic:work', 'openai:review']);
+    expect(big.flow).toEqual(['anthropic:work', 'openai:join', 'anthropic:review']);
     // Se nella cartella c'erano già altre modifiche contano solo quelle di adesso.
-    expect((await play(reply(), { split: tiny, git: '+x\n'.repeat(50) })).flow).toHaveLength(1);
+    expect((await play(reply(), { split: tiny, git: '+x\n'.repeat(50) })).flow).toHaveLength(2);
   });
 
-  it('non controlla se nessun file è cambiato', async () => {
-    expect((await play(() => 'È una domanda.', { split: plan([]), edits: false, git: 'uguale' })).flow).toEqual(['anthropic:work']);
+  it('a una domanda rispondono insieme, a un saluto uno solo', async () => {
+    const ask = await play((c) => `risposta ${c.kind}`, { split: plan([]), edits: false, git: 'uguale' });
+    expect(ask.flow).toEqual(['openai:plan', 'anthropic:work']);
+    expect(ask.calls[1].prompt).toContain('risposta plan');
+    expect((await play(() => 'Prego!', { split: plan([], null, false), edits: false, git: 'uguale' })).flow).toEqual(['anthropic:work']);
   });
 
   it('organizzare e controllare non usano lo sforzo più alto', async () => {
@@ -141,10 +144,10 @@ describe('di norma lavora uno solo', () => {
     await play(reply({ review: NO }), { split: SOLO, config: { ...CONFIG, partner: { model: 'gpt-6.2-sol', effort: 'max' } } }).then(({ task }) =>
       efforts.push(...task.steps!.map((s) => `${s.kind}:${s.effort}`)),
     );
-    expect(efforts).toEqual(['work:high', 'review:medium', 'fix:high']);
+    expect(efforts).toEqual(['work:high', 'join:max', 'review:medium', 'fix:max']);
   });
 
-  it('in sola lettura chiede un parere solo se serve', async () => {
+  it('in sola lettura rispondono insieme, tranne a un saluto', async () => {
     const config: CodeConfig = { ...CONFIG, access: 'read' };
     const one = await play(reply(), { config, split: plan([]) });
     expect(one.flow).toEqual(['anthropic:answer']);
@@ -153,19 +156,20 @@ describe('di norma lavora uno solo', () => {
     expect(two.calls[0].prompt).toContain('se il login è sicuro');
     expect(two.calls[1].prompt).toContain('testo plan openai');
     expect(two.calls.every((c) => c.access === 'read')).toBe(true);
+    expect((await play(reply(), { config })).flow).toEqual(['openai:plan', 'anthropic:answer']);
   });
 
   it('si ferma se serve l’utente', async () => {
     const key = new CouncilError(appError('invalid_key', 'anthropic'));
     const { error, flow } = await play(() => key, { split: SOLO });
     expect(error?.app.code).toBe('invalid_key');
-    expect(flow).toHaveLength(1);
+    expect(flow).toEqual(['anthropic:work', 'openai:work']);
   });
 
   it('se il controllo non riesce tiene il lavoro e avvisa', async () => {
-    const { error, task } = await play((c) => (c.kind === 'review' ? new CouncilError(appError('no_credit', 'openai')) : 'ok'));
+    const { error, task } = await play((c) => (c.kind === 'review' ? new CouncilError(appError('no_credit', 'anthropic')) : 'ok'));
     expect(error).toBeUndefined();
-    expect(task.notices[0]).toMatch(/Codex non l’ha controllato/);
+    expect(task.notices[0]).toMatch(/Claude Agent non l’ha controllato/);
   });
 
   it('si interrompe senza avviare altri interventi', async () => {
@@ -176,7 +180,7 @@ describe('di norma lavora uno solo', () => {
   });
 });
 
-describe('un lavoro grande si divide', () => {
+describe('parti separate', () => {
   const FLOW = ['openai:agree', 'anthropic:work', 'openai:work', 'anthropic:join', 'openai:review'];
 
   it('l’altro approva, ognuno fa la sua parte, uno unisce e l’altro controlla', async () => {
@@ -214,20 +218,20 @@ describe('un lavoro grande si divide', () => {
         },
         { split },
       );
-      return { max, order: flow.filter((f) => f.endsWith('work')), second: calls.filter((c) => c.kind === 'work')[1] };
+      return { max, order: flow.filter((f) => f.endsWith('work')), second: calls.filter((c) => c.kind === 'work' || c.kind === 'join')[1] };
     };
     expect((await together(BOTH)).max).toBe(2);
     const shared = await together(plan([['Claude', 'a', ['src']], ['Codex', 'b', ['src/b.ts']]]));
-    expect(shared).toMatchObject({ max: 1, order: ['anthropic:work', 'openai:work'] });
+    expect(shared).toMatchObject({ max: 1, order: ['anthropic:work'] });
     const waiting = await together(plan([['Claude', 'a', ['a.ts']], ['Codex', 'b', ['b.ts']]], 'Codex'));
-    expect(waiting).toMatchObject({ max: 1, order: ['openai:work', 'anthropic:work'], second: { avoid: [] } });
+    expect(waiting).toMatchObject({ max: 1, order: ['openai:work'], second: { avoid: [] } });
     expect(waiting.second.prompt).toContain('fatto openai');
     expect((await together(plan([['Claude', 'a'], ['Codex', 'b', ['b.ts']]]))).max).toBe(1);
   });
 
   it('se l’altro non è d’accordo il piano cambia, una volta sola', async () => {
     const { flow, calls, task } = await play(reply({ agree: NO, split: SOLO }), { split: BOTH });
-    expect(flow).toEqual(['openai:agree', 'anthropic:split', 'anthropic:work', 'openai:review']);
+    expect(flow).toEqual(['openai:agree', 'anthropic:split', 'anthropic:work', 'openai:join', 'anthropic:review']);
     expect(calls[1].prompt).toContain('Manca un caso.');
     expect(calls[2].prompt).toContain('Il piano.');
     expect(task.items.some((i) => 'text' in i && i.text.includes('divisione'))).toBe(false);

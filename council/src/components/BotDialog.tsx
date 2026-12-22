@@ -429,8 +429,7 @@ export function BotDialog({
           />
           {c.partner && (
             <p className="mt-2.5 text-[15px] text-muted">
-              Uno prepara la risposta e l’altro la controlla. Ai messaggi semplici risponde uno solo, per{' '}
-              {plan ? 'non consumare gli abbonamenti' : 'spendere meno'}.
+              Si dividono il lavoro, ricerche comprese, e uno unisce le due parti. A un saluto o a un promemoria risponde uno solo.
             </p>
           )}
           <MissingNotice user={user} team={team} className="mt-3" />

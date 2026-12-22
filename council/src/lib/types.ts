@@ -36,7 +36,7 @@ export type StepRole =
   | 'critique' // fase 2: critica della proposta altrui
   | 'review' // fase 2, avvocato del diavolo: verdetto
   | 'revision' // fase 2, avvocato del diavolo: proposta corretta
-  | 'quick' // fase 1, lavoro diviso: il modello più leggero risponde se la domanda è facile
+  | 'quick' // non si usa più: resta per leggere le conversazioni salvate
   | 'split' // fase 1, lavoro diviso: piano comune con le parti di ognuno
   | 'agree' // fase 1, lavoro diviso: l'altro lo approva o chiede modifiche
   | 'part' // fase 2, lavoro diviso: la parte di uno dei due

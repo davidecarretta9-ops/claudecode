@@ -231,12 +231,15 @@ const VERDICT: Partial<Record<CodeStep['kind'], [yes: string, no: string]>> = {
 /** Interventi che finiscono con il resoconto per l'utente. */
 const REPORTS = new Set<CodeStep['kind']>(['work', 'join', 'answer', 'fix']);
 
+/** Interventi che svolgono una parte del piano. */
+const DOES = new Set<CodeStep['kind']>(['work', 'join']);
+
 /** Il lavoro a due, come una chat. Alla fine si chiude e resta il resoconto per l'utente. */
 function Together({ task, steps, onOpen }: { task: CodeTask; steps: CodeStep[]; onOpen: () => void }) {
   const running = task.status === 'running';
   const now = useNow(running);
   const itemsOf = (s: CodeStep) => task.items.filter((i) => i.step === s.id);
-  const last = running ? undefined : steps.findLast((s) => REPORTS.has(s.kind) && !s.split && s.status === 'done');
+  const last = running ? undefined : steps.findLast((s) => REPORTS.has(s.kind) && (s.kind === 'join' || !s.split) && s.status === 'done');
   const report = last && message(itemsOf(last))?.text;
   const busy = steps.filter((s) => s.status === 'running');
   const elapsed = formatDuration(task.ms ?? now - task.createdAt);
@@ -300,14 +303,14 @@ function Said({
     <Message
       provider={s.provider}
       name={AGENT_NAME[s.provider]}
-      about={s.kind === 'work' && s.split ? 'fa la sua parte' : ABOUT[s.kind]}
+      about={s.split && s.kind === 'work' ? 'fa la sua parte' : s.split && s.kind === 'join' ? 'fa la sua parte e unisce il lavoro' : ABOUT[s.kind]}
       at={running ? undefined : s.startedAt + (s.ms ?? 0)}
       live={live}
       typing={running && !text && !paused}
       verdict={verdict && s.status === 'done' ? { agrees: !!s.agrees, text: verdict[s.agrees ? 0 : 1] } : undefined}
       error={s.status === 'error' ? 'Non è riuscito a finire.' : undefined}
     >
-      {s.kind === 'work' && s.split && <PartList split={{ parts: partsOf(s.split, s.provider) }} className="mb-2 font-medium" />}
+      {DOES.has(s.kind) && s.split && <PartList split={{ parts: partsOf(s.split, s.provider) }} className="mb-2 font-medium" />}
       {links.length > 0 && <Items items={links} onOpen={onOpen} />}
       {doing && <p className="truncate text-muted">{doing}</p>}
       {below ? (
@@ -319,7 +322,7 @@ function Said({
           </Clamp>
         )
       )}
-      {s.kind !== 'work' && isShared(s.split ?? null) && <PartList split={s.split!} names={AGENT_NAME} className="mt-3 border-t border-line pt-3 pb-1" />}
+      {!DOES.has(s.kind) && isShared(s.split ?? null) && <PartList split={s.split!} names={AGENT_NAME} className="mt-3 border-t border-line pt-3 pb-1" />}
       {acts.length > 0 && <Acts items={acts} onOpen={onOpen} />}
       {s.status === 'done' && !text && !below && !acts.length && <p className="text-muted">Fatto.</p>}
     </Message>

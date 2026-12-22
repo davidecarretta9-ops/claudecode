@@ -25,7 +25,7 @@ import { COMPANY_NAME, quickModel } from '@/lib/catalog';
 import type { ErrorCode, Provider, Usage } from '@/lib/types';
 import { botSystem, checkTask, introTask, PASS, reminderTask, replyTask, scoutTask, withFindings, wokeUp } from './bot-prompts';
 import { liveBotCaller, type BotCall, type BotCaller } from './bot-providers';
-import { answerTogether, reviewerOf } from './bot-together';
+import { answerTogether, type Voice } from './bot-together';
 import {
   countUnread,
   deleteBot,
@@ -307,23 +307,23 @@ async function work(
     }
     if (paid && limitReached(bot, startedAt)) throw new NotReady('stopped', LIMIT_TEXT);
 
-    /** Se l'utente ha chiesto lui il controllo, o vuole uno sforzo alto, risponde subito il modello scelto. */
-    const light = demo || kind === 'reminder' || opts.asked ? null : quickModel(bot.provider, bot.model, bot.effort);
+    /** Con un modello solo prova prima quello più leggero, tranne se l'utente ha chiesto lui il controllo o vuole uno sforzo alto. In due si dividono il lavoro. */
+    const light = demo || (bot.partner && kind !== 'intro') || kind === 'reminder' || opts.asked ? null : quickModel(bot.provider, bot.model, bot.effort);
 
     const speak = async (
       stage: BotStep['kind'] | undefined,
       provider: Provider,
       messages: BotCall['messages'],
       signal: AbortSignal,
+      { web, ...solo }: Voice = soloBot(bot, provider),
     ) => {
-      const solo = stage === 'review' ? reviewerOf(bot, provider) : stage === 'scout' ? { model: light!, effort: 'low' as const } : soloBot(bot, provider);
       const r = await callers[provider]!({
         stage,
         provider,
         ...solo,
         system: botSystem(bot),
         messages,
-        web: bot.web && kind !== 'intro',
+        web: bot.web && kind !== 'intro' && web !== false,
         timezone: bot.timezone,
         signal,
         onSearch: (query) => {
@@ -347,12 +347,12 @@ async function work(
     const { signal } = job.abort;
     const full = async (task: string) =>
       bot.partner && kind !== 'intro'
-        ? await answerTogether({ bot, kind, history, task, parts, signal, speak, onStage: (doing) => (job.doing = doing) })
+        ? await answerTogether({ bot, kind, routine: kind === 'check' && !opts.asked, history, task, parts, signal, speak, onStage: (doing) => (job.doing = doing) })
         : { ...(await speak(undefined, bot.provider, [...history, { role: 'user', content: task, parts }], signal)), steps: [], notices: [] };
 
     /** Prima prova il modello più leggero: molti messaggi e quasi tutti i controlli finiscono qui. */
     const tried = light
-      ? await speak('scout', bot.provider, [...history, { role: 'user', content: kind === 'intro' ? task : scoutTask(task, kind === 'check'), parts }], signal).catch((e) => {
+      ? await speak('scout', bot.provider, [...history, { role: 'user', content: kind === 'intro' ? task : scoutTask(task, kind === 'check'), parts }], signal, { model: light, effort: 'low' }).catch((e) => {
           if (signal.aborted) throw e;
           return null;
         })

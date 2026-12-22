@@ -1,6 +1,6 @@
 import { AGENT_NAME, clip, countLines, soloConfig, type CodeConfig, type CodeItem, type CodeStep } from '@/lib/code';
 import { lightEffort, lightModel, otherProvider } from '@/lib/catalog';
-import { covers, filesOf, isShared, parseSplit, partsOf, turnOrder, withoutSplit, type Split } from '@/lib/split';
+import { covers, evenSplit, filesOf, isShared, parseSplit, partsOf, turnOrder, withoutSplit, type Split } from '@/lib/split';
 import { parseVerdict } from '@/lib/turn';
 import type { AppError, Provider, Usage } from '@/lib/types';
 import type { Agent, StageCall } from './code-agents';
@@ -10,6 +10,8 @@ import { addUsage } from '@/lib/tokens';
 import { inside, recordStep } from './code-step';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
 
+/** La parte di chi aiuta a rispondere, se non è stata decisa. */
+const QUESTION = 'Cosa serve per rispondere bene, e dove è facile sbagliare';
 /** Una modifica entro questo numero di righe può restare senza controllo, se chi l'ha organizzata pensa che non serva. */
 const TINY = 60;
 /** Righe di modifiche date a chi controlla, in caratteri: il resto lo trova nei file. */
@@ -37,14 +39,13 @@ interface Outcome {
 }
 
 /**
- * Claude Agent e Codex insieme, spendendo il meno possibile. Chi ha preparato il prompt ha già
- * deciso come organizzarsi:
+ * Claude Agent e Codex insieme. Chi ha preparato il prompt ha già proposto come dividersi:
  *
- *   un lavoro normale   lo fa uno solo, l'altro lo controlla e, se serve, il primo corregge
- *   un ritocco          lo fa uno solo, senza controllo
- *   un lavoro grande    l'altro approva la divisione, ognuno fa la sua parte (nello stesso momento se
- *                       i file sono diversi), chi coordina le unisce e l'altro controlla
- *   una domanda         risponde uno solo, sentendo l'altro se il dubbio è serio
+ *   un lavoro     l'altro approva la divisione, ognuno fa la sua parte (nello stesso momento se i file
+ *                 sono diversi), uno le unisce e l'altro controlla
+ *   se è piccolo  si salta l'approvazione e, se le righe sono poche, anche il controllo
+ *   a turno       chi finisce per ultimo parte dal lavoro dell'altro, quindi lo unisce anche
+ *   una domanda   uno dà il suo parere, l'altro risponde
  */
 export async function workTogether({ config, brief, signal, run, emit, ask, changes }: Deps): Promise<void> {
   const writer = config.provider;
@@ -155,25 +156,34 @@ export async function workTogether({ config, brief, signal, run, emit, ask, chan
     partsOf(split, p).map((x) => (x.files ? `${x.title}\n  ${x.files.join(', ')}` : x.title));
 
   if (readOnly) {
-    const points = brief.split ? partsOf(brief.split, partner).map((p) => p.title) : [];
+    const own = brief.split ? partsOf(brief.split, partner).map((p) => p.title) : [];
+    // Solo se chi prepara ha detto che basta una frase risponde uno solo.
+    const points = own.length || brief.split?.parts.length === 0 ? own : [QUESTION];
     const opinion = points.length ? await act('plan', partner, prompts.opinion(requestFor(partner), points, writer), { tolerant: true }) : null;
     if (points.length && !opinion) emit({ type: 'notice', text: `${lastError!.message} Manca il parere di ${AGENT_NAME[partner]}.` });
     if (!(await act('answer', writer, prompts.answer(requestFor(writer), opinion?.text, partner, !!points.length)))) throw new CouncilError(lastError!);
     return;
   }
 
-  /** Come si dividono il lavoro. Se non si è capito, lo fa tutto chi coordina: un altro giro costerebbe di più. */
-  let split = brief.split;
+  /** Se tutto è finito a uno solo, o non si è capito, si divide comunque: prima la modifica, poi chi la completa e la prova. */
+  const inTwo = (s?: Split): Split => {
+    if (isShared(s ?? null)) return s!;
+    const first = s?.parts[0]?.provider ?? writer;
+    const even = evenSplit(first, s?.parts.map((p) => p.title).join('; ') || 'Fare la modifica', 'Completare i casi particolari e provare il risultato');
+    return { ...even, first, ...(s?.check === false && { check: false as const }) };
+  };
+  const question = brief.split?.parts.length === 0;
+  let split = question ? undefined : inTwo(brief.split);
   /** Cosa è cambiato rispetto al prompt preparato, dopo le osservazioni dell'altro. */
   let changed = '';
-  if (isShared(split ?? null)) {
+  if (split && isShared(brief.split ?? null) && split.check !== false) {
     const proposer = brief.by!;
     const judge = otherProvider(proposer);
     const opinion = await act('agree', judge, prompts.agree(requestFor(judge), split!, proposer), { tolerant: true });
     if (!opinion) emit({ type: 'notice', text: `${lastError!.message} ${AGENT_NAME[judge]} non ha potuto dire la sua sul piano.` });
     else if (!opinion.agrees) {
       const final = await act('split', proposer, prompts.resplit(opinion.text, judge), { tolerant: true });
-      if (final?.split) ({ split, text: changed } = { split: final.split, text: final.text });
+      if (final?.split?.parts.length) ({ split, text: changed } = { split: inTwo(final.split), text: final.text });
     }
   }
   const before = await changes();
@@ -182,12 +192,11 @@ export async function workTogether({ config, brief, signal, run, emit, ask, chan
   let items: CodeItem[];
   let summary: string;
 
-  /** Fa tutto uno solo. */
+  /** Una domanda, oppure l'altro non ha il permesso di modificare i file. */
   async function alone(): Promise<Outcome> {
-    // Chi ha preparato il prompt può affidare tutto all'altro.
-    if (split?.parts[0]?.provider === partner && !isShared(split) && (await mayWrite(partner, describeParts(split, partner)))) lead = partner;
-    const request = [requestFor(lead), changed].filter(Boolean).join('\n\n');
-    const done = await act('work', lead, prompts.work(request));
+    const opinion =
+      question && brief.split?.check !== false ? await act('plan', partner, prompts.opinion(requestFor(partner), [QUESTION], writer), { tolerant: true }) : null;
+    const done = await act('work', writer, prompts.work([requestFor(writer), changed].filter(Boolean).join('\n\n'), opinion?.text));
     if (!done) throw new CouncilError(lastError!);
     return done;
   }
@@ -195,18 +204,24 @@ export async function workTogether({ config, brief, signal, run, emit, ask, chan
   /** Ognuno fa la sua parte, poi chi coordina le unisce. */
   async function divided(split: Split): Promise<Outcome> {
     const first = turnOrder(split, writer);
-    const doPart = (p: Provider, turn: 'together' | 'first' | 'second', summary?: string) => {
+    const doPart = (p: Provider, turn: 'together' | 'first' | 'second', summary?: string, closes = false) => {
       const q = otherProvider(p);
       const mine = filesOf(split, p);
       // Se lavorano a turno un file può passare di mano.
       const avoid = turn === 'together' ? filesOf(split, q).filter((f) => !covers(mine, f)) : [];
-      return act('work', p, prompts.part(requestFor(p), changed, split, p, q, { turn, summary }), { tolerant: true, avoid, part: split });
+      return act(closes ? 'join' : 'work', p, prompts.part(requestFor(p), changed, split, p, q, { turn, summary, closes }), { tolerant: true, avoid, part: split });
     };
     const done: Partial<Record<Provider, Outcome | null>> = {};
     if (first) {
       const second = otherProvider(first);
       done[first] = await doPart(first, 'first');
-      done[second] = await doPart(second, 'second', done[first]?.text);
+      // Chi viene dopo ha già davanti tutto il lavoro: lo unisce lui. Nel cloud invece i rami li unisce chi coordina.
+      const closes = !!done[first] && !config.cloud;
+      const last = (done[second] = await doPart(second, 'second', done[first]?.text, closes));
+      if (closes && last) {
+        lead = second;
+        return { ...last, items: [...done[first]!.items, ...last.items] };
+      }
     } else [done[writer], done[partner]] = await both(doPart(writer, 'together'), doPart(partner, 'together'));
 
     if (!done[writer] && !done[partner]) throw new CouncilError(lastError!);
@@ -229,7 +244,7 @@ export async function workTogether({ config, brief, signal, run, emit, ask, chan
     return { ...joined, items: [...made, ...joined.items] };
   }
 
-  if (split && isShared(split)) {
+  if (split) {
     if (await mayWrite(partner, describeParts(split, partner))) ({ items, text: summary } = await divided(split));
     else {
       emit({ type: 'notice', text: `${AGENT_NAME[partner]} non ha il permesso di modificare i file: fa tutto ${AGENT_NAME[writer]}.` });
@@ -245,8 +260,8 @@ export async function workTogether({ config, brief, signal, run, emit, ask, chan
   if (!touched) return; // era una domanda: non c'è nulla da controllare
 
   const lines = size(items, before === '' ? now : null);
-  if (split?.check === false && !isShared(split) && lines !== null && lines <= TINY) {
-    emit({ type: 'notice', text: `È una modifica piccola: per risparmiare, ${AGENT_NAME[reviewer]} non l’ha controllata.` });
+  if (split?.check === false && lines !== null && lines <= TINY) {
+    emit({ type: 'notice', text: 'È una modifica piccola: per risparmiare non c’è stato un controllo finale.' });
     return;
   }
 

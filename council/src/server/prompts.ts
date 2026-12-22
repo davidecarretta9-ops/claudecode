@@ -88,39 +88,27 @@ ${task(`Fase 2, correzione. Hai scritto tu la proposta, l'altro modello l'ha cri
 
 const FORMAT = `Chiudi con questo blocco, scritto esattamente in questo formato:
 <divisione>
-{"parti": [{"chi": "ChatGPT", "cosa": "descrizione breve"}, {"chi": "Claude", "cosa": "descrizione breve"}], "prima": null}
+{"parti": [{"chi": "ChatGPT", "cosa": "descrizione breve"}, {"chi": "Claude", "cosa": "descrizione breve"}], "prima": null, "controllo": false}
 </divisione>
 - "cosa" la legge anche l'utente: una frase semplice, nella sua lingua.
-- "prima" è null se potete lavorare nello stesso momento. Scrivi "ChatGPT" o "Claude" solo se l'altro non può cominciare senza quella parte.`;
+- "prima" è null se potete lavorare nello stesso momento. Scrivi "ChatGPT" o "Claude" solo se l'altro non può cominciare senza quella parte.
+- "controllo" è true solo se sbagliare è facile o costa caro: calcoli lunghi, codice non banale, salute, soldi, leggi.`;
 
 const HOW = `Come dividere:
 - parti indipendenti e di peso simile, che insieme coprono tutta la domanda senza sovrapporsi;
 - se una parte dipende da una scelta comune (ipotesi, nomi, unità, struttura), decidila qui, così nessuno deve aspettare;
+- se la domanda è piccola, uno risponde e l'altro cerca verifiche, casi particolari o alternative che l'utente non ha considerato;
 - affida ogni parte a chi la può fare meglio.`;
 
-/** Il modello leggero passa la mano. */
-export const PASS = /<passa\s*\/?>/i;
-
-export const quick = () =>
-  task(`Sei il modello più veloce ed economico. Rispondi tu solo se la domanda è facile e sei sicuro della risposta: saluti, traduzioni, correzioni, riscritture, riassunti di un testo che hai, definizioni, fatti molto noti, conti semplici, consigli quotidiani, comandi o codice di poche righe.
-Negli altri casi scrivi soltanto <passa/> e nient'altro: risponderà un modello più capace. Passa sempre se servono ragionamenti a più passaggi, calcoli lunghi, codice vero, testi lunghi, dati recenti, salute, soldi, leggi o scelte importanti. Nel dubbio passa.
-Se rispondi, scrivi la risposta definitiva per l'utente:
-${ANSWER}`);
-
 export const split = (me: Provider, other: Provider) =>
-  task(`Fase 1. Tu sei ${PROVIDER_NAME[me]}, l'altro modello è ${PROVIDER_NAME[other]}. Ogni passaggio consuma l'abbonamento dell'utente: usate la strada più corta che dà una buona risposta.
-
-Di norma rispondi tu, subito. Scrivi la risposta definitiva per l'utente, senza parlare del piano o dell'altro modello:
-${ANSWER}
-Poi chiudi con questo blocco:
-<divisione>
-{"parti": [], "pronta": true, "controllo": false}
-</divisione>
-Scrivi "controllo": true solo se sbagliare è facile o costa caro, per esempio calcoli lunghi, codice non banale, salute, soldi, leggi o fatti di cui non sei sicuro: ${PROVIDER_NAME[other]} controllerà la risposta prima dell'utente.
-
-Dividete il lavoro solo se la domanda ha due parti grandi e indipendenti, che richiedono entrambe un lavoro vero. In quel caso non scrivere la soluzione, ma un piano di poche righe: come interpreti la richiesta, quali vincoli contano e le scelte comuni a tutti e due. ${MESSAGE}
+  task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}, l'altro modello è ${PROVIDER_NAME[other]}. Il lavoro si divide sempre: tutti e due dovete avere una parte vera. Proponi il piano all'altro, senza scrivere la soluzione: in al massimo 4 righe, come interpreti la richiesta, quali vincoli contano e le scelte comuni a tutti e due. ${MESSAGE}
 ${HOW}
-${FORMAT}`);
+${FORMAT}
+
+Unica eccezione: se non c'è nulla da dividere, cioè per un saluto, un ringraziamento o una risposta che sta in una frase, rispondi subito all'utente senza parlare del piano o dell'altro modello, e chiudi invece con:
+<divisione>
+{"parti": [], "pronta": true}
+</divisione>`);
 
 const list = (s: Split) =>
   [
@@ -157,27 +145,16 @@ ${done ? `${block('parte', done)}\n\n` : ''}${task(`Fase 2, lavoro diviso. ${
 ${partsOf(s, who).map((p) => `- ${p.title}`).join('\n')}
 ${done ? "Sopra trovi la parte già finita: parti da lì e non ripeterla.\n" : ''}Scrivila con i soli passaggi, calcoli o codice che servono all'utente. Rispetta le scelte comuni del piano, perché le due parti verranno unite. Alla fine segnala in una riga ciò di cui sei meno sicuro. Vai dritto al contenuto, senza introduzioni.`)}`;
 
-/** Tutto a uno solo: non c'è un piano da rispettare. */
-export const whole = () =>
-  task(`Fase 2, risposta. Il lavoro è affidato tutto a te. Scrivi direttamente la risposta definitiva per l'utente: l'altro modello la controllerà e, se va bene, arriverà così com'è.
-${ANSWER}`);
+export const check = (theirs: string, own: string) =>
+  `${block('parte', own, ' autore="tu"')}
 
-export const check = (theirs: string, own?: string) =>
-  `${own ? `${block('parte', own, ' autore="tu"')}\n\n` : ''}${block('parte', theirs, ' autore="altro modello"')}
+${block('parte', theirs, ' autore="altro modello"')}
 
-${task(`Fase 2, controllo. Controlla la parte dell'altro modello${own ? ' e che vada d’accordo con la tua' : ''}.
+${task(`Fase 2, controllo. Controlla la parte dell'altro modello e che vada d’accordo con la tua.
 - Errori: cosa è sbagliato, con la prova o un controesempio, e come correggerlo.
-- Lacune: cosa manca e perché conta.${own ? '\n- Contrasti: dove le due parti non si incastrano.' : ''}
-Una o due righe per punto. Salta i punti vuoti. Se va tutto bene, dillo in una frase. Non riscrivere la parte e non segnalare questioni di stile. ${MESSAGE}${
-  own
-    ? ''
-    : `
-
-Chiudi con una riga finale scritta esattamente così:
-VERDETTO: CONCORDO
-se la risposta può arrivare all'utente così com'è, altrimenti:
-VERDETTO: NON CONCORDO`
-}`)}`;
+- Lacune: cosa manca e perché conta.
+- Contrasti: dove le due parti non si incastrano.
+Una o due righe per punto. Salta i punti vuoti. Se va tutto bene, dillo in una frase. Non riscrivere la parte e non segnalare questioni di stile. ${MESSAGE}`)}`;
 
 export type Material = { tag: 'proposta' | 'critica' | 'parte'; text: string };
 

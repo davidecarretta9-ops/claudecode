@@ -415,15 +415,18 @@ function Steps({ steps, onOpen }: { steps: BotStep[]; onOpen: () => void }) {
 
 const ABOUT: Record<BotStep['kind'], string> = {
   scout: '',
+  split: 'propone come dividersi il lavoro',
+  part: 'fa la sua parte',
   draft: 'propone una risposta',
-  final: 'confronta le risposte',
+  final: 'unisce le due parti',
   review: 'controlla',
   fix: 'corregge',
 };
 
 function happened(s: BotStep): string {
   if (s.kind === 'draft') return 'ha preparato la risposta';
-  if (s.kind === 'final') return 'ha confrontato le risposte e scritto quella finale';
+  if (s.kind === 'part') return 'non è riuscito a fare la sua parte';
+  if (s.kind === 'final') return 'ha unito le due parti nella risposta';
   if (s.kind === 'fix') return s.failed ? 'non è riuscito a correggere' : 'ha corretto la risposta';
   return s.failed ? 'non è riuscito a controllare' : s.agrees ? 'ha controllato: va bene' : 'ha controllato: c’è da correggere';
 }

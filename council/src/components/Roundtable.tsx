@@ -17,7 +17,7 @@ const ABOUT: Record<StepRole, string> = {
   revision: 'corregge la proposta',
   synthesis: '',
   quick: 'prova con il modello più leggero',
-  split: 'propone come fare',
+  split: 'propone come dividersi il lavoro',
   agree: 'valuta il piano',
   part: 'risponde',
   check: 'controlla',
@@ -25,7 +25,7 @@ const ABOUT: Record<StepRole, string> = {
 
 const STATUS = {
   discussion: ['Ognuno prepara la sua proposta', 'Si confrontano', 'Preparano la risposta finale'],
-  divided: ['Decidono come rispondere', 'Rispondono e si controllano', 'Preparano la risposta finale'],
+  divided: ['Decidono come dividersi il lavoro', 'Ognuno fa la sua parte', 'Preparano la risposta finale'],
 };
 
 /** Interventi in cui un modello risponde all'altro con un verdetto. */

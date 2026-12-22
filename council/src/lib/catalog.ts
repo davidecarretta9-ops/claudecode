@@ -175,7 +175,7 @@ export const MODES: { id: Mode; label: string; hint: string }[] = [
   {
     id: 'split',
     label: 'Lavoro diviso',
-    hint: 'Il più economico. Alle domande facili risponde il modello più leggero, alle altre quelli scelti qui sopra. Con sforzo Alto rispondono sempre loro.',
+    hint: 'Fanno un piano insieme, ognuno risolve la sua parte nello stesso momento e poi le uniscono. A un saluto risponde uno solo.',
   },
   {
     id: 'debate',

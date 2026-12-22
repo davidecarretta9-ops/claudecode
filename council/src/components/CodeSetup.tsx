@@ -36,7 +36,7 @@ const newPartner = (lead: Provider): NonNullable<CodeConfig['partner']> => ({
 
 const crewOf = (c: CodeConfig) => (c.partner ? 'both' : c.provider);
 const CREW = [
-  { id: 'both', name: 'Insieme', hint: 'Si organizzano per spendere meno' },
+  { id: 'both', name: 'Insieme', hint: 'Si dividono sempre il lavoro' },
   { id: 'anthropic', name: 'Solo Claude Agent', hint: AGENT_HINT.anthropic },
   { id: 'openai', name: 'Solo Codex', hint: AGENT_HINT.openai },
 ] as const;
@@ -199,8 +199,8 @@ export function CodeSetup({
             options={(['openai', 'anthropic'] as const).map((p) => ({ id: p, label: AGENT_NAME[p] }))}
           />
           <p className="mt-2.5 text-[15px] text-muted">
-            {AGENT_NAME[c.provider]} prepara il lavoro e propone chi lo fa. Di norma lo fa uno solo e l’altro lo controlla, per non
-            consumare il doppio. Si dividono i compiti solo se il lavoro è grande.
+            {AGENT_NAME[c.provider]} prepara il lavoro e propone come dividerlo. Ognuno fa la sua parte, poi le uniscono e
+            controllano il risultato.
           </p>
         </Group>
       )}
@@ -225,7 +225,7 @@ export function CodeSetup({
 
       {c.cloud && (
         <p className="text-[15px] text-muted">
-          {c.partner && 'Di norma il lavoro lo fa uno solo e l’altro lo controlla. Se è grande si dividono i compiti e Claude unisce le parti. '}
+          {c.partner && 'Si dividono i compiti e Claude unisce le parti. '}
           Nel cloud modello e sforzo si scelgono altrove: per Claude nella sua attività su claude.ai, per Codex su chatgpt.com/codex.
         </p>
       )}

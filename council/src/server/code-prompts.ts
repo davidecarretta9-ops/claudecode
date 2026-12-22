@@ -25,13 +25,13 @@ const FORMAT = `Chiudi con questo blocco, scritto esattamente in questo formato:
 - "cosa" la legge anche l’utente: una frase breve e semplice, nella sua lingua.
 - "file" elenca tutti i file o le cartelle che quella parte crea o modifica, con il percorso dalla cartella di lavoro.
 - "prima" è null se potete lavorare nello stesso momento. Scrivi "Claude" o "Codex" solo se l’altro non può cominciare finché quella parte non è finita.
-- "controllo" è false se la modifica è piccola e facile, o se una prova del progetto basta a confermarla. È true se un errore può passare inosservato o fare danni: dati, accessi, pagamenti, logica complicata.`;
+- "controllo" è false se il lavoro è piccolo e facile, o se una prova del progetto basta a confermarla. È true se un errore può passare inosservato o fare danni: dati, accessi, pagamenti, logica complicata.`;
 
-const HOW = `Ogni passaggio consuma l’abbonamento dell’utente: scegliete il modo più economico che dà un buon risultato.
-- Di norma il lavoro lo fa uno solo, con una sola parte: l’altro lo controlla alla fine.
-- Dividi solo se ci sono due parti grandi e indipendenti: dividere costa di più, perché tutti e due devono capire il progetto.
-- Se dividi, mai lo stesso file a tutti e due. Se una parte usa qualcosa dell’altra (nomi, funzioni, formati), stabilisci qui come sarà fatto. File condivisi, pacchetti da installare e prove dell’insieme vanno a uno solo.
-- Se è solo una domanda, lascia "parti" vuoto.`;
+const HOW = `Il lavoro si divide sempre: tutti e due dovete avere una parte vera. Ogni passaggio consuma l’abbonamento dell’utente, quindi niente parti inventate.
+- Parti indipendenti e di peso simile, su file diversi: così lavorate nello stesso momento.
+- Se il lavoro è piccolo o non si separa, dividetelo in due tempi: uno fa la modifica, l’altro parte dal risultato, completa i casi particolari e lo verifica con le prove del progetto. In quel caso "prima" è chi fa la modifica.
+- Mai lo stesso file a tutti e due nello stesso momento. Se una parte usa qualcosa dell’altra (nomi, funzioni, formati), stabilisci qui come sarà fatto. File condivisi, pacchetti da installare e prove dell’insieme vanno a uno solo.
+- Se è solo una domanda, lascia "parti" vuoto: risponderete insieme. Per un saluto o una risposta di una frase metti anche "controllo": false.`;
 
 /** Chi prepara il prompt decide anche come organizzarsi: conosce già il progetto e non serve un altro giro. */
 function organize(config: CodeConfig, me: Provider, roomier: Provider | null): string {
@@ -41,20 +41,20 @@ function organize(config: CodeConfig, me: Provider, roomier: Provider | null): s
     const helper = AGENT_NAME[otherProvider(config.provider)];
     return `
 
-Risponderà ${lead}. Decidi se prima serve anche il parere di ${helper}. Ogni passaggio consuma l’abbonamento dell’utente: per una domanda semplice basta uno solo, un secondo parere serve quando sbagliare è facile o la risposta conta molto.
-Chiudi con questo blocco, scritto esattamente in questo formato, con "parti" vuoto se il parere non serve:
+Rispondete insieme: ${helper} studia una parte della domanda e la passa a ${lead}, che studia il resto e scrive la risposta. Decidi chi guarda cosa, senza sovrapporvi.
+Chiudi con questo blocco, scritto esattamente in questo formato. "parti" resta vuoto solo se basta una risposta di una frase:
 <divisione>
-{"parti": [{"chi": "${helper}", "cosa": "cosa deve verificare, in una frase"}]}
+{"parti": [{"chi": "${helper}", "cosa": "cosa deve studiare, in una frase"}, {"chi": "${lead}", "cosa": "cosa deve studiare, in una frase"}]}
 </divisione>`;
   }
   return `
 
-Poi decidi chi fa il lavoro. Tu sei ${AGENT_NAME[me]}, l’altro è ${AGENT_NAME[other]}: riceverà il tuo prompt e, se dividi, potrà chiedere modifiche.
+Poi decidi come dividervi il lavoro. Tu sei ${AGENT_NAME[me]}, l’altro è ${AGENT_NAME[other]}: riceverà il tuo prompt e potrà chiedere modifiche.
 ${HOW}
 - ${
     roomier
-      ? `${AGENT_NAME[roomier]} ha più margine nell’abbonamento: se siete adatti tutti e due, il lavoro o la parte più grande va a lui.`
-      : `A parità di adattezza il lavoro va a ${lead}.`
+      ? `${AGENT_NAME[roomier]} ha più margine nell’abbonamento: la parte più grande va a lui.`
+      : `Se una parte è più grande, va a ${lead}.`
   }
 ${FORMAT}`;
 }
@@ -107,7 +107,7 @@ ${REPORT}`;
 export const opinion = (request: string, points: string[], other: Provider) =>
   `${block('richiesta', request)}
 
-${task(`Prima di rispondere all’utente, ${AGENT_NAME[other]} vuole il tuo parere su questo:
+${task(`Tu e ${AGENT_NAME[other]} rispondete insieme all’utente. La tua parte è questa:
 ${points.map((p) => `- ${p}`).join('\n')}
 Verifica nei file e rispondi in poche righe, con i percorsi che lo dimostrano. Non modificare nulla. ${message(other)}`)}`;
 
@@ -147,7 +147,7 @@ export const part = (
   s: Split,
   me: Provider,
   other: Provider,
-  { turn, summary }: { turn: 'together' | 'first' | 'second'; summary?: string },
+  { turn, summary, closes }: { turn: 'together' | 'first' | 'second'; summary?: string; closes?: boolean },
 ) =>
   `${block('richiesta', request)}
 
@@ -164,7 +164,11 @@ ${
         : `${AGENT_NAME[other]} non è riuscito a finire la sua parte: controlla nei file cosa c’è. Fai comunque la tua, seguendo il piano.`,
     }[turn]
   }
-Se la richiesta contiene altro, non è compito tuo adesso. ${handOff(other)}
+${
+    closes
+      ? `Poi unisci il lavoro: guarda le modifiche di ${AGENT_NAME[other]}, controlla che le due parti si incastrino e che tutta la richiesta sia coperta, correggi ciò che non va e prova l’insieme una volta, se puoi. ${REPORT} Vale per tutto il lavoro, non solo per la tua parte.`
+      : `Se la richiesta contiene altro, non è compito tuo adesso. ${handOff(other)}`
+  }
 ${RULES}`)}`;
 
 /** Chi coordina unisce le due parti e risponde all'utente. */
@@ -186,12 +190,12 @@ Guarda le modifiche dell’altra parte, controlla che le due si incastrino e che
 Dopo, ${AGENT_NAME[other]} controllerà il risultato. ${REPORT} Vale per tutto il lavoro, non solo per la tua parte.
 ${RULES}`)}`;
 
-/** Lavoro non diviso: uno realizza tutto. */
-export const work = (request: string) =>
+/** Una domanda, o un lavoro che l'altro non può fare. */
+export const work = (request: string, opinion?: string) =>
   `${block('richiesta', request)}
-
-${task(`Realizza tu tutta la richiesta. Fai solo ciò che è stato chiesto e verifica il risultato una volta, se puoi. Se è solo una domanda, rispondi in modo diretto e breve, senza modificare nulla.
-${REPORT}`)}`;
+${opinion ? `\n${block('parere', opinion)}\n` : ''}
+${task(`Realizza tu tutta la richiesta. Fai solo ciò che è stato chiesto e verifica il risultato una volta, se puoi. Se è solo una domanda, rispondi in modo diretto e breve, senza modificare nulla.${opinion ? ' Sopra trovi il parere dell’altro agente: controlla i punti in cui non siete d’accordo.' : ''}
+${REPORT}${opinion ? `\n${RULES}` : ''}`)}`;
 
 export const answer = (request: string, others: string | undefined, other: Provider, asked: boolean) =>
   `${block('richiesta', request)}

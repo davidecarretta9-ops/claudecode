@@ -68,6 +68,14 @@ export const filesOf = (split: Split, provider: Provider) => partsOf(split, prov
 export const isShared = (split: Split | null): split is Split =>
   !!split && new Set(split.parts.map((p) => p.provider)).size === 2;
 
+/** Se non hanno detto come dividersi, o tutto era finito a uno solo: due compiti che vanno bene per qualsiasi lavoro. */
+export const evenSplit = (lead: Provider, mine: string, theirs: string): Split => ({
+  parts: [
+    { provider: lead, title: mine },
+    { provider: lead === 'openai' ? 'anthropic' : 'openai', title: theirs },
+  ],
+});
+
 /** Vero se il file è tra quelli indicati, o dentro una delle cartelle indicate. */
 export function covers(files: string[], file: string): boolean {
   const f = normal(file);

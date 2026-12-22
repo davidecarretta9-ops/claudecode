@@ -50,12 +50,12 @@ describe('preparazione del prompt', () => {
     const both: CodeConfig = { ...CONFIG, partner: { model: 'claude-sonnet-5-6', effort: 'low' } };
     const block = '<divisione>\n{"parti":[{"chi":"Claude","cosa":"tutto","file":["/x/a.ts"]}],"prima":null,"controllo":false}\n</divisione>';
     const { brief, call, task } = await play(`Il prompt.\n\n${block}`, both);
-    expect(call.prompt).toContain('decidi chi fa il lavoro');
+    expect(call.prompt).toContain('decidi come dividervi il lavoro');
     expect(brief.split).toEqual({ parts: [{ provider: 'anthropic', title: 'tutto', files: ['a.ts'] }], check: false });
     expect(brief.prompt).not.toContain('divisione');
     expect(task.items[0]).toMatchObject({ text: 'Il prompt.' });
     expect(task.steps![0].split).toEqual(brief.split);
-    expect((await play('ok', { ...both, access: 'read' })).call.prompt).toContain('il parere di Claude Agent');
+    expect((await play('ok', { ...both, access: 'read' })).call.prompt).toContain('Rispondete insieme: Claude Agent studia una parte');
   });
 
   it('se non riesce usa la richiesta originale, ma conta la spesa', async () => {

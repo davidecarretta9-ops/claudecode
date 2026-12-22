@@ -45,15 +45,20 @@ In modalità demo non posso rispondere davvero. Collega le chiavi API dalle impo
 }
 
 export const demoBotCaller = (bot: Bot, kind: EntryKind, message: string, due: Reminder[]): BotCaller => {
-  const text = script(bot, kind, message, due); // uguale per tutti e due
+  const text = script(bot, kind, message, due);
+  const say = (req: Parameters<BotCaller>[0]) => {
+    if (req.stage === 'split' && !text.includes('<semplice/>'))
+      return '<divisione>{"parti": [{"chi": "ChatGPT", "cosa": "Cercare le informazioni"}, {"chi": "Claude", "cosa": "Verificare e scegliere ciò che conta"}], "controllo": false}</divisione>';
+    return req.stage === 'part' ? 'Esempio: qui scrivo all’altro cosa ho trovato nella mia parte.' : text;
+  };
   return async (req) => {
     await sleep(req.stage && req.provider === 'anthropic' ? 1300 : 900, req.signal);
-    if (kind === 'check' && req.web && (!req.stage || req.stage === 'draft')) {
+    if (kind === 'check' && req.web && (!req.stage || req.stage === 'part')) {
       req.onSearch('esempio di ricerca');
       await sleep(1800, req.signal);
     }
     return {
-      text: req.stage === 'review' ? 'Ho controllato la tua risposta: va bene così.\n\nVERDETTO: CONCORDO' : text,
+      text: say(req),
       usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
       paidSearches: 0,
       sources: [],
