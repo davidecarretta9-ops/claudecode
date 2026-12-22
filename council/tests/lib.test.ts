@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { consumption, DEFAULT_CONFIG, EFFORT_HINT, effortsFor, fitEffort, lightModel, MODELS, parseConfig, PROVIDERS } from '@/lib/catalog';
+import { quickModel, thrifty, consumption, DEFAULT_CONFIG, EFFORT_HINT, effortsFor, fitEffort, lightModel, MODELS, parseConfig, PROVIDERS } from '@/lib/catalog';
 import { codeEfforts, parseCodeConfig } from '@/lib/code';
 import { chooseWriter } from '@/lib/task';
 import { parseVerdict, titleFrom } from '@/lib/turn';
@@ -122,8 +122,18 @@ it('controlla con il modello equilibrato solo se quello scelto costa di più', (
 it('manda ai modelli solo la parte recente di una conversazione', () => {
   const past = (n: number, size: number) => Array.from({ length: n }, (_, i) => ({ question: `${i}`, answer: 'x'.repeat(size) }));
   expect(recent(past(4, 10))).toHaveLength(4);
-  expect(recent(past(30, 10)).map((p) => p.question)).toEqual(['20', '21', '22', '23', '24', '25', '26', '27', '28', '29']);
-  expect(recent(past(5, 15_000))).toHaveLength(2);
+  expect(recent(past(30, 10)).map((p) => p.question)).toEqual(['24', '25', '26', '27', '28', '29']);
+  expect(recent(past(5, 7_000))).toHaveLength(2);
+  // Delle risposte meno recenti resta l'inizio.
+  expect(recent(past(4, 3_000)).map((p) => p.answer.length > 2_000)).toEqual([false, false, true, true]);
   // L'ultima c'è sempre, anche se è lunghissima.
   expect(recent(past(3, 90_000)).map((p) => p.question)).toEqual(['2']);
+});
+
+it('una sessione nuova non riprende i modelli e gli sforzi più costosi', () => {
+  const last = { ...DEFAULT_CONFIG, openaiModel: 'gpt-6.3-astra', anthropicModel: 'claude-opus-5-6', anthropicEffort: 'max', mode: 'debate' } as const;
+  expect(thrifty(last)).toEqual(DEFAULT_CONFIG);
+  expect(quickModel('openai', 'gpt-6.2-sol', 'medium')).toBe('gpt-6-luna');
+  expect(quickModel('openai', 'gpt-6.2-sol', 'high')).toBeNull();
+  expect(quickModel('openai', 'gpt-6-luna', 'low')).toBeNull();
 });

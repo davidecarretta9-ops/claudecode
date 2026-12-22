@@ -426,6 +426,9 @@ export interface AgentMemory {
   plan?: boolean;
   /** Token già conteggiati: gli agenti comunicano sempre il totale della conversazione. */
   counted?: Usage;
+  /** Quanti token rilegge a ogni passaggio, e quando l'ha fatto l'ultima volta. */
+  size?: number;
+  at?: number;
   /** Come `counted`, per il costo comunicato da Claude. */
   cost?: number;
 }

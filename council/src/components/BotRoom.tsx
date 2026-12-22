@@ -414,6 +414,7 @@ function Steps({ steps, onOpen }: { steps: BotStep[]; onOpen: () => void }) {
 }
 
 const ABOUT: Record<BotStep['kind'], string> = {
+  scout: '',
   draft: 'propone una risposta',
   final: 'confronta le risposte',
   review: 'controlla',

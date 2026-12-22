@@ -14,7 +14,7 @@ import { claudeAgent, codexAgent, type Agent, type Answer, type StageCall } from
 import { prepareBrief } from './code-brief';
 import { go } from './code-prompts';
 import { demoAgent } from './code-demo';
-import { cloudKeys, finalText, openCloud, type Cloud, type CloudKeys } from './code-cloud';
+import { cloudKeys, finalText, inShort, openCloud, type Cloud, type CloudKeys } from './code-cloud';
 import { addUsage } from '@/lib/tokens';
 import { roomier } from '@/lib/limits';
 import { planUses } from './plan-limits';
@@ -29,6 +29,7 @@ import {
   saveCodeSession,
   saveCodeTask,
   setAgentMemory,
+  type AgentMemory,
   touchCodeSession,
 } from './db';
 import { CouncilError } from './errors';
@@ -265,7 +266,9 @@ function start(
       const request = [prompt || ONLY_FILES, files?.note].filter(Boolean).join('\n\n');
       // Nel cloud ogni agente riparte da zero e Claude è quello che consegna meglio: il margine non sposta la scelta.
       const spare = plan && config.partner && !config.cloud ? roomier(planUses()) : null;
-      const brief = await prepareBrief({ config, request, signal, roomier: spare, emit, ask, run: (call) => runAgent(call.config.provider, call) });
+      const forgotten = demo || cloud ? [] : await dropCold(session.id);
+      const history = forgotten.includes(config.provider) ? inShort(listCodeTasks(session.id, liveTask).filter((t) => t.id !== task.id)) : '';
+      const brief = await prepareBrief({ config, request, history, signal, roomier: spare, emit, ask, run: (call) => runAgent(call.config.provider, call) });
       // Chi lavora comunica solo la propria spesa: si aggiunge quella del prompt.
       const { usage: spent } = brief;
       const relay: StageCall['emit'] = (ev) =>
@@ -345,6 +348,21 @@ export function removeSession(id: string) {
   deleteCodeSession(id);
   removeFilesOf(id);
   if (before.length) void forget(before.map((m) => m.id), run?.done).catch(console.error);
+}
+
+/** Dopo un'ora i servizi non tengono più pronta la conversazione: riprenderla vuol dire ripagarla tutta. */
+const COLD_AFTER = 60 * 60_000;
+/** Sotto questa misura ripagarla costa meno che riguardare il progetto. */
+const COLD_SIZE = 40_000;
+
+export const isCold = (m: AgentMemory, now = Date.now()) => now - (m.at ?? 0) > COLD_AFTER && (m.size ?? Infinity) > COLD_SIZE;
+
+/** Toglie i ricordi che costerebbe troppo riprendere. Restituisce di chi erano: gli si racconta in breve cosa è stato fatto. */
+async function dropCold(sessionId: string): Promise<Provider[]> {
+  const cold = (Object.entries(getAgentMemories(sessionId)) as [Provider, AgentMemory][]).filter(([, m]) => isCold(m));
+  for (const [p] of cold) setAgentMemory(sessionId, p, null);
+  if (cold.length) await forget(cold.map(([, m]) => m.id)).catch(console.error);
+  return cold.map(([p]) => p);
 }
 
 async function forget(memoryIds: string[], done?: Promise<void>) {

@@ -98,6 +98,15 @@ const HOW = `Come dividere:
 - se una parte dipende da una scelta comune (ipotesi, nomi, unità, struttura), decidila qui, così nessuno deve aspettare;
 - affida ogni parte a chi la può fare meglio.`;
 
+/** Il modello leggero passa la mano. */
+export const PASS = /<passa\s*\/?>/i;
+
+export const quick = () =>
+  task(`Sei il modello più veloce ed economico. Rispondi tu solo se la domanda è facile e sei sicuro della risposta: saluti, traduzioni, correzioni, riscritture, riassunti di un testo che hai, definizioni, fatti molto noti, conti semplici, consigli quotidiani, comandi o codice di poche righe.
+Negli altri casi scrivi soltanto <passa/> e nient'altro: risponderà un modello più capace. Passa sempre se servono ragionamenti a più passaggi, calcoli lunghi, codice vero, testi lunghi, dati recenti, salute, soldi, leggi o scelte importanti. Nel dubbio passa.
+Se rispondi, scrivi la risposta definitiva per l'utente:
+${ANSWER}`);
+
 export const split = (me: Provider, other: Provider) =>
   task(`Fase 1. Tu sei ${PROVIDER_NAME[me]}, l'altro modello è ${PROVIDER_NAME[other]}. Ogni passaggio consuma l'abbonamento dell'utente: usate la strada più corta che dà una buona risposta.
 

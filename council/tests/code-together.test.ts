@@ -126,7 +126,7 @@ describe('di norma lavora uno solo', () => {
     expect(small.task.notices[0]).toMatch(/modifica piccola.*Codex non l’ha controllata/);
     // Lo dicono le righe cambiate, non chi le ha scritte.
     let n = 0;
-    const big = await play(reply(), { split: tiny, git: () => (n++ ? `--- a\n+++ b\n${'+riga\n'.repeat(21)}` : '') });
+    const big = await play(reply(), { split: tiny, git: () => (n++ ? `--- a\n+++ b\n${'+riga\n'.repeat(61)}` : '') });
     expect(big.flow).toEqual(['anthropic:work', 'openai:review']);
     // Se nella cartella c'erano già altre modifiche contano solo quelle di adesso.
     expect((await play(reply(), { split: tiny, git: '+x\n'.repeat(50) })).flow).toHaveLength(1);

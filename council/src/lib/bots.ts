@@ -86,7 +86,8 @@ export interface Source {
 
 /** Un intervento, quando ChatGPT e Claude lavorano insieme. */
 export interface BotStep {
-  kind: 'draft' | 'final' | 'review' | 'fix';
+  /** `scout`: il modello più leggero, che prova per primo. Non si mostra. */
+  kind: 'scout' | 'draft' | 'final' | 'review' | 'fix';
   provider: Provider;
   model: string;
   /** Proposta o osservazioni. */

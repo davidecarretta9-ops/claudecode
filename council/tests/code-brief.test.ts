@@ -29,11 +29,11 @@ async function play(reply: string | Error, config = CONFIG, abort = new AbortCon
 describe('preparazione del prompt', () => {
   it('guarda senza modificare e consegna il prompt insieme alle parole dell’utente', async () => {
     const { brief, call, task } = await play('**Obiettivo:** login funzionante');
-    expect(call).toMatchObject({ stage: 'brief', config: { access: 'read', effort: 'medium' } });
+    expect(call).toMatchObject({ stage: 'brief', config: { access: 'read', effort: 'low' } });
     expect(call.prompt).toContain('Sistema il login');
     expect(brief.prompt).toMatch(/^\*\*Obiettivo:\*\* login funzionante[\s\S]*Sistema il login[\s\S]*valgono le parole dell’utente/);
     expect(brief.cost).toBe(0.5);
-    expect(task.steps).toMatchObject([{ kind: 'brief', status: 'done', effort: 'medium' }]);
+    expect(task.steps).toMatchObject([{ kind: 'brief', status: 'done', effort: 'low' }]);
     expect(brief.by).toBe('openai');
     expect(call.prompt).not.toContain('<divisione>');
     expect(task.items[0]).toMatchObject({ id: 'brief/1', step: 'brief' });

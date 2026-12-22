@@ -133,8 +133,9 @@ export function fitEffort<E extends CodeEffort>(efforts: E[], effort: CodeEffort
   return efforts.find((e) => e === effort) ?? (effort === 'none' ? efforts[0] : efforts.find((e) => e === 'max')!);
 }
 
-/** Per i passaggi brevi (organizzare, controllare) oltre "Medio" si spenderebbe senza un vantaggio. */
-export const lightEffort = <E extends CodeEffort>(e: E): E | 'medium' => (e === 'none' || e === 'low' ? e : 'medium');
+/** Per i passaggi brevi (organizzare, controllare) uno sforzo più alto costerebbe senza un vantaggio. */
+export const lightEffort = <E extends CodeEffort>(e: E, most: 'low' | 'medium' = 'low'): E | 'low' | 'medium' =>
+  e === 'none' || e === 'low' ? e : most;
 
 const balanced = (p: Provider) => MODELS[p].find((m) => m.balanced)!;
 
@@ -143,6 +144,26 @@ export function lightModel(provider: Provider, id: string): string {
   const light = balanced(provider);
   return (modelInfo(provider, id)?.price.output ?? 0) > light.price.output ? light.id : id;
 }
+
+/**
+ * Il modello più leggero, che prova per primo: se basta, si spende una ventesima parte.
+ * Null se quello scelto è già così, o se con uno sforzo alto l'utente ha chiesto il massimo.
+ */
+export function quickModel(provider: Provider, id: string, effort: CodeEffort): string | null {
+  const lightest = MODELS[provider].reduce((a, b) => (b.price.output < a.price.output ? b : a));
+  const deep = !['none', 'low', 'medium'].includes(effort);
+  return deep || (modelInfo(provider, id)?.price.output ?? 0) <= lightest.price.output ? null : lightest.id;
+}
+
+/** Una sessione nuova riprende le scelte dell'ultima, ma i modelli e gli sforzi più costosi si scelgono ogni volta. */
+export const thrifty = (c: SessionConfig): SessionConfig => ({
+  ...c,
+  openaiModel: lightModel('openai', c.openaiModel),
+  openaiEffort: lightEffort(c.openaiEffort),
+  anthropicModel: lightModel('anthropic', c.anthropicModel),
+  anthropicEffort: lightEffort(c.anthropicEffort),
+  mode: 'split',
+});
 
 /** Quanto consuma un modello rispetto a quello equilibrato, in base al prezzo: gli abbonamenti non danno un numero esatto. */
 export function consumption({ price }: ModelInfo, provider: Provider): string {
@@ -154,7 +175,7 @@ export const MODES: { id: Mode; label: string; hint: string }[] = [
   {
     id: 'split',
     label: 'Lavoro diviso',
-    hint: 'Il più economico. Di norma risponde uno e l’altro controlla solo se serve. Per i lavori grandi si dividono le parti.',
+    hint: 'Il più economico. Alle domande facili risponde il modello più leggero, alle altre quelli scelti qui sopra. Con sforzo Alto rispondono sempre loro.',
   },
   {
     id: 'debate',
@@ -164,15 +185,15 @@ export const MODES: { id: Mode; label: string; hint: string }[] = [
   {
     id: 'devil',
     label: 'Avvocato del diavolo',
-    hint: 'Chi redige la risposta propone una soluzione, l’altro ne cerca i difetti finché non concorda (massimo 3 giri). Consuma molto di più.',
+    hint: 'Chi redige la risposta propone una soluzione, l’altro ne cerca i difetti finché non concorda (massimo 2 giri). Consuma molto di più.',
   },
 ];
 
 export const DEFAULT_CONFIG: SessionConfig = {
   openaiModel: balanced('openai').id,
-  openaiEffort: 'medium',
+  openaiEffort: 'low',
   anthropicModel: balanced('anthropic').id,
-  anthropicEffort: 'medium',
+  anthropicEffort: 'low',
   mode: 'split',
   writer: 'auto',
 };

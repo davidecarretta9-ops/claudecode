@@ -36,7 +36,7 @@ export function reviewerOf(bot: Bot, provider: Provider) {
   const { model, effort } = soloBot(bot, provider);
   return { model: lightModel(provider, model), effort: lightEffort(effort) };
 }
-const REVIEW_HISTORY = 6;
+const REVIEW_HISTORY = 2;
 
 const SIMPLE = /<semplice\s*\/?>/i;
 /** Senza chiave, credito o accesso al modello il bot si ferma e lo dice. Per il resto basta uno dei due. */

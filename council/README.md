@@ -165,7 +165,7 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 
 - Il prompt è nel riquadro **Prompt preparato**, o nel primo messaggio della **Tavola rotonda** se sono in due. Il lavoro parte da solo, senza aspettare una conferma.
 - Gli agenti ricevono anche le tue parole esatte. Se non coincidono con il prompt, valgono le tue.
-- È un passaggio breve: usa al massimo lo sforzo Medio, e chi l'ha scritto non deve rileggere il progetto.
+- È un passaggio breve: usa lo sforzo Basso, e chi l'ha scritto non deve rileggere il progetto.
 - Se non riesce per un problema passeggero, si lavora con la tua richiesta e un avviso te lo dice.
 
 **Insieme** funziona così:
@@ -176,7 +176,7 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 
 **Se il lavoro è grande** e ha due parti indipendenti, se lo dividono: l'altro approva il piano, ognuno fa la sua parte (nello stesso momento se i file sono diversi, altrimenti a turno), chi coordina unisce e l'altro controlla.
 
-- **Costi:** di solito 3 interventi, o 4 se c'è da correggere. Un lavoro diviso ne chiede da 6 a 8. Una modifica di poche righe può saltare il controllo, e un avviso te lo dice.
+- **Costi:** di solito 3 interventi, o 4 se c'è da correggere. Un lavoro diviso ne chiede da 6 a 8. Una modifica piccola e facile può saltare il controllo, e un avviso te lo dice.
 - **Resoconto:** alla fine ricevi poche frasi. Il resto è nella **Tavola rotonda**: i messaggi che si sono scritti e, sotto ognuno, letture, modifiche e comandi.
 - **Stessi file:** mentre lavorano insieme, Claude Agent non può modificare i file di Codex. Codex riceve solo l'istruzione di non toccare quelli di Claude: se lo fa, chi coordina lo sa e ricontrolla.
 - **Chiede prima:** Codex non sa chiedere permessi mentre lavora, quindi te ne chiede uno solo, per tutta la sua parte. Se rifiuti, fa tutto Claude Agent.
@@ -253,15 +253,18 @@ Per nascondere token e percentuali: **Impostazioni → Mostra tempo e token**. I
 
 Council lo fa già da solo:
 
-- in Chat risponde uno solo, e l'altro controlla se serve;
-- chi controlla usa GPT-6.2 Sol o Claude Sonnet 5.6, anche se per rispondere hai scelto un modello più grande;
-- ai modelli arriva solo la parte recente di una conversazione: in Chat le ultime 10 domande, con i bot gli ultimi 16 messaggi. Gli allegati più vecchi non si rimandano: se servono ancora, ricaricali.
+- **Prova prima il modello più leggero** (GPT-6 Luna o Claude Haiku 5.5, circa 20 volte più economici di Sol e Sonnet). Alle domande facili risponde lui; se non è sicuro passa la mano al modello che hai scelto. Vale in Chat e con i bot, anche per i controlli automatici: se non ci sono novità, si ferma lì.
+- **Chi controlla** usa Sol o Sonnet, anche se per rispondere hai scelto un modello più grande.
+- **Conversazioni lunghe:** ai modelli arrivano solo le ultime 6 domande in Chat e gli ultimi 10 messaggi con i bot. Gli allegati si rimandano per poche domande: se servono ancora, ricaricali.
+- **In Code** le sessioni lunghe si riassumono. Se una sessione lunga resta ferma più di un'ora, gli agenti ripartono da un breve riassunto degli ultimi 3 lavori invece di rileggere tutto.
+- **Chat e sessioni nuove** partono sempre dalle scelte economiche: i modelli più grandi e gli sforzi alti si scelgono ogni volta.
 
-Tu puoi fare tre cose, dalla più utile:
+Tu puoi fare due cose:
 
-1. **Scegli Sol e Sonnet.** GPT-6.3 Astra consuma circa 4 volte Sol, Claude Opus 5.6 il doppio di Sonnet e Fable 5.2 circa 4 volte. Sono stime dai prezzi di listino. Le chat nuove riprendono i modelli dell'ultima, quindi basta cambiarli una volta.
-2. **Tieni lo sforzo su Medio** e alzalo solo per le domande difficili.
-3. **Apri una chat o una sessione nuova** quando cambi argomento.
+1. **Usa i modelli grandi solo quando servono.** GPT-6.3 Astra consuma circa 4 volte Sol, Claude Opus 5.6 il doppio di Sonnet e Fable 5.2 circa 4 volte. Sono stime dai prezzi di listino.
+2. **Apri una chat o una sessione nuova** quando cambi argomento.
+
+**Se vuoi più qualità**, metti lo sforzo su **Alto**: il modello leggero non prova più e risponde sempre quello scelto.
 
 ## Come funziona
 
@@ -277,11 +280,11 @@ Il browser non chiama mai i provider: lo fa il server. Così non ci sono problem
 | Fase | Lavoro diviso | Dibattito e sintesi | Avvocato del diavolo |
 |---|---|---|---|
 | 1. Inizio | Uno risponde subito. Solo se il lavoro è grande propone un piano, e l'altro lo approva o chiede modifiche | Entrambi scrivono una proposta, in parallelo | Uno propone, l'altro prepara i criteri di verifica senza vedere la proposta |
-| 2. Lavoro | L'altro controlla, se sbagliare è facile o costa caro. Con un piano, ognuno fa la sua parte nello stesso momento e poi c'è un controllo | Ognuno critica la proposta dell'altro | Critica e correzione, finché il critico concorda (massimo 3 giri) |
+| 2. Lavoro | L'altro controlla, se sbagliare è facile o costa caro. Con un piano, ognuno fa la sua parte nello stesso momento e poi c'è un controllo | Ognuno critica la proposta dell'altro | Critica e correzione, finché il critico concorda (massimo 2 giri) |
 | 3. Sintesi | Solo se serve: si uniscono le parti o si corregge la risposta | Uno scrive la risposta finale | Chi ha proposto scrive la risposta finale |
 | Chiamate | 1 se è semplice, 3 o 4 di norma, 6 o 7 se si divide | 5 | da 4 a 8 |
 
-**Lavoro diviso** è la scelta di partenza e consuma molto meno delle altre: di norma 1 o 2 passaggi. Se una parte ha bisogno dell'altra, lavorano a turno. Chi organizza e chi controlla usa al massimo lo sforzo Medio: quello che scegli tu vale per chi risolve e per chi scrive.
+**Lavoro diviso** è la scelta di partenza e consuma molto meno delle altre: di norma 1 o 2 passaggi. Se una parte ha bisogno dell'altra, lavorano a turno. Prima prova il modello più leggero: se la domanda è facile risponde lui e finisce lì. Chi controlla usa lo sforzo Basso: quello che scegli tu vale per chi risolve e per chi scrive.
 
 **Tavola rotonda** mostra gli scambi come una chat: ChatGPT a sinistra, Claude a destra. Si chiude quando arriva la risposta; premila per rileggerla. In Code e con i bot funziona allo stesso modo.
 

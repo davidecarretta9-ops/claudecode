@@ -25,6 +25,7 @@ const codex = (events: unknown[], login = 'Logged in using ChatGPT') =>
     'codex.mjs',
     `import { appendFileSync, readFileSync, existsSync } from 'node:fs';
 const args = process.argv.slice(2);
+if (args[0] === 'debug') { console.log('{"models":[{"slug":"gpt-6.2-sol","tool_mode":"code_mode_only","shell_type":"x"}]}'); process.exit(0); }
 if (args[0] === 'login') { console.log(${JSON.stringify(login)}); process.exit(${/^Logged/.test(login) ? 0 : 1}); }
 const images = args.filter((a) => a.startsWith('--image=')).map((a) => existsSync(a.slice(8)));
 const own = args.find((a) => a.startsWith('model_instructions_file='));
@@ -169,9 +170,10 @@ describe('ChatGPT con l’abbonamento', () => {
         `import { appendFileSync } from 'node:fs';
 const args = process.argv.slice(2);
 if (args[0] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
+if (args[0] === 'debug') process.exit(1);
 const own = args.some((a) => a.startsWith('model_instructions_file='));
 appendFileSync(${JSON.stringify(log)}, own + '\\n');
-for (const e of own ? [{ type: 'turn.failed', error: { message: 'Instructions are not valid' } }] : ${JSON.stringify([said('Ecco'), { type: 'turn.completed', usage }])}) console.log(JSON.stringify(e));`,
+for (const e of own ? [{ type: 'turn.failed', error: { message: 'Bad request' } }] : ${JSON.stringify([said('Ecco'), { type: 'turn.completed', usage }])}) console.log(JSON.stringify(e));`,
       ),
     );
     const again = () => ask({ via: fresh });

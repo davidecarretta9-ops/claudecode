@@ -86,6 +86,8 @@ export const metered =
 
 // ---------- Claude ----------
 
+const sizeOf = (u: Usage) => u.input + u.cacheRead + u.cacheWrite + u.output;
+
 /** Quattro caratteri per token: serve solo mentre Claude scrive, poi arriva il numero vero. */
 const CHARS = 4;
 
@@ -146,7 +148,9 @@ export function claudeCounter(onUsage?: (u: Usage) => void) {
     if (m.type === 'stream_event') event(m.event, m.parent_tool_use_id);
     else if (m.type === 'system' && m.subtype === 'thinking_tokens') write(null, m.estimated_tokens_delta);
   };
-  return { read, event, total };
+  /** Quanto è lunga la conversazione, all'ultimo messaggio. */
+  const size = () => sizeOf(arriving.get(null)?.usage ?? NO_USE);
+  return { read, event, total, size };
 }
 
 // ---------- Codex ----------
@@ -166,7 +170,7 @@ const LOOK_EVERY = 700;
  * Codex comunica i token solo a lavoro finito, ma li annota man mano nel diario della conversazione.
  * `onTotal` riceve il totale di tutta la conversazione. Restituisce la funzione per smettere.
  */
-export function watchCodex(sessions: string, threadId: string, onTotal: (u: Usage) => void): () => void {
+export function watchCodex(sessions: string, threadId: string, onTotal: (u: Usage, size?: number) => void): () => void {
   let stopped = false;
   let file: string | undefined;
   let at = -1;
@@ -191,8 +195,9 @@ export function watchCodex(sessions: string, threadId: string, onTotal: (u: Usag
       const lines = (rest + buffer.toString('latin1', 0, bytesRead)).split('\n');
       rest = lines.pop()!;
       const last = lines.findLast((l) => l.includes('"type":"token_count"') && l.includes('"total_token_usage"'));
-      const total = last && JSON.parse(last).payload?.info?.total_token_usage;
-      if (total && !stopped) onTotal(codexUsage(total));
+      const info = last && JSON.parse(last).payload?.info;
+      const now = info?.last_token_usage;
+      if (info?.total_token_usage && !stopped) onTotal(codexUsage(info.total_token_usage), now && now.input_tokens + now.output_tokens);
     } finally {
       await handle.close();
     }

@@ -1,5 +1,5 @@
 import { ONLY_FILES } from '@/lib/attachments';
-import { estimateCost, lightEffort, lightModel, modelOf, PROVIDER_NAME } from '@/lib/catalog';
+import { estimateCost, lightEffort, lightModel, modelOf, PROVIDER_NAME, quickModel } from '@/lib/catalog';
 import { isShared, parseSplit, partsOf, withoutSplit, type Split } from '@/lib/split';
 import { chooseWriter } from '@/lib/task';
 import { parseVerdict } from '@/lib/turn';
@@ -10,13 +10,16 @@ import type { Part } from './files';
 import type { Caller, Exchange } from './providers';
 
 /** Giri massimi dell'avvocato del diavolo: senza un limite due modelli testardi non smetterebbero mai. */
-export const MAX_ROUNDS = 3;
+export const MAX_ROUNDS = 2;
 
 /** Interventi brevi: lo sforzo scelto dall'utente serve a chi risolve e a chi scrive. */
-const LIGHT = new Set<StepRole>(['agree', 'check', 'criteria']);
+const LIGHT = new Set<StepRole>(['quick', 'agree', 'check', 'criteria']);
 /** Chi valuta un testo già scritto usa il modello equilibrato e vede solo la fine della conversazione. */
-const JUDGES = new Set<StepRole>(['agree', 'check']);
-const JUDGE_HISTORY = 2;
+const JUDGES = new Set<StepRole>(['agree', 'check', 'criteria']);
+const JUDGE_HISTORY = 1;
+
+/** Una domanda così lunga non è quasi mai facile: inutile provare. */
+const MAX_QUICK = 4_000;
 
 const other = (p: Provider): Provider => (p === 'openai' ? 'anthropic' : 'openai');
 
@@ -60,7 +63,7 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
   ): Promise<{ id: string; text: string; agrees?: boolean; split?: Split } | null> {
     const { model: picked, effort: chosen } = modelOf(config, provider);
     const judges = JUDGES.has(role);
-    const model = judges ? lightModel(provider, picked) : picked;
+    const model = role === 'quick' ? (quickModel(provider, picked, chosen) ?? picked) : judges ? lightModel(provider, picked) : picked;
     const effort = LIGHT.has(role) ? lightEffort(chosen) : chosen;
     const id = `s${++counter}`;
     const startedAt = Date.now();
@@ -189,6 +192,12 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
   /** Di norma chi coordina risponde subito e l'altro controlla, se serve. Per un lavoro grande: piano comune, poi ognuno fa la sua parte. */
   async function divide(coordinator: Provider) {
     const helper = other(coordinator);
+    const { model, effort } = modelOf(config, coordinator);
+    if (!turn.demo && quickModel(coordinator, model, effort) && question.length <= MAX_QUICK) {
+      const quick = await speak(1, 'quick', coordinator, prompts.quick(), { tolerant: true });
+      if (quick?.text.trim() && !prompts.PASS.test(quick.text)) return promote(quick.id);
+      if (quick) emit({ type: 'step_done', id: quick.id, patch: { text: 'Per questa serve un modello più capace: passo la domanda.' } });
+    }
     const draft = await speak(1, 'split', coordinator, prompts.split(coordinator, helper));
     if (!draft) {
       const rescue = await speak(1, 'analysis', helper, prompts.analysis());

@@ -11,9 +11,9 @@ import { inside, recordStep } from './code-step';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
 
 /** Una modifica entro questo numero di righe può restare senza controllo, se chi l'ha organizzata pensa che non serva. */
-const TINY = 20;
+const TINY = 60;
 /** Righe di modifiche date a chi controlla, in caratteri: il resto lo trova nei file. */
-const SHOWN = 30_000;
+const SHOWN = 20_000;
 
 interface Deps {
   config: CodeConfig;
@@ -73,7 +73,7 @@ export async function workTogether({ config, brief, signal, run, emit, ask, chan
     const id = `p${++counter}`;
     const chosen = soloConfig(config, provider);
     // Lo sforzo scelto serve a chi scrive il codice e la risposta: organizzare e controllare costano meno.
-    const light = WRITES.has(kind) || kind === 'answer' ? chosen : { ...chosen, effort: lightEffort(chosen.effort) };
+    const light = WRITES.has(kind) || kind === 'answer' ? chosen : { ...chosen, effort: lightEffort(chosen.effort, kind === 'review' ? 'medium' : 'low') };
     // Chi controlla senza aver lavorato riceve già tutto: rileggere i suoi lavori precedenti sarebbe uno spreco.
     // Chi prepara i prompt invece deve ricordare com'è andata.
     const fresh = kind === 'review' && provider === partner && !knows.has(provider) && !config.cloud;

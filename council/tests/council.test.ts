@@ -169,7 +169,8 @@ describe('avvocato del diavolo', () => {
 });
 
 describe('lavoro diviso', () => {
-  const mode = { mode: 'split', writer: 'anthropic' } as const;
+  // Con uno sforzo alto non prova il modello leggero: qui si guarda cosa succede dopo.
+  const mode = { mode: 'split', writer: 'anthropic', openaiEffort: 'high', anthropicEffort: 'high' } as const;
   const block = (extra = {}) =>
     `Il piano.\n<divisione>\n${JSON.stringify({ parti: [{ chi: 'ChatGPT', cosa: 'i conti' }, { chi: 'Claude', cosa: 'il testo' }], prima: null, ...extra })}\n</divisione>`;
   const YES = 'Bene.\nVERDETTO: CONCORDO';
@@ -200,6 +201,22 @@ describe('lavoro diviso', () => {
     expect(calls[3].instruction).toContain('openai:part');
   });
 
+  it('a una domanda facile risponde il modello più leggero, con una chiamata', async () => {
+    const easy = { mode: 'split', writer: 'anthropic' } as const;
+    const { calls, turn } = await run(easy, () => 'Ciao!');
+    expect(calls.map((c) => [c.role, c.model, c.effort])).toEqual([['quick', 'claude-haiku-5-5', 'low']]);
+    expect(finalStep(turn)).toMatchObject({ text: 'Ciao!', phase: 3 });
+    // Se passa la mano, o non risponde, si continua con il modello scelto.
+    const direct = 'Fatto.\n<divisione>\n{"parti": [], "pronta": true, "controllo": false}\n</divisione>';
+    for (const first of ['<passa/>', ['timeout'] as ErrorCode[], ['model_unavailable'] as ErrorCode[]]) {
+      const hard = await run(easy, (_, r) => (r === 'quick' ? first : direct));
+      expect(hard.calls.map((c) => c.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-6']);
+      expect(hard.turn.status).toBe('done');
+      expect(finalStep(hard.turn)?.text).toBe('Fatto.');
+      expect(hard.turn.steps[0].text).not.toContain('passa/');
+    }
+  });
+
   it('a una domanda semplice risponde uno solo, con una chiamata', async () => {
     const { order, turn } = await run(mode, replies({ split: 'Ciao!\n<divisione>\n{"parti": [], "pronta": true, "controllo": false}\n</divisione>' }));
     expect(order).toEqual(['anthropic:split']);
@@ -224,10 +241,10 @@ describe('lavoro diviso', () => {
     const { calls } = await run({ ...mode, openaiModel: 'gpt-6.3-astra', anthropicModel: 'claude-opus-5-6' }, replies(), undefined, past);
     expect(calls.map((c) => [c.role, c.model, c.history.length])).toEqual([
       ['split', 'claude-opus-5-6', 6],
-      ['agree', 'gpt-6.2-sol', 2],
+      ['agree', 'gpt-6.2-sol', 1],
       ['part', 'claude-opus-5-6', 6],
       ['part', 'gpt-6.3-astra', 6],
-      ['check', 'gpt-6.2-sol', 2],
+      ['check', 'gpt-6.2-sol', 1],
       ['synthesis', 'claude-opus-5-6', 6],
     ]);
   });
@@ -247,7 +264,7 @@ describe('lavoro diviso', () => {
 
   it('lo sforzo alto serve a chi risolve e a chi scrive, non a chi organizza', async () => {
     const { calls } = await run({ ...mode, openaiEffort: 'max', anthropicEffort: 'high' }, replies());
-    expect(calls.map((c) => `${c.role}:${c.effort}`)).toEqual(['split:high', 'agree:medium', 'part:high', 'part:max', 'check:medium', 'synthesis:high']);
+    expect(calls.map((c) => `${c.role}:${c.effort}`)).toEqual(['split:high', 'agree:low', 'part:high', 'part:max', 'check:low', 'synthesis:high']);
   });
 
   it('se uno dei due non finisce, la sua parte la fa l’altro', async () => {

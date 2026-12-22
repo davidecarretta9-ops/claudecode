@@ -221,6 +221,8 @@ Per vedere una discussione completa, con tabelle e codice, prova invece la doman
 function scriptText(req: CallRequest): string {
   const script = req.question.trim() === DEMO_QUESTION ? RATE_LIMITER : generic(req.question);
   if (req.role === 'review') return script.review[Math.min(req.round ?? 1, 2) - 1];
+  // In demo il modello leggero non prova: si vede il percorso completo.
+  if (req.role === 'quick') return '<passa/>';
   const value = script[req.role];
   return typeof value === 'string' ? value : value[req.provider];
 }

@@ -16,6 +16,7 @@ const ABOUT: Record<StepRole, string> = {
   review: 'verifica',
   revision: 'corregge la proposta',
   synthesis: '',
+  quick: 'prova con il modello più leggero',
   split: 'propone come fare',
   agree: 'valuta il piano',
   part: 'risponde',
@@ -91,7 +92,7 @@ function Said({ step: s, quote, turn }: { step: Step; quote?: Step; turn: Turn }
     );
   }
   const verdict = VERDICT[s.role];
-  const text = verdict || s.role === 'check' ? s.text.replace(/\n+[*_`]*VERDETTO.*$/i, '') : s.role === 'split' ? withoutSplit(s.text) : s.text;
+  const text = verdict || s.role === 'check' ? s.text.replace(/\n+[*_`]*VERDETTO.*$/i, '') : s.role === 'split' ? withoutSplit(s.text) : s.role === 'quick' ? s.text.replace(/<passa.*/s, '') : s.text;
   const other = s.servedBy && s.servedBy !== s.model ? `, risponde ${modelName(s.provider, s.servedBy)}` : '';
   return (
     <Message

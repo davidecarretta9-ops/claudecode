@@ -561,3 +561,18 @@ it('aspetto del bot: si sceglie, si toglie e non accetta valori strani', async (
   bots.configure(bot.id, odd, ROME);
   expect([get(bot.id).eyes, get(bot.id).color, get(bot.id).scene]).toEqual([undefined, undefined, undefined]);
 });
+
+it('ai controlli prova prima il modello leggero e il modello scelto parte solo se c’è una novità', async () => {
+  const bot = await make({ model: 'claude-sonnet-5-6', effort: 'low' });
+  says('<nessuna_novita>Tutto uguale</nessuna_novita>');
+  await wake(bot.id);
+  expect(seen.map((s) => s.body.model)).toEqual(['claude-haiku-5-5']);
+  expect(lastOf(bot.id)).toMatchObject({ quiet: true, text: 'Tutto uguale', model: 'claude-haiku-5-5' });
+
+  seen = [];
+  answer = (res, body) => sse(res, claude(body.model === 'claude-haiku-5-5' ? '<passa/>\nÈ uscita la versione 9' : '<messaggio>Versione 9!</messaggio>'));
+  await wake(bot.id);
+  expect(seen.map((s) => s.body.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-6']);
+  expect(JSON.stringify(seen[1].body.messages.at(-1))).toMatch(/<trovato>[\s\S]*versione 9/);
+  expect(lastOf(bot.id)).toMatchObject({ text: 'Versione 9!', model: 'claude-sonnet-5-6' });
+});

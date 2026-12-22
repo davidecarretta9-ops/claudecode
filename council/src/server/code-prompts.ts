@@ -25,7 +25,7 @@ const FORMAT = `Chiudi con questo blocco, scritto esattamente in questo formato:
 - "cosa" la legge anche l’utente: una frase breve e semplice, nella sua lingua.
 - "file" elenca tutti i file o le cartelle che quella parte crea o modifica, con il percorso dalla cartella di lavoro.
 - "prima" è null se potete lavorare nello stesso momento. Scrivi "Claude" o "Codex" solo se l’altro non può cominciare finché quella parte non è finita.
-- "controllo" è false solo per ritocchi di poche righe che non possono rompere nulla, per esempio un testo o un colore.`;
+- "controllo" è false se la modifica è piccola e facile, o se una prova del progetto basta a confermarla. È true se un errore può passare inosservato o fare danni: dati, accessi, pagamenti, logica complicata.`;
 
 const HOW = `Ogni passaggio consuma l’abbonamento dell’utente: scegliete il modo più economico che dà un buon risultato.
 - Di norma il lavoro lo fa uno solo, con una sola parte: l’altro lo controlla alla fine.
@@ -60,8 +60,8 @@ ${FORMAT}`;
 }
 
 /** Prima di tutto: la richiesta diventa un prompt completo e, se sono in due, si decide chi fa cosa. */
-export const brief = (request: string, config: CodeConfig, me: Provider, roomier: Provider | null = null) =>
-  `${block('richiesta', request)}
+export const brief = (request: string, config: CodeConfig, me: Provider, roomier: Provider | null = null, history = '') =>
+  `${history ? `${block('lavori-precedenti', history)}\n\n` : ''}${block('richiesta', request)}
 
 ${task(`Prima del lavoro serve un prompt ben fatto. Scrivilo tu, a partire dalla richiesta dell’utente: lo ${
     config.partner ? `riceverete ${crewName(config)}` : 'riceverai tu'

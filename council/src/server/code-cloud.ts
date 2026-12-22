@@ -46,6 +46,13 @@ const WRITES = new Set<CodeStep['kind'] | undefined>([undefined, 'work', 'join',
 const MAX_PROMPT: Record<Provider, number> = { anthropic: 48_000, openai: 120_000 };
 
 /** L'ultima cosa scritta: è la risposta per l'utente. */
+/** Gli ultimi lavori di una sessione, per chi non li ricorda. */
+export const inShort = (tasks: CodeTask[]) =>
+  tasks
+    .slice(-3)
+    .map((t) => `Richiesta: ${clip(t.prompt, 2000)}\nRisposta: ${clip(finalText(t), 3000)}`)
+    .join('\n\n');
+
 export function finalText(task: CodeTask): string {
   // Il controllo e il piano parlano al collega, non all'utente.
   const answers = new Set((task.steps ?? []).filter((s) => ['work', 'join', 'fix', 'answer'].includes(s.kind)).map((s) => s.id));
@@ -100,10 +107,7 @@ export async function openCloud({
   const run8 = randomUUID().slice(0, 8);
   let counter = 0;
 
-  const history = earlier
-    .slice(-3)
-    .map((t) => `Richiesta: ${clip(t.prompt, 2000)}\nRisposta: ${clip(finalText(t), 3000)}`)
-    .join('\n\n');
+  const history = inShort(earlier);
 
   async function run(provider: Provider, { prompt, stage, signal: stop, config: { access }, emit: send }: Parameters<Cloud['run']>[1]) {
     const writes = access !== 'read' && WRITES.has(stage);

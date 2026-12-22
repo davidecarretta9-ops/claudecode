@@ -58,7 +58,7 @@ export type Agent = (call: AgentCall) => Promise<void>;
 // ---------- In comune ----------
 
 // A ogni passaggio l'agente rilegge tutta la conversazione: oltre questa misura la riassume, invece di trascinarla.
-const COMPACT_AT = 120_000;
+const COMPACT_AT = 100_000;
 /** Quanto si rilegge di un comando che scrive molto. */
 const OUTPUT_CHARS = 16_000;
 const OUTPUT_TOKENS = 5_000;
@@ -203,7 +203,7 @@ async function projectNotes(folder: string): Promise<string> {
   return text.trim() ? `\n\n# Istruzioni del progetto (CLAUDE.md)\n\n${clip(text, 40_000)}` : '';
 }
 
-export const claudeAgent: Agent = async ({ config, granted, prompt, files, avoid = [], apiKey, memory, signal, emit, ask, remember, onUsage }) => {
+export const claudeAgent: Agent = async ({ config, granted, prompt, files, avoid = [], apiKey, memory, signal, emit, ask, remember, onUsage, fresh }) => {
   const { query } = await load(() => import(/* turbopackIgnore: true */ '@anthropic-ai/claude-agent-sdk'), 'anthropic');
   const { folder } = config;
   const plan = apiKey === null;
@@ -293,6 +293,8 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, avoid
         // Le chiavi e le conversazioni di Council restano fuori portata anche se la cartella scelta le contiene.
         settings: {
           autoCompactWindow: COMPACT_AT,
+          // Una conversazione che nessuno riprenderà non va tenuta pronta per un'ora: costa di più.
+          ...(fresh && { promptCacheTtl: '5m' as const }),
           bashOutputMaxChars: OUTPUT_CHARS,
           permissions: { deny: ['Read', 'Edit'].flatMap((t) => [`${dataDir()}/**`, ...loginFiles()].map((p) => `${t}(/${p})`)) },
         },
@@ -322,7 +324,7 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, avoid
         if (plan) assertPlanSession(m.apiKeySource);
         // Senza `counted`: se il lavoro si interrompe, il prossimo non sa quanto era già stato contato.
         sessionId = m.session_id;
-        remember({ id: sessionId, plan });
+        remember({ id: sessionId, plan, size: memory?.size, at: Date.now() });
       } else if (m.type === 'system' && m.subtype === 'model_refusal_fallback') {
         emit({ type: 'notice', text: 'I filtri di sicurezza hanno bloccato il modello scelto: ha proseguito un altro modello Claude.' });
       } else if (m.type === 'stream_event' && !m.parent_tool_use_id) {
@@ -358,7 +360,7 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, avoid
         }
       } else if (m.type === 'result') {
         const { usage, cost, total } = claudeSpent(config.model, m, memory, counter.total());
-        if (sessionId) remember({ id: sessionId, plan, counted: total, cost: m.total_cost_usd });
+        if (sessionId) remember({ id: sessionId, plan, counted: total, cost: m.total_cost_usd, size: counter.size(), at: Date.now() });
         emit({ type: 'usage', usage, cost: plan ? 0 : cost });
         if (m.subtype !== 'success') failure ??= { text: m.errors.join('\n') };
         else if (m.is_error) failure ??= { text: m.result };
@@ -552,15 +554,17 @@ export const codexAgent: Agent = async (call) => {
     return { input: Math.max(0, more.input), cacheRead: Math.max(0, more.cacheRead), cacheWrite: Math.max(0, more.cacheWrite), output: Math.max(0, more.output) };
   };
   let seen: Usage | undefined;
+  let size = memory?.size;
   let unwatch = () => {};
   try {
     for await (const ev of plan ? codexPlanEvents(call) : await codexKeyEvents(apiKey, call)) {
       if (ev.type === 'thread.started') {
-        known = { id: ev.thread_id, plan, counted: known?.id === ev.thread_id ? known.counted : undefined };
+        known = { id: ev.thread_id, plan, size, at: Date.now(), counted: known?.id === ev.thread_id ? known.counted : undefined };
         remember(known);
         unwatch();
-        unwatch = watchCodex(plan ? planMemories()[1] : path.join(agentHome('codex'), 'sessions'), ev.thread_id, (total) => {
+        unwatch = watchCodex(plan ? planMemories()[1] : path.join(agentHome('codex'), 'sessions'), ev.thread_id, (total, now) => {
           seen = total;
+          size = now ?? size;
           onUsage?.(spent(total));
         });
       } else if (ev.type === 'item.started' || ev.type === 'item.updated' || ev.type === 'item.completed') {
@@ -574,7 +578,7 @@ export const codexAgent: Agent = async (call) => {
         const total = codexUsage(ev.usage);
         const usage = spent(total);
         emit({ type: 'usage', usage, cost: plan ? 0 : estimateCost('openai', config.model, usage) + searches * SEARCH_PRICE });
-        if (known) remember({ ...known, counted: total });
+        if (known) remember({ ...known, counted: total, size, at: Date.now() });
       } else if (ev.type === 'turn.failed') failure = ev.error.message;
       else if (ev.type === 'error') failure = ev.message; // spesso è solo un nuovo tentativo di connessione
     }

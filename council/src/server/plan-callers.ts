@@ -10,7 +10,7 @@ import { load } from './code-agents';
 import { CouncilError, RefusalError } from './errors';
 import type { Part } from './files';
 import { claudeCounter, claudeUsage, codexUsage } from './meter';
-import { assertPlanSession, CLAUDE_ERROR, claudeEnv, claudePlanOptions, codexEvents, planError, setting, without } from './plan-programs';
+import { assertPlanSession, chatCatalog, CLAUDE_ERROR, codeFrom, claudeEnv, claudePlanOptions, codexEvents, planError, setting, without } from './plan-programs';
 import { claudeEffort, claudeParts, guarded, type Caller } from './providers';
 
 // Chat e bot con gli abbonamenti. I programmi ufficiali nascono per lavorare sui file: qui ricevono
@@ -171,8 +171,8 @@ const CHAT_ONLY =
 
 const today = () => new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
-/** Codex porta con sé migliaia di token di istruzioni da programmatore, qui inutili. Se un giorno non accettasse più le nostre al loro posto, si torna alle sue. */
-let ownInstructions = true;
+/** Codex porta con sé migliaia di token di istruzioni e strumenti da programmatore, qui inutili. Se un giorno non si potessero più togliere, si torna ai suoi. */
+let slim = true;
 
 /** Codex riceve testo e immagini. Dei PDF legge solo il testo. */
 async function forCodex(content: Part[], dir: string): Promise<{ prompt: string; images: string[] }> {
@@ -207,12 +207,12 @@ export async function pdfText(data: string): Promise<string> {
   return '(Non riesci a leggere questo PDF: non contiene testo, forse è una scansione. Se è importante per la risposta, dillo.)';
 }
 
-async function askCodex(talk: Talk): Promise<Reply> {
+async function askCodex(talk: Talk, lean = slim): Promise<Reply> {
   const { model, effort, system, content, web, signal, onText, onSearch } = talk;
   const dir = mkdtempSync(path.join(/* turbopackIgnore: true */ tmpdir(), 'council-chat-'));
   try {
     const { prompt, images } = await forCodex(content, dir);
-    const lean = ownInstructions;
+    const catalog = lean && (await chatCatalog(model));
     const instructions = `${CHAT_ONLY}\n\n${system}\n\nOggi è ${today()}.`;
     const file = path.join(/* turbopackIgnore: true */ dir, 'istruzioni.md');
     if (lean) writeFileSync(file, instructions, { mode: 0o600 });
@@ -228,6 +228,7 @@ async function askCodex(talk: Talk): Promise<Reply> {
       // In Codex il livello "Nessuno" non esiste.
       ...setting('model_reasoning_effort', effort === 'none' ? 'low' : effort),
       ...(lean ? setting('model_instructions_file', file) : setting('developer_instructions', instructions)),
+      ...(catalog ? setting('model_catalog_json', catalog) : []),
       ...setting('include_permissions_instructions', false),
       ...setting('include_environment_context', false),
       ...setting('agents.enabled', false),
@@ -263,9 +264,10 @@ async function askCodex(talk: Talk): Promise<Reply> {
       finished = false;
     }
     signal.throwIfAborted();
-    if (!finished && lean && /\binstructions?\b/i.test(failure)) {
-      ownInstructions = false;
-      return askCodex(talk);
+    if (!finished && lean && codeFrom(failure) === 'internal') {
+      const reply = await askCodex(talk, false);
+      slim = false; // solo ora si sa che il problema era questo
+      return reply;
     }
     if (!finished) throw planError('openai', failure);
     // Codex consegna la risposta tutta insieme.

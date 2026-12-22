@@ -21,9 +21,9 @@ import {
   type EntryKind,
   type Reminder,
 } from '@/lib/bots';
-import { COMPANY_NAME } from '@/lib/catalog';
+import { COMPANY_NAME, quickModel } from '@/lib/catalog';
 import type { ErrorCode, Provider, Usage } from '@/lib/types';
-import { botSystem, checkTask, introTask, reminderTask, replyTask, wokeUp } from './bot-prompts';
+import { botSystem, checkTask, introTask, PASS, reminderTask, replyTask, scoutTask, withFindings, wokeUp } from './bot-prompts';
 import { liveBotCaller, type BotCall, type BotCaller } from './bot-providers';
 import { answerTogether, reviewerOf } from './bot-together';
 import {
@@ -69,10 +69,10 @@ const MAX_RETRIES = 2;
 /** Problemi passeggeri: un controllo programmato vale la pena di ripeterlo poco dopo. */
 const TRANSIENT: ReadonlySet<ErrorCode> = new Set(['network', 'timeout', 'overloaded', 'rate_limit']);
 
-const HISTORY_MESSAGES = 16;
-const HISTORY_CHARS = 24_000;
+const HISTORY_MESSAGES = 10;
+const HISTORY_CHARS = 12_000;
 /** Gli allegati si rimandano ai modelli solo mentre se ne parla: a ogni controllo sarebbe una spesa inutile. */
-const FILE_MESSAGES = 6;
+const FILE_MESSAGES = 4;
 
 // ---------- Lettura ----------
 
@@ -307,13 +307,16 @@ async function work(
     }
     if (paid && limitReached(bot, startedAt)) throw new NotReady('stopped', LIMIT_TEXT);
 
+    /** Se l'utente ha chiesto lui il controllo, o vuole uno sforzo alto, risponde subito il modello scelto. */
+    const light = demo || kind === 'reminder' || opts.asked ? null : quickModel(bot.provider, bot.model, bot.effort);
+
     const speak = async (
       stage: BotStep['kind'] | undefined,
       provider: Provider,
       messages: BotCall['messages'],
       signal: AbortSignal,
     ) => {
-      const solo = stage === 'review' ? reviewerOf(bot, provider) : soloBot(bot, provider);
+      const solo = stage === 'review' ? reviewerOf(bot, provider) : stage === 'scout' ? { model: light!, effort: 'low' as const } : soloBot(bot, provider);
       const r = await callers[provider]!({
         stage,
         provider,
@@ -342,11 +345,25 @@ async function work(
     const history = past.map(({ role, content }, i) => ({ role, content, parts: ready[i] }));
     const parts = ready.at(-1);
     const { signal } = job.abort;
-    // Per presentarsi ne basta uno.
-    const result =
+    const full = async (task: string) =>
       bot.partner && kind !== 'intro'
         ? await answerTogether({ bot, kind, history, task, parts, signal, speak, onStage: (doing) => (job.doing = doing) })
         : { ...(await speak(undefined, bot.provider, [...history, { role: 'user', content: task, parts }], signal)), steps: [], notices: [] };
+
+    /** Prima prova il modello più leggero: molti messaggi e quasi tutti i controlli finiscono qui. */
+    const tried = light
+      ? await speak('scout', bot.provider, [...history, { role: 'user', content: kind === 'intro' ? task : scoutTask(task, kind === 'check'), parts }], signal).catch((e) => {
+          if (signal.aborted) throw e;
+          return null;
+        })
+      : null;
+    const heard = tried && !PASS.test(tried.text) && !tried.truncated ? parseReply(tried.text) : null;
+    const enough = !!heard && (kind === 'check' ? !heard.message && !!heard.quiet : !!heard.message);
+    const found = kind === 'check' && tried && !enough ? tried.text.replace(PASS, '').trim() : '';
+    if (tried && !enough) job.doing = FIRST_STEP[kind];
+    const result = enough ? { ...tried!, steps: [], notices: [] } : await full(found ? withFindings(task, found) : task);
+    // Le pagine trovate al primo giro contano se la risposta le cita.
+    const sources = [...result.sources, ...(enough ? [] : (tried?.sources ?? [])).filter((s) => result.text.includes(s.url) && !result.sources.some((r) => r.url === s.url))];
 
     const now = Date.now();
     const reply = parseReply(result.text);
@@ -382,7 +399,8 @@ async function work(
         status: 'done',
         text: reply.message || reply.quiet || (quiet ? 'Nessuna novità.' : 'Fatto.'),
         ...(quiet && { quiet }),
-        sources: result.sources,
+        sources,
+        ...(enough && { model: light! }),
         ...(set.length && { reminders: set }),
         ...(notices.length && { notice: notices.join(' ') }),
         ...(result.steps.length && { steps: result.steps }),
