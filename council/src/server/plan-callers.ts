@@ -10,7 +10,7 @@ import { load } from './code-agents';
 import { CouncilError, RefusalError } from './errors';
 import type { Part } from './files';
 import { claudeCounter, claudeUsage, codexUsage } from './meter';
-import { assertPlanSession, CLAUDE_ERROR, claudePlanOptions, codexEvents, planError, setting, without } from './plan-programs';
+import { assertPlanSession, CLAUDE_ERROR, claudeEnv, claudePlanOptions, codexEvents, planError, setting, without } from './plan-programs';
 import { claudeEffort, claudeParts, guarded, type Caller } from './providers';
 
 // Chat e bot con gli abbonamenti. I programmi ufficiali nascono per lavorare sui file: qui ricevono
@@ -104,6 +104,8 @@ async function askClaude({ model, effort, system, content, web, signal, onText, 
       prompt: message(),
       options: {
         ...claudePlanOptions(),
+        // Scrivere nella memoria veloce costa più di un invio normale: serve solo se le ricerche fanno più passaggi.
+        ...(web ? { settings: { promptCacheTtl: '5m' as const } } : { env: { ...claudeEnv(), DISABLE_PROMPT_CACHING: '1' } }),
         cwd: agentHome('chat'),
         abortController: abort,
         model,
@@ -165,7 +167,12 @@ async function askClaude({ model, effort, system, content, web, signal, onText, 
 // ---------- ChatGPT ----------
 
 const CHAT_ONLY =
-  'Qui non stai lavorando su un progetto: non ci sono file o comandi da usare, e nessuno può rispondere a domande mentre lavori. Scrivi direttamente la risposta completa, seguendo queste istruzioni al posto delle abitudini da programmatore.';
+  'Qui non ci sono file o comandi da usare, e nessuno può rispondere a domande mentre lavori. Scrivi direttamente la risposta completa.';
+
+const today = () => new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+/** Codex porta con sé migliaia di token di istruzioni da programmatore, qui inutili. Se un giorno non accettasse più le nostre al loro posto, si torna alle sue. */
+let ownInstructions = true;
 
 /** Codex riceve testo e immagini. Dei PDF legge solo il testo. */
 async function forCodex(content: Part[], dir: string): Promise<{ prompt: string; images: string[] }> {
@@ -200,10 +207,15 @@ export async function pdfText(data: string): Promise<string> {
   return '(Non riesci a leggere questo PDF: non contiene testo, forse è una scansione. Se è importante per la risposta, dillo.)';
 }
 
-async function askCodex({ model, effort, system, content, web, signal, onText, onSearch }: Talk): Promise<Reply> {
+async function askCodex(talk: Talk): Promise<Reply> {
+  const { model, effort, system, content, web, signal, onText, onSearch } = talk;
   const dir = mkdtempSync(path.join(/* turbopackIgnore: true */ tmpdir(), 'council-chat-'));
   try {
     const { prompt, images } = await forCodex(content, dir);
+    const lean = ownInstructions;
+    const instructions = `${CHAT_ONLY}\n\n${system}\n\nOggi è ${today()}.`;
+    const file = path.join(/* turbopackIgnore: true */ dir, 'istruzioni.md');
+    if (lean) writeFileSync(file, instructions, { mode: 0o600 });
     const args = [
       '--json',
       '--ephemeral',
@@ -215,7 +227,10 @@ async function askCodex({ model, effort, system, content, web, signal, onText, o
       ...['--model', model],
       // In Codex il livello "Nessuno" non esiste.
       ...setting('model_reasoning_effort', effort === 'none' ? 'low' : effort),
-      ...setting('developer_instructions', `${CHAT_ONLY}\n\n${system}`),
+      ...(lean ? setting('model_instructions_file', file) : setting('developer_instructions', instructions)),
+      ...setting('include_permissions_instructions', false),
+      ...setting('include_environment_context', false),
+      ...setting('agents.enabled', false),
       ...setting('approval_policy', 'never'),
       ...setting('web_search', web ? 'live' : 'disabled'),
       ...setting('analytics.enabled', false),
@@ -248,6 +263,10 @@ async function askCodex({ model, effort, system, content, web, signal, onText, o
       finished = false;
     }
     signal.throwIfAborted();
+    if (!finished && lean && /\binstructions?\b/i.test(failure)) {
+      ownInstructions = false;
+      return askCodex(talk);
+    }
     if (!finished) throw planError('openai', failure);
     // Codex consegna la risposta tutta insieme.
     onText(text);

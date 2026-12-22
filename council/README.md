@@ -185,7 +185,7 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 
 Da sapere:
 
-- **Per spendere meno** apri una nuova sessione quando cambi argomento: in una sessione lunga gli agenti si portano dietro tutto ciò che è successo prima.
+- **Per spendere meno** apri una nuova sessione quando cambi argomento: in una sessione lunga gli agenti si portano dietro ciò che è successo prima. Oltre una certa lunghezza lo riassumono da soli.
 - **Usa Git nella cartella**, oppure fanne una copia: senza, le modifiche non si possono annullare. Con Git, il pulsante in alto a destra mostra tutto ciò che è cambiato.
 - **Consumi:** un lavoro lungo fa molti passaggi e consuma il limite degli abbonamenti più di una domanda. Con le chiavi API si paga a consumo, e in Council non c'è un limite di spesa: impostalo sui siti di OpenAI e Anthropic.
 - **Chi può usarla:** solo il primo account creato e solo da `http://localhost`. Si cambia con `COUNCIL_OWNER` e `COUNCIL_CODE` (vedi `.env.example`).
@@ -249,6 +249,20 @@ Con gli abbonamenti, lo stesso riquadro mostra quanto hai già **usato dei limit
 
 Per nascondere token e percentuali: **Impostazioni → Mostra tempo e token**. Il conteggio continua comunque.
 
+### Consumare meno
+
+Council lo fa già da solo:
+
+- in Chat risponde uno solo, e l'altro controlla se serve;
+- chi controlla usa GPT-6.2 Sol o Claude Sonnet 5.6, anche se per rispondere hai scelto un modello più grande;
+- ai modelli arriva solo la parte recente di una conversazione: in Chat le ultime 10 domande, con i bot gli ultimi 16 messaggi. Gli allegati più vecchi non si rimandano: se servono ancora, ricaricali.
+
+Tu puoi fare tre cose, dalla più utile:
+
+1. **Scegli Sol e Sonnet.** GPT-6.3 Astra consuma circa 4 volte Sol, Claude Opus 5.6 il doppio di Sonnet e Fable 5.2 circa 4 volte. Sono stime dai prezzi di listino. Le chat nuove riprendono i modelli dell'ultima, quindi basta cambiarli una volta.
+2. **Tieni lo sforzo su Medio** e alzalo solo per le domande difficili.
+3. **Apri una chat o una sessione nuova** quando cambi argomento.
+
 ## Come funziona
 
 ```
@@ -262,12 +276,12 @@ Il browser non chiama mai i provider: lo fa il server. Così non ci sono problem
 
 | Fase | Lavoro diviso | Dibattito e sintesi | Avvocato del diavolo |
 |---|---|---|---|
-| 1. Inizio | Uno decide come procedere; se la domanda è semplice risponde subito e basta. Se conviene dividere, l'altro approva il piano o chiede modifiche | Entrambi scrivono una proposta, in parallelo | Uno propone, l'altro prepara i criteri di verifica senza vedere la proposta |
-| 2. Lavoro | Uno risponde, oppure ognuno fa la sua parte nello stesso momento; poi c'è un controllo | Ognuno critica la proposta dell'altro | Critica e correzione, finché il critico concorda (massimo 3 giri) |
+| 1. Inizio | Uno risponde subito. Solo se il lavoro è grande propone un piano, e l'altro lo approva o chiede modifiche | Entrambi scrivono una proposta, in parallelo | Uno propone, l'altro prepara i criteri di verifica senza vedere la proposta |
+| 2. Lavoro | L'altro controlla, se sbagliare è facile o costa caro. Con un piano, ognuno fa la sua parte nello stesso momento e poi c'è un controllo | Ognuno critica la proposta dell'altro | Critica e correzione, finché il critico concorda (massimo 3 giri) |
 | 3. Sintesi | Solo se serve: si uniscono le parti o si corregge la risposta | Uno scrive la risposta finale | Chi ha proposto scrive la risposta finale |
 | Chiamate | 1 se è semplice, 3 o 4 di norma, 6 o 7 se si divide | 5 | da 4 a 8 |
 
-**Lavoro diviso** è la scelta di partenza. Se una parte ha bisogno dell'altra, lavorano a turno. Chi organizza e chi controlla usa al massimo lo sforzo Medio: quello che scegli tu vale per chi risolve e per chi scrive.
+**Lavoro diviso** è la scelta di partenza e consuma molto meno delle altre: di norma 1 o 2 passaggi. Se una parte ha bisogno dell'altra, lavorano a turno. Chi organizza e chi controlla usa al massimo lo sforzo Medio: quello che scegli tu vale per chi risolve e per chi scrive.
 
 **Tavola rotonda** mostra gli scambi come una chat: ChatGPT a sinistra, Claude a destra. Si chiude quando arriva la risposta; premila per rileggerla. In Code e con i bot funziona allo stesso modo.
 

@@ -1,5 +1,5 @@
 import { AGENT_NAME, clip, countLines, soloConfig, type CodeConfig, type CodeItem, type CodeStep } from '@/lib/code';
-import { lightEffort, otherProvider } from '@/lib/catalog';
+import { lightEffort, lightModel, otherProvider } from '@/lib/catalog';
 import { covers, filesOf, isShared, parseSplit, partsOf, turnOrder, withoutSplit, type Split } from '@/lib/split';
 import { parseVerdict } from '@/lib/turn';
 import type { AppError, Provider, Usage } from '@/lib/types';
@@ -73,7 +73,11 @@ export async function workTogether({ config, brief, signal, run, emit, ask, chan
     const id = `p${++counter}`;
     const chosen = soloConfig(config, provider);
     // Lo sforzo scelto serve a chi scrive il codice e la risposta: organizzare e controllare costano meno.
-    const solo = WRITES.has(kind) || kind === 'answer' ? chosen : { ...chosen, effort: lightEffort(chosen.effort) };
+    const light = WRITES.has(kind) || kind === 'answer' ? chosen : { ...chosen, effort: lightEffort(chosen.effort) };
+    // Chi controlla senza aver lavorato riceve già tutto: rileggere i suoi lavori precedenti sarebbe uno spreco.
+    // Chi prepara i prompt invece deve ricordare com'è andata.
+    const fresh = kind === 'review' && provider === partner && !knows.has(provider) && !config.cloud;
+    const solo = fresh ? { ...light, model: lightModel(provider, light.model) } : light;
     const step: CodeStep = { id, kind, provider, model: solo.model, effort: solo.effort, status: 'running', split: part, startedAt: Date.now() };
     const finish = (patch: Partial<CodeStep>) => emit({ type: 'step', step: { ...step, ...patch, ms: Date.now() - step.startedAt } });
     emit({ type: 'step', step });
@@ -91,12 +95,13 @@ export async function workTogether({ config, brief, signal, run, emit, ask, chan
         stage: kind,
         signal: linked,
         avoid,
+        ...(fresh && { fresh }),
         ask: (question) => ask({ ...question, by: provider }),
         emit: record.emit,
       });
       linked.throwIfAborted();
       const last = record.result();
-      knows.add(provider);
+      if (!fresh) knows.add(provider);
       let text = last?.text ?? '';
       if (!text) throw new CouncilError({ code: 'internal', provider, message: `${AGENT_NAME[provider]} ha finito senza scrivere nulla.` });
       let agrees: boolean | undefined;

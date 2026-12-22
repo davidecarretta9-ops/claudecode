@@ -2,7 +2,7 @@
 
 import { Check } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
-import { EFFORT_HINT, EFFORT_LABEL, MODELS } from '@/lib/catalog';
+import { consumption, EFFORT_HINT, EFFORT_LABEL, MODELS } from '@/lib/catalog';
 import type { CodeEffort, Provider } from '@/lib/types';
 import { cx } from './ui';
 
@@ -123,7 +123,7 @@ export function ModelFields<E extends CodeEffort>({
         <select value={model} onChange={(e) => onChange({ model: e.target.value })} className="field">
           {MODELS[provider].map((m) => (
             <option key={m.id} value={m.id}>
-              {m.name + (prices ? ` (${m.price.input.toLocaleString('it-IT')} / ${m.price.output.toLocaleString('it-IT')} $)` : '')}
+              {m.name + (prices ? ` (${m.price.input.toLocaleString('it-IT')} / ${m.price.output.toLocaleString('it-IT')} $)` : ` (${consumption(m, provider)})`)}
             </option>
           ))}
         </select>

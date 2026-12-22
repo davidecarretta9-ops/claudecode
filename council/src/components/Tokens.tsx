@@ -205,7 +205,8 @@ export function TokenDialog({ report, onClose }: { report: TokenReport; onClose:
         <div className="space-y-2 text-[15px] text-muted">
           <p>
             <strong className="font-semibold text-text">Riletti</strong> sono i token già inviati poco prima, come la conversazione o i file di un
-            progetto: i modelli li ripassano a ogni passaggio, quindi in Code sono spesso la parte più grande.
+            progetto: i modelli li ripassano a ogni passaggio, quindi in Code sono spesso la parte più grande. Pesano poco: di listino
+            costano da 10 a 20 volte meno di quelli nuovi.
           </p>
           <p>
             Claude si aggiorna mentre scrive. ChatGPT si aggiorna a ogni passaggio in Code, alla fine di ogni risposta in Chat e con i bot. Sono

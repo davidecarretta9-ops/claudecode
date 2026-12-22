@@ -25,7 +25,7 @@ import { COMPANY_NAME } from '@/lib/catalog';
 import type { ErrorCode, Provider, Usage } from '@/lib/types';
 import { botSystem, checkTask, introTask, reminderTask, replyTask, wokeUp } from './bot-prompts';
 import { liveBotCaller, type BotCall, type BotCaller } from './bot-providers';
-import { answerTogether } from './bot-together';
+import { answerTogether, reviewerOf } from './bot-together';
 import {
   countUnread,
   deleteBot,
@@ -69,10 +69,10 @@ const MAX_RETRIES = 2;
 /** Problemi passeggeri: un controllo programmato vale la pena di ripeterlo poco dopo. */
 const TRANSIENT: ReadonlySet<ErrorCode> = new Set(['network', 'timeout', 'overloaded', 'rate_limit']);
 
-const HISTORY_MESSAGES = 30;
-const HISTORY_CHARS = 60_000;
+const HISTORY_MESSAGES = 16;
+const HISTORY_CHARS = 24_000;
 /** Gli allegati si rimandano ai modelli solo mentre se ne parla: a ogni controllo sarebbe una spesa inutile. */
-const FILE_MESSAGES = 10;
+const FILE_MESSAGES = 6;
 
 // ---------- Lettura ----------
 
@@ -313,7 +313,7 @@ async function work(
       messages: BotCall['messages'],
       signal: AbortSignal,
     ) => {
-      const solo = soloBot(bot, provider);
+      const solo = stage === 'review' ? reviewerOf(bot, provider) : soloBot(bot, provider);
       const r = await callers[provider]!({
         stage,
         provider,

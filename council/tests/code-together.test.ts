@@ -15,7 +15,7 @@ const CONFIG: CodeConfig = {
   access: 'edit',
   partner: { model: 'gpt-6.2-sol', effort: 'low' },
 };
-type Call = { provider: Provider; kind: CodeStep['kind']; access: string; model: string; prompt: string; avoid?: string[] };
+type Call = { provider: Provider; kind: CodeStep['kind']; access: string; model: string; prompt: string; avoid?: string[]; fresh?: boolean };
 type Reply = string | Error;
 
 /** Simula i due agenti dopo la preparazione del prompt, scritta da Claude. `split`: come ha deciso di dividere.
@@ -40,7 +40,7 @@ async function play(
       ask: async (q) => (asks.push(q), { allow }),
       changes: async () => (typeof git === 'function' ? git() : git),
       run: async (provider, call: StageCall) => {
-        const c: Call = { provider, kind: call.stage!, access: call.config.access, model: call.config.model, prompt: call.prompt, avoid: call.avoid };
+        const c: Call = { provider, kind: call.stage!, access: call.config.access, model: call.config.model, prompt: call.prompt, avoid: call.avoid, fresh: call.fresh };
         calls.push(c);
         const r = await reply(c, calls.filter((x) => x.kind === c.kind && x.provider === provider).length);
         if (r instanceof Error) throw r;
@@ -86,6 +86,19 @@ describe('di norma lavora uno solo', () => {
     expect(task.items.at(-1)).toMatchObject({ text: 'Tutto bene.' });
     // I due agenti usano gli stessi numeri per i passaggi: non devono sovrascriversi.
     expect(new Set(task.items.map((i) => i.id)).size).toBe(task.items.length);
+  });
+
+  it('chi controlla senza aver lavorato riparte da zero, con il modello equilibrato', async () => {
+    const config: CodeConfig = { ...CONFIG, partner: { model: 'gpt-6.3-astra', effort: 'high' } };
+    const { calls } = await play(reply({ review: NO }), { split: SOLO, config });
+    expect(calls.map((c) => [c.kind, c.model, c.fresh])).toEqual([
+      ['work', 'claude-opus-5-6', undefined],
+      ['review', 'gpt-6.2-sol', true],
+      ['fix', 'claude-opus-5-6', undefined],
+    ]);
+    // Chi ha già lavorato tiene ricordi e modello: rileggerli costa poco.
+    const both = await play(reply(), { split: BOTH, config });
+    expect(both.calls.filter((c) => c.fresh)).toEqual([]);
   });
 
   it('senza una divisione chiara non spende altri giri', async () => {

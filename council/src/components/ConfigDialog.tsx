@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { effortsFor, fitEffort, MODELS, MODES, PROVIDER_NAME } from '@/lib/catalog';
+import { consumption, effortsFor, fitEffort, MODELS, MODES, PROVIDER_NAME } from '@/lib/catalog';
 import type { Effort, Provider, SessionConfig, User } from '@/lib/types';
 import { MissingNotice } from './Access';
 import { EffortSelect, Group, Option, Segmented } from './form';
@@ -140,7 +140,7 @@ function ProviderColumn({
               checked={model === m.id}
               onSelect={() => onModel(m.id)}
               title={m.name}
-              hint={m.hint}
+              hint={prices ? m.hint : `${m.hint}, ${consumption(m, provider)}`}
               side={prices ? `${m.price.input.toLocaleString('it-IT')} / ${m.price.output.toLocaleString('it-IT')} $` : undefined}
             />
           ))}

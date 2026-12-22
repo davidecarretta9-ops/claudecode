@@ -18,7 +18,7 @@ const ABOUT: Record<StepRole, string> = {
   synthesis: '',
   split: 'propone come fare',
   agree: 'valuta il piano',
-  part: 'fa la sua parte',
+  part: 'risponde',
   check: 'controlla',
 };
 
@@ -97,7 +97,7 @@ function Said({ step: s, quote, turn }: { step: Step; quote?: Step; turn: Turn }
     <Message
       provider={s.provider}
       name={name}
-      about={(s.role === 'synthesis' ? 'scrive la risposta finale' : ABOUT[s.role]) + other}
+      about={(s.role === 'synthesis' ? 'scrive la risposta finale' : s.role === 'part' && s.split ? 'fa la sua parte' : s.role === 'split' && !s.split ? 'comincia' : ABOUT[s.role]) + other}
       at={s.status === 'running' ? undefined : s.startedAt + (s.ms ?? 0)}
       live={turn.status === 'running'}
       typing={s.status === 'running' && !text}

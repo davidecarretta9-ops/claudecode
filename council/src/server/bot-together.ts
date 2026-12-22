@@ -1,5 +1,5 @@
 import { parseReply, soloBot, type Bot, type BotStep, type EntryKind, type Source } from '@/lib/bots';
-import { otherProvider, PROVIDER_NAME } from '@/lib/catalog';
+import { lightEffort, lightModel, otherProvider, PROVIDER_NAME } from '@/lib/catalog';
 import { parseVerdict } from '@/lib/turn';
 import type { AppError, Provider } from '@/lib/types';
 import * as prompts from './bot-prompts';
@@ -31,6 +31,13 @@ interface Outcome {
   notices: string[];
 }
 
+/** Chi controlla ha già la risposta davanti: bastano il modello equilibrato e gli ultimi messaggi. */
+export function reviewerOf(bot: Bot, provider: Provider) {
+  const { model, effort } = soloBot(bot, provider);
+  return { model: lightModel(provider, model), effort: lightEffort(effort) };
+}
+const REVIEW_HISTORY = 6;
+
 const SIMPLE = /<semplice\s*\/?>/i;
 /** Senza chiave, credito o accesso al modello il bot si ferma e lo dice. Per il resto basta uno dei due. */
 const isFatal = (e: AppError) => NEEDS_USER.has(e.code) && e.code !== 'too_long';
@@ -50,7 +57,7 @@ export async function answerTogether({ bot, kind, history, task, parts, signal, 
   const steps: BotStep[] = [];
   const notices: string[] = [];
   const log = (step: BotStep['kind'], provider: Provider, more: Partial<BotStep> = {}) =>
-    steps.push({ kind: step, provider, model: soloBot(bot, provider).model, ...more });
+    steps.push({ kind: step, provider, model: (step === 'review' ? reviewerOf : soloBot)(bot, provider).model, ...more });
 
   const halt = () => {
     if (signal.aborted) throw new CouncilError({ code: 'stopped', message: 'Interrotto.' });
@@ -81,8 +88,10 @@ export async function answerTogether({ bot, kind, history, task, parts, signal, 
   if (SIMPLE.test(own.text) || (kind === 'check' && !read.message)) return settle(own);
 
   onStage(`${PROVIDER_NAME[partner]} controlla la risposta`);
+  const latest = history.slice(-REVIEW_HISTORY);
+  while (latest[0]?.role === 'assistant') latest.shift();
   const checked = await attempt('review', partner, [
-    ...history,
+    ...latest,
     { role: 'user', content: prompts.reviewTask(task, own.text, own.sources, PROVIDER_NAME[writer]), parts },
   ]);
   if (!usable(checked)) {

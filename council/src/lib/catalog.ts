@@ -12,6 +12,8 @@ export interface ModelInfo {
   codexEfforts?: CodeEffort[];
   /** Anthropic: se il modello declina, l'API può ripetere la richiesta su un altro modello. */
   serverFallback?: boolean;
+  /** Il modello equilibrato: lo usa anche chi controlla il lavoro di un altro. */
+  balanced?: true;
 }
 
 // Valori diversi da questi fanno fallire la richiesta: vanno controllati per ogni modello nuovo.
@@ -20,7 +22,7 @@ const LEVELS_AND_NONE: Effort[] = ['none', ...LEVELS];
 
 /**
  * Unico posto da toccare quando escono modelli nuovi o cambiano i prezzi.
- * Il primo di ogni lista è quello proposto all'inizio.
+ * All'inizio si propongono quelli equilibrati (`balanced`).
  */
 export const MODELS: Record<Provider, ModelInfo[]> = {
   openai: [
@@ -39,6 +41,7 @@ export const MODELS: Record<Provider, ModelInfo[]> = {
       price: { input: 2, cacheRead: 0.1, cacheWrite: 2.5, output: 10 },
       efforts: LEVELS,
       codexEfforts: ['ultra'],
+      balanced: true,
     },
     {
       id: 'gpt-6.1-terra',
@@ -80,6 +83,7 @@ export const MODELS: Record<Provider, ModelInfo[]> = {
       price: { input: 2, cacheRead: 0.1, cacheWrite: 2.5, output: 10 },
       efforts: LEVELS,
       serverFallback: true,
+      balanced: true,
     },
     {
       id: 'claude-haiku-5-5',
@@ -132,28 +136,42 @@ export function fitEffort<E extends CodeEffort>(efforts: E[], effort: CodeEffort
 /** Per i passaggi brevi (organizzare, controllare) oltre "Medio" si spenderebbe senza un vantaggio. */
 export const lightEffort = <E extends CodeEffort>(e: E): E | 'medium' => (e === 'none' || e === 'low' ? e : 'medium');
 
+const balanced = (p: Provider) => MODELS[p].find((m) => m.balanced)!;
+
+/** Chi controlla un lavoro già fatto usa il modello equilibrato, se quello scelto costa di più. */
+export function lightModel(provider: Provider, id: string): string {
+  const light = balanced(provider);
+  return (modelInfo(provider, id)?.price.output ?? 0) > light.price.output ? light.id : id;
+}
+
+/** Quanto consuma un modello rispetto a quello equilibrato, in base al prezzo: gli abbonamenti non danno un numero esatto. */
+export function consumption({ price }: ModelInfo, provider: Provider): string {
+  const times = price.output / balanced(provider).price.output;
+  return times === 1 ? 'consumo normale' : times > 1 ? `consuma ${times} volte tanto` : times >= 0.5 ? 'consuma la metà' : 'consuma pochissimo';
+}
+
 export const MODES: { id: Mode; label: string; hint: string }[] = [
   {
     id: 'split',
     label: 'Lavoro diviso',
-    hint: 'Il più economico. A una domanda semplice risponde uno solo, per quelle difficili si dividono il lavoro e si controllano.',
+    hint: 'Il più economico. Di norma risponde uno e l’altro controlla solo se serve. Per i lavori grandi si dividono le parti.',
   },
   {
     id: 'debate',
     label: 'Dibattito e sintesi',
-    hint: 'Ognuno prepara la sua proposta, critica quella dell’altro, poi si scrive una sintesi.',
+    hint: 'Ognuno prepara la sua proposta, critica quella dell’altro, poi si scrive una sintesi. Consuma molto di più.',
   },
   {
     id: 'devil',
     label: 'Avvocato del diavolo',
-    hint: 'Chi redige la risposta propone una soluzione, l’altro ne cerca i difetti finché non concorda (massimo 3 giri).',
+    hint: 'Chi redige la risposta propone una soluzione, l’altro ne cerca i difetti finché non concorda (massimo 3 giri). Consuma molto di più.',
   },
 ];
 
 export const DEFAULT_CONFIG: SessionConfig = {
-  openaiModel: MODELS.openai[0].id,
+  openaiModel: balanced('openai').id,
   openaiEffort: 'medium',
-  anthropicModel: MODELS.anthropic[0].id,
+  anthropicModel: balanced('anthropic').id,
   anthropicEffort: 'medium',
   mode: 'split',
   writer: 'auto',

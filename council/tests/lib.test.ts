@@ -2,11 +2,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEFAULT_CONFIG, EFFORT_HINT, effortsFor, fitEffort, MODELS, parseConfig, PROVIDERS } from '@/lib/catalog';
+import { consumption, DEFAULT_CONFIG, EFFORT_HINT, effortsFor, fitEffort, lightModel, MODELS, parseConfig, PROVIDERS } from '@/lib/catalog';
 import { codeEfforts, parseCodeConfig } from '@/lib/code';
 import { chooseWriter } from '@/lib/task';
 import { parseVerdict, titleFrom } from '@/lib/turn';
 import { validateCredentials } from '@/lib/validation';
+import { recent } from '@/server/ask';
 import { checkPassword, decrypt, encrypt, hashPassword } from '@/server/crypto';
 import { keyFormatError } from '@/server/keys';
 
@@ -109,4 +110,20 @@ describe('livelli di sforzo', () => {
     expect(fitEffort(codeEfforts('openai', 'gpt-6.1-terra'), 'ultra')).toBe('ultra');
     expect(fitEffort(effortsFor('anthropic', 'claude-opus-5-6'), 'xhigh')).toBe('xhigh');
   });
+});
+
+it('controlla con il modello equilibrato solo se quello scelto costa di più', () => {
+  expect(lightModel('openai', 'gpt-6.3-astra')).toBe('gpt-6.2-sol');
+  expect(lightModel('anthropic', 'claude-fable-5-2')).toBe('claude-sonnet-5-6');
+  expect(lightModel('openai', 'gpt-6-luna')).toBe('gpt-6-luna');
+  expect(MODELS.openai.map((m) => consumption(m, 'openai'))).toEqual(['consuma 4 volte tanto', 'consumo normale', 'consuma la metà', 'consuma pochissimo']);
+});
+
+it('manda ai modelli solo la parte recente di una conversazione', () => {
+  const past = (n: number, size: number) => Array.from({ length: n }, (_, i) => ({ question: `${i}`, answer: 'x'.repeat(size) }));
+  expect(recent(past(4, 10))).toHaveLength(4);
+  expect(recent(past(30, 10)).map((p) => p.question)).toEqual(['20', '21', '22', '23', '24', '25', '26', '27', '28', '29']);
+  expect(recent(past(5, 15_000))).toHaveLength(2);
+  // L'ultima c'è sempre, anche se è lunghissima.
+  expect(recent(past(3, 90_000)).map((p) => p.question)).toEqual(['2']);
 });

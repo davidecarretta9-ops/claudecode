@@ -35,6 +35,8 @@ export interface AgentCall {
   stage?: CodeStep['kind'];
   /** File affidati all'altro agente, che ci sta lavorando adesso. Per Claude il divieto è tecnico, Codex riceve solo l'istruzione. */
   avoid?: string[];
+  /** Senza ricordi e senza lasciarne: per chi controlla costa meno che rileggere i lavori precedenti. */
+  fresh?: boolean;
   /** Null: lavora con l'abbonamento dell'utente. */
   apiKey: string | null;
   memory: AgentMemory | null;
@@ -54,6 +56,12 @@ export type StageCall = Omit<AgentCall, 'apiKey' | 'memory' | 'remember' | 'gran
 export type Agent = (call: AgentCall) => Promise<void>;
 
 // ---------- In comune ----------
+
+// A ogni passaggio l'agente rilegge tutta la conversazione: oltre questa misura la riassume, invece di trascinarla.
+const COMPACT_AT = 120_000;
+/** Quanto si rilegge di un comando che scrive molto. */
+const OUTPUT_CHARS = 16_000;
+const OUTPUT_TOKENS = 5_000;
 
 const NOTE = `Rispondi nella lingua dell'utente e con parole semplici: chi legge può non essere uno sviluppatore.
 Scrivi poco. Mentre lavori non commentare i singoli passaggi. Il resoconto finale va da 1 a 4 frasi brevi: cosa è cambiato, se l'hai provato, cosa resta da fare. Niente elenchi di file, codice, titoli o ripetizioni della richiesta. Se è una domanda, rispondi in modo diretto e breve. Scrivi di più solo se l'utente lo chiede.
@@ -284,6 +292,8 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, avoid
         },
         // Le chiavi e le conversazioni di Council restano fuori portata anche se la cartella scelta le contiene.
         settings: {
+          autoCompactWindow: COMPACT_AT,
+          bashOutputMaxChars: OUTPUT_CHARS,
           permissions: { deny: ['Read', 'Edit'].flatMap((t) => [`${dataDir()}/**`, ...loginFiles()].map((p) => `${t}(/${p})`)) },
         },
         settingSources: [],
@@ -460,6 +470,9 @@ function codexHome(): string {
   return dir;
 }
 
+/** Gli strumenti per comandare altri agenti pesano a ogni passaggio: servono solo al livello Ultra. */
+const helpers = (c: CodeConfig) => c.effort === 'ultra';
+
 /** Con l'abbonamento Codex usa l'accesso dell'utente, ma non le sue impostazioni e le app collegate a ChatGPT. */
 function codexPlanEvents({ config, granted, files, memory, signal, prompt }: Pick<AgentCall, 'config' | 'granted' | 'files' | 'memory' | 'signal' | 'prompt'>) {
   const args = [
@@ -477,6 +490,9 @@ function codexPlanEvents({ config, granted, files, memory, signal, prompt }: Pic
     ...setting('web_search', 'cached'),
     ...setting('analytics.enabled', false),
     ...setting('skills.include_instructions', false),
+    ...(helpers(config) ? [] : setting('agents.enabled', false)),
+    ...setting('tool_output_token_limit', OUTPUT_TOKENS),
+    ...setting('model_auto_compact_token_limit', COMPACT_AT),
     ...without('apps', 'plugins', 'memories', 'browser_use', 'computer_use', 'in_app_browser', 'tool_suggest', 'skill_mcp_dependency_install'),
     ...(memory ? ['resume'] : []),
     ...(files?.images ?? []).map((p) => `--image=${p}`),
@@ -501,6 +517,9 @@ async function codexKeyEvents(apiKey: string, { config, granted, files, memory, 
       analytics: { enabled: false },
       developer_instructions: notes(granted),
       default_permissions: codexAccess(config),
+      ...(!helpers(config) && { agents: { enabled: false } }),
+      tool_output_token_limit: OUTPUT_TOKENS,
+      model_auto_compact_token_limit: COMPACT_AT,
       shell_environment_policy: { exclude: ['CODEX_API_KEY', 'OPENAI_API_KEY'] },
     },
   });

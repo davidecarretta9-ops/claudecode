@@ -46,14 +46,31 @@ export async function callerFor(userId: string): Promise<Voice> {
   return { userId, call: liveCaller({ openai, anthropic } satisfies Record<Provider, string>), demo: false };
 }
 
+// Ogni passaggio rimanda ai modelli la conversazione: quella più vecchia costa a ogni domanda e serve di rado.
+const HISTORY_TURNS = 10;
+const HISTORY_CHARS = 40_000;
+/** Gli allegati si rimandano solo mentre se ne parla: la domanda di adesso e quelle subito prima. */
+const FILE_TURNS = 5;
+
+/** Le domande più recenti che ci stanno. L'ultima c'è sempre. */
+export function recent<T extends { question: string; answer: string }>(past: T[]): T[] {
+  let size = 0;
+  const from = past.findLastIndex((p, i) => {
+    size += p.question.length + p.answer.length;
+    return past.length - i > HISTORY_TURNS || (size > HISTORY_CHARS && i < past.length - 1);
+  });
+  return past.slice(from + 1);
+}
+
 /** Avvia la discussione su una domanda e restituisce subito: il seguito arriva dallo stream. */
 export function ask(chat: ChatSummary, question: string, attachments: Attachment[], { userId, call, demo, plan }: Voice): Turn {
-  const past = listTurns(chat.id, liveTurn).flatMap((t) => {
+  const all = listTurns(chat.id, liveTurn).flatMap((t) => {
     const answer = t.status === 'done' ? finalStep(t)?.text : undefined;
     // Le risposte demo non devono finire nel contesto dei modelli veri.
     return answer && t.demo === demo ? [{ question: t.question || ONLY_FILES, answer, files: t.attachments }] : [];
   });
-  const parts = materials([...past.map((p) => p.files), attachments]);
+  const past = recent(all);
+  const parts = materials([...past.map((p) => p.files), attachments], FILE_TURNS);
   const history = past.map(({ question, answer }, i) => ({ question, answer, parts: parts[i] }));
   const turn: Turn = {
     id: randomUUID(),

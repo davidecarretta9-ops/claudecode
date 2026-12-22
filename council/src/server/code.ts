@@ -221,12 +221,14 @@ function start(
   let cloud: Cloud | undefined;
   const runAgent = async (provider: Provider, call: StageCall) => {
     if (cloud) return cloud.run(provider, call);
-    let memory = demo ? null : (getAgentMemories(session.id)[provider] ?? null);
+    let memory = demo || call.fresh ? null : (getAgentMemories(session.id)[provider] ?? null);
     if (memory && !memory.plan !== !plan) {
       // I ricordi stanno nell'account con cui l'agente ha lavorato.
       memory = null;
       emit({ type: 'notice', text: `${AGENT_NAME[provider]} riparte senza ricordare i lavori precedenti: è cambiato il modo in cui è collegato.` });
     }
+    /** La conversazione di chi lavora senza ricordi: finito, si cancella. */
+    let leftover: string | undefined;
     const meter = demo ? undefined : openMeter({ userId, area: 'code', ref: session.id, plan }, provider);
     try {
       await (demo ? demoAgent : AGENTS[provider])({
@@ -240,12 +242,16 @@ function start(
         files: files && { ...files, images: seen.has(provider) ? [] : files.images },
         apiKey: plan ? null : (keys[provider] ?? ''),
         memory,
-        remember: (memory) => setAgentMemory(session.id, provider, memory),
+        remember: (memory) => {
+          if (!call.fresh) setAgentMemory(session.id, provider, memory);
+          else if (memory) leftover = memory.id;
+        },
       });
     } finally {
       meter?.close();
+      if (leftover) await forget([leftover]).catch(console.error);
     }
-    seen.add(provider);
+    if (!call.fresh) seen.add(provider);
   };
 
   run.done = (async () => {

@@ -5,7 +5,7 @@ import type { Provider } from '@/lib/types';
 // Tutte le istruzioni date ai modelli. Il testo di sistema è identico in ogni fase:
 // ciò che cambia sta in coda alla domanda, così la cache dei provider resta valida.
 
-export const SYSTEM = `Lavori insieme a un secondo modello di intelligenza artificiale per rispondere a domande difficili. Il lavoro si svolge in tre fasi: prima impostate la soluzione, poi vi confrontate o vi dividete il lavoro, infine uno dei due scrive la risposta per l'utente. Alla fine di ogni messaggio trovi il compito della fase in corso, dentro <compito>.
+export const SYSTEM = `Lavori insieme a un secondo modello di intelligenza artificiale per rispondere a domande difficili. Alla fine di ogni messaggio trovi il tuo compito, dentro <compito>.
 
 Regole valide sempre:
 - Rispondi nella lingua usata dall'utente nella domanda.
@@ -96,18 +96,20 @@ const FORMAT = `Chiudi con questo blocco, scritto esattamente in questo formato:
 const HOW = `Come dividere:
 - parti indipendenti e di peso simile, che insieme coprono tutta la domanda senza sovrapporsi;
 - se una parte dipende da una scelta comune (ipotesi, nomi, unità, struttura), decidila qui, così nessuno deve aspettare;
-- affida ogni parte a chi la può fare meglio.
-Dividere costa di più: fallo solo se la domanda ha due parti che richiedono entrambe un lavoro vero. Altrimenti affida tutto a uno solo, con una sola parte: l'altro controllerà.`;
+- affida ogni parte a chi la può fare meglio.`;
 
 export const split = (me: Provider, other: Provider) =>
-  task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}, l'altro modello è ${PROVIDER_NAME[other]}. Decidete insieme come rispondere, spendendo il meno possibile: tu proponi, l'altro può chiedere modifiche.
+  task(`Fase 1. Tu sei ${PROVIDER_NAME[me]}, l'altro modello è ${PROVIDER_NAME[other]}. Ogni passaggio consuma l'abbonamento dell'utente: usate la strada più corta che dà una buona risposta.
 
-Prima guarda se la domanda è semplice, cioè se puoi rispondere bene subito e un controllo non serve: un saluto, una definizione, una curiosità, una traduzione o un ritocco a un testo breve. In quel caso scrivi solo la risposta per l'utente, senza parlare del piano o dell'altro modello, e chiudi con questo blocco:
+Di norma rispondi tu, subito. Scrivi la risposta definitiva per l'utente, senza parlare del piano o dell'altro modello:
+${ANSWER}
+Poi chiudi con questo blocco:
 <divisione>
-{"parti": [], "pronta": true}
+{"parti": [], "pronta": true, "controllo": false}
 </divisione>
+Scrivi "controllo": true solo se sbagliare è facile o costa caro, per esempio calcoli lunghi, codice non banale, salute, soldi, leggi o fatti di cui non sei sicuro: ${PROVIDER_NAME[other]} controllerà la risposta prima dell'utente.
 
-Altrimenti non scrivere ancora la soluzione. Scrivi un piano di poche righe: come interpreti la richiesta, quali vincoli contano e le scelte comuni a tutti e due. ${MESSAGE}
+Dividete il lavoro solo se la domanda ha due parti grandi e indipendenti, che richiedono entrambe un lavoro vero. In quel caso non scrivere la soluzione, ma un piano di poche righe: come interpreti la richiesta, quali vincoli contano e le scelte comuni a tutti e due. ${MESSAGE}
 ${HOW}
 ${FORMAT}`);
 

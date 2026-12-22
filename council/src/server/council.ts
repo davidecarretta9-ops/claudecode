@@ -1,5 +1,5 @@
 import { ONLY_FILES } from '@/lib/attachments';
-import { estimateCost, lightEffort, modelOf, PROVIDER_NAME } from '@/lib/catalog';
+import { estimateCost, lightEffort, lightModel, modelOf, PROVIDER_NAME } from '@/lib/catalog';
 import { isShared, parseSplit, partsOf, withoutSplit, type Split } from '@/lib/split';
 import { chooseWriter } from '@/lib/task';
 import { parseVerdict } from '@/lib/turn';
@@ -13,7 +13,10 @@ import type { Caller, Exchange } from './providers';
 export const MAX_ROUNDS = 3;
 
 /** Interventi brevi: lo sforzo scelto dall'utente serve a chi risolve e a chi scrive. */
-const LIGHT = new Set<StepRole>(['split', 'agree', 'check', 'criteria']);
+const LIGHT = new Set<StepRole>(['agree', 'check', 'criteria']);
+/** Chi valuta un testo già scritto usa il modello equilibrato e vede solo la fine della conversazione. */
+const JUDGES = new Set<StepRole>(['agree', 'check']);
+const JUDGE_HISTORY = 2;
 
 const other = (p: Provider): Provider => (p === 'openai' ? 'anthropic' : 'openai');
 
@@ -30,7 +33,7 @@ interface Deps {
 /**
  * Conduce la discussione tra i due modelli.
  *
- *   Fase 1  analisi indipendente, in parallelo, oppure piano comune (lavoro diviso)
+ *   Fase 1  analisi indipendente, in parallelo, oppure subito la risposta o un piano comune (lavoro diviso)
  *   Fase 2  confronto incrociato (dibattito), critica e correzione a giri (avvocato del diavolo)
  *           oppure ognuno la sua parte e un controllo (lavoro diviso)
  *   Fase 3  un solo modello scrive la risposta finale
@@ -55,7 +58,9 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
     instruction: string,
     opts: { round?: number; tolerant?: boolean; split?: Split } = {},
   ): Promise<{ id: string; text: string; agrees?: boolean; split?: Split } | null> {
-    const { model, effort: chosen } = modelOf(config, provider);
+    const { model: picked, effort: chosen } = modelOf(config, provider);
+    const judges = JUDGES.has(role);
+    const model = judges ? lightModel(provider, picked) : picked;
     const effort = LIGHT.has(role) ? lightEffort(chosen) : chosen;
     const id = `s${++counter}`;
     const startedAt = Date.now();
@@ -72,7 +77,7 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
         role,
         round: opts.round,
         system: prompts.SYSTEM,
-        history,
+        history: judges ? history.slice(-JUDGE_HISTORY) : history,
         question,
         parts,
         instruction,
@@ -181,7 +186,7 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
     ]);
   }
 
-  /** Piano comune, poi ognuno fa la sua parte. */
+  /** Di norma chi coordina risponde subito e l'altro controlla, se serve. Per un lavoro grande: piano comune, poi ognuno fa la sua parte. */
   async function divide(coordinator: Provider) {
     const helper = other(coordinator);
     const draft = await speak(1, 'split', coordinator, prompts.split(coordinator, helper));
@@ -190,7 +195,11 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
       if (!rescue) throw new CouncilError(lastError!);
       return alone(helper, rescue.text);
     }
-    if (draft.split?.ready && draft.text) return promote(draft.id);
+    if (draft.split?.ready && draft.text) {
+      if (draft.split.check === false) return promote(draft.id);
+      emit({ type: 'step_done', id: draft.id, patch: { role: 'part', phase: 2, split: undefined } });
+      return finish(coordinator, [{ tag: 'proposta', text: draft.text }], prompts.check(draft.text), draft.id);
+    }
     let plan = draft.split && { text: draft.text, split: draft.split };
     if (isShared(plan?.split ?? null)) {
       const opinion = await speak(1, 'agree', helper, prompts.agree(plan!.text, plan!.split, helper, coordinator), { tolerant: true });
@@ -201,7 +210,7 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
       }
     }
 
-    // Domanda semplice o non divisibile: uno la risolve, l'altro controlla.
+    // Il piano affida tutto a uno solo, o non si è capito: uno risolve, l'altro controlla.
     if (!plan || !isShared(plan.split)) {
       const chosen = plan?.split.parts[0]?.provider ?? coordinator;
       let solver = chosen;

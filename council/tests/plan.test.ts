@@ -27,15 +27,17 @@ const codex = (events: unknown[], login = 'Logged in using ChatGPT') =>
 const args = process.argv.slice(2);
 if (args[0] === 'login') { console.log(${JSON.stringify(login)}); process.exit(${/^Logged/.test(login) ? 0 : 1}); }
 const images = args.filter((a) => a.startsWith('--image=')).map((a) => existsSync(a.slice(8)));
-appendFileSync(${JSON.stringify(path.join(dir, 'visto.jsonl'))}, JSON.stringify({ args, images, env: Object.keys(process.env), prompt: readFileSync(0, 'utf8') }) + '\\n');
+const own = args.find((a) => a.startsWith('model_instructions_file='));
+const instructions = own && readFileSync(JSON.parse(own.slice(own.indexOf('=') + 1)), 'utf8');
+appendFileSync(${JSON.stringify(path.join(dir, 'visto.jsonl'))}, JSON.stringify({ args, instructions, images, env: Object.keys(process.env), prompt: readFileSync(0, 'utf8') }) + '\\n');
 for (const e of ${JSON.stringify(events)}) console.log(JSON.stringify(e));`,
   );
 const lastCall = () => JSON.parse(readFileSync(path.join(dir, 'visto.jsonl'), 'utf8').trim().split('\n').at(-1)!);
 const usage = { input_tokens: 100, cached_input_tokens: 40, cache_write_input_tokens: 10, output_tokens: 5, reasoning_output_tokens: 0 };
 const said = (text: string, phase?: string) => ({ type: 'item.completed', item: { id: 'i', type: 'agent_message', text, phase } });
 
-const ask = (over = {}) =>
-  planCaller({
+const ask = ({ via = planCaller, ...over }: { via?: typeof planCaller } & Record<string, unknown> = {}) =>
+  via({
     provider: 'openai',
     model: 'gpt-6.2-sol',
     effort: 'none',
@@ -134,12 +136,14 @@ describe('ChatGPT con l’abbonamento', () => {
     expect(r).toEqual({ text: 'Ecco', truncated: false, servedBy: undefined, usage: { input: 50, cacheRead: 40, cacheWrite: 10, output: 5 } });
     expect(texts).toEqual(['Ecco']);
 
-    const { args, images, env, prompt } = lastCall();
+    const { args, images, env, prompt, instructions } = lastCall();
     expect(env).not.toContain('OPENAI_API_KEY');
     expect(args).toEqual(expect.arrayContaining(['--ignore-user-config', '--ephemeral', 'read-only', 'features.shell_tool=false', 'features.apps=false']));
     expect(args).toContain('web_search="disabled"');
     expect(args).toContain('model_reasoning_effort="low"');
-    expect(args.find((a: string) => a.startsWith('developer_instructions='))).toContain('Regole “speciali”\\n\\"qui\\"');
+    // Le istruzioni di Council prendono il posto di quelle da programmatore, e gli altri agenti non si caricano: sono migliaia di token.
+    expect(instructions).toMatch(/Regole “speciali”\n"qui"[\s\S]*Oggi è /);
+    expect(args).toEqual(expect.arrayContaining(['agents.enabled=false', 'include_permissions_instructions=false', 'include_environment_context=false']));
     expect(images).toEqual([true]);
     expect(prompt).toMatch(/<turno di="utente">\n\[Qui va l’immagine numero 1[^\]]*\]\nPrima domanda[\s\S]*Prima risposta[\s\S]*Seconda domanda\n\n<compito>/);
   });
@@ -152,6 +156,29 @@ describe('ChatGPT con l’abbonamento', () => {
     expect(await failure(ask())).toMatchObject({ code: 'invalid_key', message: expect.stringContaining('npx codex login') });
     vi.stubEnv('COUNCIL_CODEX', codex([said('a metà')]));
     expect((await failure(ask())).code).toBe('internal');
+  });
+
+  it('se Codex rifiuta le istruzioni di Council riprova con le sue', async () => {
+    vi.resetModules();
+    const { planCaller: fresh } = await import('@/server/plan-callers');
+    const log = path.join(dir, 'rifiuti.jsonl');
+    vi.stubEnv(
+      'COUNCIL_CODEX',
+      fake(
+        'severo.mjs',
+        `import { appendFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+if (args[0] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
+const own = args.some((a) => a.startsWith('model_instructions_file='));
+appendFileSync(${JSON.stringify(log)}, own + '\\n');
+for (const e of own ? [{ type: 'turn.failed', error: { message: 'Instructions are not valid' } }] : ${JSON.stringify([said('Ecco'), { type: 'turn.completed', usage }])}) console.log(JSON.stringify(e));`,
+      ),
+    );
+    const again = () => ask({ via: fresh });
+    expect((await again()).text).toBe('Ecco');
+    expect((await again()).text).toBe('Ecco');
+    // La seconda volta non ci riprova.
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['true', 'false', 'false']);
   });
 
   it('si ferma quando lo chiede l’utente', async () => {

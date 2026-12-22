@@ -13,9 +13,9 @@ export interface Split {
   parts: Part[];
   /** Chi deve finire prima che l'altro cominci. Assente se possono lavorare nello stesso momento. */
   first?: Provider;
-  /** Falso se la modifica è così piccola che un controllo costerebbe più di quanto serve. */
+  /** Falso se un controllo costerebbe più di quanto serve: una modifica piccola, una domanda facile. */
   check?: false;
-  /** Solo in Chat: la domanda era semplice e il testo è già la risposta. */
+  /** Solo in Chat: il testo è già la risposta. */
   ready?: true;
 }
 
