@@ -71,8 +71,8 @@ export function useCode(initial: CodeSessionSummary[]) {
     [follow],
   );
 
-  const start = useCallback(async (config: CodeConfig, prompt: string) => add(await api.startCode(config, prompt)), [add]);
-  const send = useCallback(async (id: string, prompt: string) => add(await api.continueCode(id, prompt)), [add]);
+  const start = useCallback(async (config: CodeConfig, prompt: string, files: string[]) => add(await api.startCode(config, prompt, files)), [add]);
+  const send = useCallback(async (id: string, prompt: string, files: string[]) => add(await api.continueCode(id, prompt, files)), [add]);
 
   const update = useCallback(async (id: string, patch: { title?: string; config?: CodeConfig }) => {
     const { session } = await api.updateCode(id, patch);

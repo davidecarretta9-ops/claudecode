@@ -1,5 +1,6 @@
 import { parseConfig } from '@/lib/catalog';
 import { deleteChat, getChat, listTurns, updateChat } from '@/server/db';
+import { removeFilesOf } from '@/server/files';
 import { authed, body, HttpError } from '@/server/http';
 import { liveTurn, stopRun } from '@/server/runs';
 
@@ -36,5 +37,6 @@ export const DELETE = authed<Params>(async (_req, userId, { id }) => {
   find(userId, id);
   for (const t of listTurns(id, liveTurn)) stopRun(t.id);
   deleteChat(id);
+  removeFilesOf(id);
   return Response.json({ ok: true });
 });

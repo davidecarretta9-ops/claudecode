@@ -1,4 +1,3 @@
-import { parseQuestion } from '@/server/ask';
 import { continueSession } from '@/server/code';
 import { assertCode } from '@/server/code-access';
 import { getCodeSession } from '@/server/db';
@@ -8,5 +7,6 @@ export const POST = authed<{ id: string }>(async (req, userId, { id }) => {
   assertCode(req, userId);
   const session = getCodeSession(userId, id);
   if (!session) throw new HttpError(404, 'Sessione non trovata.');
-  return Response.json(continueSession(userId, session, parseQuestion((await body(req)).prompt)));
+  const data = await body(req);
+  return Response.json(continueSession(userId, session, data.prompt, data.files));
 });

@@ -1,3 +1,4 @@
+import type { Attachment } from './attachments';
 import { effortsFor, estimateCost, modelInfo, otherProvider, PROVIDER_NAME } from './catalog';
 import { EYES, isColor, isScene, type Eyes } from './look';
 import type { AppError, Effort, Provider, Usage } from './types';
@@ -103,6 +104,8 @@ export interface BotEntry {
   kind: EntryKind;
   status: 'running' | 'done' | 'error' | 'stopped';
   text: string;
+  /** Solo per i messaggi dell'utente. */
+  attachments?: Attachment[];
   /** Controllo concluso senza nulla da segnalare: `text` contiene il motivo. */
   quiet?: boolean;
   sources: Source[];

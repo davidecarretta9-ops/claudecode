@@ -2,7 +2,8 @@ import { applyEvent } from '@/lib/turn';
 import type { Turn, TurnEvent } from '@/lib/types';
 import { deliberate } from './council';
 import { saveTurn, updateChat } from './db';
-import type { Caller } from './providers';
+import type { Part } from './files';
+import type { Caller, Exchange } from './providers';
 
 // Le discussioni durano anche diversi minuti. Girano sul server, slegate dalla
 // connessione: se chiudi la pagina continuano, e quando torni le ritrovi.
@@ -18,7 +19,7 @@ const runs = (g.__councilRuns ??= new Map());
 
 export const liveTurn = (id: string): Turn | undefined => runs.get(id)?.turn;
 
-export function startRun(turn: Turn, history: { question: string; answer: string }[], call: Caller) {
+export function startRun(turn: Turn, history: Exchange[], parts: Part[] | undefined, call: Caller) {
   const run: Run = { turn, abort: new AbortController(), listeners: new Set() };
   runs.set(turn.id, run);
   saveTurn(turn);
@@ -33,7 +34,7 @@ export function startRun(turn: Turn, history: { question: string; answer: string
     }
     for (const listener of run.listeners) listener(ev);
   };
-  void deliberate({ turn, history, call, emit, signal: run.abort.signal });
+  void deliberate({ turn, history, parts, call, emit, signal: run.abort.signal });
 }
 
 /** Ferma una discussione. Restituisce false se era già finita. */

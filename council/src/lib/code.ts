@@ -1,5 +1,6 @@
 // Modalità Code: Claude Agent, Codex o entrambi insieme lavorano su una cartella del computer.
 
+import type { Attachment } from './attachments';
 import { modelInfo, otherProvider } from './catalog';
 import type { AppError, CodeEffort, Provider, Usage } from './types';
 
@@ -130,7 +131,9 @@ export interface Ask {
 export interface CodeTask {
   id: string;
   sessionId: string;
+  /** Vuota se ci sono solo allegati. */
   prompt: string;
+  attachments?: Attachment[];
   config: CodeConfig;
   demo: boolean;
   status: 'running' | 'done' | 'error' | 'stopped';

@@ -10,6 +10,7 @@ import { CodeTaskView } from './CodeTaskView';
 import { Composer } from './Composer';
 import { Diff } from './Diff';
 import { Button, cx, Dialog, ErrorText, IconButton, Logo, Mark } from './ui';
+import { useAttachments } from './useAttachments';
 import { useFollow } from './useFollow';
 
 /** Modalità Code: scelta iniziale oppure una sessione aperta. */
@@ -38,11 +39,12 @@ export function CodeRoom({
   onSidebar: () => void;
   onSettings: () => void;
   onLoad: (id: string) => Promise<void>;
-  onStart: (config: CodeConfig, prompt: string) => Promise<void>;
-  onSend: (id: string, prompt: string) => Promise<unknown>;
+  onStart: (config: CodeConfig, prompt: string, files: string[]) => Promise<void>;
+  onSend: (id: string, prompt: string, files: string[]) => Promise<unknown>;
   onUpdate: (id: string, patch: { config: CodeConfig }) => Promise<void>;
 }) {
   const [text, setText] = useState('');
+  const files = useAttachments();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [config, setConfig] = useState(() => suggestCode(user, sessions[0]?.config));
@@ -74,13 +76,20 @@ export function CodeRoom({
 
   function send() {
     if (!session && !config.folder) return setError('Prima scegli la cartella su cui lavorare.');
-    void attempt(() => (session ? onSend(session.id, text) : onStart(config, text))).then((ok) => ok && setText(''));
+    void attempt(() => (session ? onSend(session.id, text, files.ids) : onStart(config, text, files.ids))).then((ok) => {
+      if (!ok) return;
+      setText('');
+      files.clear();
+    });
   }
   const answer = useCallback(
     (taskId: string, ask: Ask, a: { allow: boolean; always?: boolean }) => void attempt(() => api.answerCode(taskId, ask.id, a)),
     [attempt],
   );
-  const retry = useCallback((prompt: string) => id && void attempt(() => onSend(id, prompt)), [attempt, id, onSend]);
+  const retry = useCallback(
+    (t: CodeTask) => id && void attempt(() => onSend(id, t.prompt, (t.attachments ?? []).map((a) => a.id))),
+    [attempt, id, onSend],
+  );
   const editConfig = useCallback(() => setDialog('config'), []);
 
   return (
@@ -198,6 +207,7 @@ export function CodeRoom({
             onStop={() => running && void attempt(() => api.stopCode(running.id))}
             running={!!running}
             busy={busy || (!!session && !loaded)}
+            files={files}
             focusKey={id ?? 'nuova'}
             label="Richiesta"
             placeholder={session ? 'Chiedi altro' : config.partner ? 'Cosa devono fare Claude e Codex?' : `Cosa deve fare ${AGENT_NAME[config.provider]}?`}

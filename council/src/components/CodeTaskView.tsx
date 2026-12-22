@@ -6,6 +6,7 @@ import { AGENT_NAME, countLines, crewName, soloConfig, type Ask, type CodeItem, 
 import { effortText, modelName, otherProvider } from '@/lib/catalog';
 import { formatCost, formatDuration } from '@/lib/format';
 import type { ErrorCode } from '@/lib/types';
+import { Attachments } from './Attachments';
 import { Diff } from './Diff';
 import { Markdown } from './Markdown';
 import { useNow } from './Roundtable';
@@ -27,7 +28,7 @@ export const CodeTaskView = memo(function CodeTaskView({
   isLast: boolean;
   showMetrics: boolean;
   onAnswer: (taskId: string, ask: Ask, answer: { allow: boolean; always?: boolean }) => void;
-  onRetry: (prompt: string) => void;
+  onRetry: (task: CodeTask) => void;
   onSettings: () => void;
   onConfig: () => void;
   /** L'utente apre un riquadro per leggere: la pagina smette di seguire il fondo. */
@@ -40,8 +41,13 @@ export const CodeTaskView = memo(function CodeTaskView({
   const thinking = running && !task.ask && !steps && isThinking(task.items);
   return (
     <article className="space-y-4">
-      <div className="pane ml-auto w-fit max-w-[85%] rounded-[24px] rounded-br-lg px-5 py-3 text-[17px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {task.prompt}
+      <div className="space-y-2.5">
+        {task.attachments && <Attachments list={task.attachments} />}
+        {task.prompt && (
+          <p className="pane ml-auto w-fit max-w-[85%] rounded-[24px] rounded-br-lg px-5 py-3 text-[17px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {task.prompt}
+          </p>
+        )}
       </div>
 
       {steps ? <Steps task={task} steps={steps} onOpen={onInspect} /> : <Items items={task.items} onOpen={onInspect} />}
@@ -79,7 +85,7 @@ export const CodeTaskView = memo(function CodeTaskView({
             <span className="flex flex-wrap gap-2">
               {KEY_ERRORS.includes(task.error.code) && <Button onClick={onSettings}>Apri impostazioni</Button>}
               {task.error.code === 'model_unavailable' && <Button onClick={onConfig}>Cambia modello</Button>}
-              <Button onClick={() => onRetry(task.prompt)}>Riprova</Button>
+              <Button onClick={() => onRetry(task)}>Riprova</Button>
             </span>
           )}
         </div>

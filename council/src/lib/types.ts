@@ -1,3 +1,4 @@
+import type { Attachment } from './attachments';
 // Tipi condivisi tra server e interfaccia.
 
 import type { Look } from './look';
@@ -83,7 +84,9 @@ export interface Step {
 export interface Turn {
   id: string;
   chatId: string;
+  /** Vuota se ci sono solo allegati. */
   question: string;
+  attachments?: Attachment[];
   config: SessionConfig;
   demo: boolean;
   status: 'running' | 'done' | 'error' | 'stopped';

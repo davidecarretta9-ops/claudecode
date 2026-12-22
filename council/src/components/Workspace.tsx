@@ -25,6 +25,7 @@ import { TurnView } from './TurnView';
 import { Button, cx, Dialog, IconButton, Logo, Mark } from './ui';
 import { useBots } from './useBots';
 import { useChats } from './useChats';
+import { useAttachments } from './useAttachments';
 import { useCode } from './useCode';
 import { useFollow } from './useFollow';
 import { useLook } from './useLook';
@@ -147,6 +148,8 @@ export function Workspace({
     for (const [el, d] of moves) glide(el, 'X', d);
   }
 
+  const files = useAttachments();
+
   // ---------- Azioni ----------
   const attempt = useCallback(async (fn: () => Promise<void>) => {
     setError('');
@@ -163,9 +166,10 @@ export function Workspace({
 
   const createChat = (cfg: SessionConfig) =>
     attempt(async () => {
-      const res = await api.createChat(cfg, text);
+      const res = await api.createChat(cfg, text, files.ids);
       addTurn(res.chat.id, res.turn, { chat: res.chat });
       setText('');
+      files.clear();
       setDraft(null);
       go(`/c/${res.chat.id}`);
     });
@@ -173,9 +177,10 @@ export function Workspace({
   function send() {
     if (activeId) {
       void attempt(async () => {
-        const res = await api.ask(activeId, { question: text });
+        const res = await api.ask(activeId, { question: text, files: files.ids });
         addTurn(activeId, res.turn);
         setText('');
+        files.clear();
       });
     } else if (draft) void createChat(draft);
     else setDialog({ kind: 'config', editing: false, sendAfter: true });
@@ -288,7 +293,7 @@ export function Workspace({
             onSidebar={() => toggleSidebar(true)}
             onSettings={openSettings}
             onLoad={code.load}
-            onStart={async (config, prompt) => go(`/code/${await code.start(config, prompt)}`)}
+            onStart={async (config, prompt, files) => go(`/code/${await code.start(config, prompt, files)}`)}
             onSend={code.send}
             onUpdate={code.update}
           />
@@ -392,6 +397,7 @@ export function Workspace({
                 }}
                 running={running}
                 busy={busy || (!!activeId && !loaded)}
+                files={files}
                 focusKey={`${activeId}${draft ? 1 : 0}`}
               />
             </div>

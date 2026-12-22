@@ -1,10 +1,12 @@
+import { ONLY_FILES } from '@/lib/attachments';
 import { estimateCost, modelOf, PROVIDER_NAME } from '@/lib/catalog';
 import { chooseWriter } from '@/lib/task';
 import { parseVerdict } from '@/lib/turn';
 import type { AppError, Provider, Step, StepRole, Turn, TurnEvent } from '@/lib/types';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
 import * as prompts from './prompts';
-import type { Caller } from './providers';
+import type { Part } from './files';
+import type { Caller, Exchange } from './providers';
 
 /** Giri massimi dell'avvocato del diavolo: senza un limite due modelli testardi non smetterebbero mai. */
 export const MAX_ROUNDS = 3;
@@ -13,7 +15,9 @@ const other = (p: Provider): Provider => (p === 'openai' ? 'anthropic' : 'openai
 
 interface Deps {
   turn: Turn;
-  history: { question: string; answer: string }[];
+  history: Exchange[];
+  /** Allegati della domanda. */
+  parts?: Part[];
   call: Caller;
   emit: (ev: TurnEvent) => void;
   signal: AbortSignal;
@@ -29,8 +33,9 @@ interface Deps {
  * Non conosce né database né rete: riceve `call` per parlare con i modelli ed `emit`
  * per raccontare cosa succede. Per questo si può provare senza chiavi API.
  */
-export async function deliberate({ turn, history, call, emit, signal }: Deps): Promise<void> {
-  const { config, question } = turn;
+export async function deliberate({ turn, history, parts, call, emit, signal }: Deps): Promise<void> {
+  const { config } = turn;
+  const question = turn.question || ONLY_FILES;
   // Se un errore ferma la discussione, questo interrompe anche l'altro modello ancora al lavoro.
   const inner = new AbortController();
   const linked = AbortSignal.any([signal, inner.signal]);
@@ -63,6 +68,7 @@ export async function deliberate({ turn, history, call, emit, signal }: Deps): P
         system: prompts.SYSTEM,
         history,
         question,
+        parts,
         instruction,
         signal: linked,
         onText: (text) => {

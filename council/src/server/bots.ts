@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ONLY_FILES, type Attachment } from '@/lib/attachments';
 import {
   botCost,
   botTeam,
@@ -40,6 +41,7 @@ import {
 } from './db';
 import { demoBotCaller } from './bot-demo';
 import { NEEDS_USER, toAppError } from './errors';
+import { materials, removeFilesOf } from './files';
 import { HttpError } from './http';
 import { loadKey } from './keys';
 
@@ -66,6 +68,8 @@ const TRANSIENT: ReadonlySet<ErrorCode> = new Set(['network', 'timeout', 'overlo
 
 const HISTORY_MESSAGES = 30;
 const HISTORY_CHARS = 60_000;
+/** Gli allegati si rimandano ai modelli solo mentre se ne parla: a ogni controllo sarebbe una spesa inutile. */
+const FILE_MESSAGES = 10;
 
 // ---------- Lettura ----------
 
@@ -123,6 +127,7 @@ export function createBot(userId: string, config: BotConfig, timezone: string): 
 export function removeBot(id: string) {
   live.get(id)?.abort.abort();
   deleteBot(id);
+  removeFilesOf(id);
 }
 
 /** Mette in pausa o riattiva. Alla ripresa l'orario si ricalcola da adesso. */
@@ -145,13 +150,17 @@ export function configure(id: string, config: BotConfig, timezone: string) {
   });
 }
 
-export function say(userId: string, bot: Bot, text: string) {
+export function say(userId: string, bot: Bot, text: string, attachments: Attachment[] = []) {
   assertReady(userId, bot);
+  // Le trascrizioni sono già state pagate: contano nel limite di spesa del bot.
+  const paid = attachments.reduce((sum, a) => sum + (a.cost ?? 0), 0);
+  if (paid) patchBot(bot.id, (b) => ({ spent: spentNow(b, Date.now()) + paid, spentMonth: monthOf(Date.now(), b.timezone) }));
   saveEntry(bot.id, {
     id: randomUUID(),
     kind: 'user',
     status: 'done',
     text,
+    ...(attachments.length && { attachments }),
     sources: [],
     searches: [],
     demo: getUser(userId)?.demo,
@@ -203,13 +212,13 @@ function answerPending(id: string) {
 
 /** La chat così come la vede il modello. Gli esempi della demo non finiscono nel contesto di quelli veri. */
 function historyFor(entries: BotEntry[], demo: boolean, timezone: string) {
-  const messages: { role: 'user' | 'assistant'; content: string }[] = [];
+  const messages: { role: 'user' | 'assistant'; content: string; files?: Attachment[] }[] = [];
   let size = 0;
   for (const e of entries.toReversed()) {
-    if (e.status !== 'done' || e.quiet || !e.text || !!e.demo !== demo) continue;
+    if (e.status !== 'done' || e.quiet || !(e.text || e.attachments) || !!e.demo !== demo) continue;
     size += e.text.length;
     if (messages.length >= HISTORY_MESSAGES || size > HISTORY_CHARS) break;
-    if (e.kind === 'user') messages.unshift({ role: 'user', content: e.text });
+    if (e.kind === 'user') messages.unshift({ role: 'user', content: e.text || ONLY_FILES, files: e.attachments });
     else {
       messages.unshift({ role: 'assistant', content: `<messaggio>\n${e.text}\n</messaggio>` });
       if (e.kind !== 'reply') messages.unshift({ role: 'user', content: wokeUp(e.createdAt, timezone) });
@@ -268,7 +277,8 @@ async function work(
 
   try {
     const pending = before.slice(before.findLastIndex((e) => e.kind !== 'user') + 1);
-    const message = pending.map((e) => e.text).join('\n\n');
+    const message = pending.map((e) => e.text).filter(Boolean).join('\n\n') || ONLY_FILES;
+    const sent = kind === 'reply' ? pending.flatMap((e) => e.attachments ?? []) : [];
     const task =
       kind === 'intro'
         ? introTask(bot, startedAt)
@@ -313,17 +323,20 @@ async function work(
       return r;
     };
 
-    const history = historyFor(
+    const past = historyFor(
       kind === 'reply' ? before.slice(0, before.length - pending.length) : before,
       demo,
       bot.timezone,
     );
+    const ready = materials([...past.map((m) => m.files), sent], kind === 'reply' ? FILE_MESSAGES : 0);
+    const history = past.map(({ role, content }, i) => ({ role, content, parts: ready[i] }));
+    const parts = ready.at(-1);
     const { signal } = job.abort;
     // Per presentarsi ne basta uno.
     const result =
       bot.partner && kind !== 'intro'
-        ? await answerTogether({ bot, kind, history, task, signal, speak, onStage: (doing) => (job.doing = doing) })
-        : { ...(await speak(undefined, bot.provider, [...history, { role: 'user', content: task }], signal)), steps: [], notices: [] };
+        ? await answerTogether({ bot, kind, history, task, parts, signal, speak, onStage: (doing) => (job.doing = doing) })
+        : { ...(await speak(undefined, bot.provider, [...history, { role: 'user', content: task, parts }], signal)), steps: [], notices: [] };
 
     const now = Date.now();
     const reply = parseReply(result.text);

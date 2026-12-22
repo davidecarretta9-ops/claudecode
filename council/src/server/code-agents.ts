@@ -9,6 +9,7 @@ import { SEARCH_PRICE } from '@/lib/bots';
 import { clip, type Ask, type CodeConfig, type CodeEvent, type CodeItem, type CodeStep, type FileChange } from '@/lib/code';
 import type { ErrorCode, Provider, Usage } from '@/lib/types';
 import { dataDir, type AgentMemory } from './db';
+import type { AgentFiles } from './files';
 import { appError, CouncilError } from './errors';
 
 export interface Answer {
@@ -20,7 +21,9 @@ export interface Answer {
 export interface AgentCall {
   config: CodeConfig;
   prompt: string;
-  /** Fase del lavoro, se gli agenti sono due. Serve solo alla demo. */
+  /** Copie degli allegati: Claude deve avere accesso alla loro cartella, Codex riceve subito le immagini. */
+  files?: Pick<AgentFiles, 'dir' | 'images'>;
+  /** Fase del lavoro, se gli agenti sono due. */
   stage?: CodeStep['kind'];
   apiKey: string;
   memory: AgentMemory | null;
@@ -214,7 +217,7 @@ async function projectNotes(folder: string): Promise<string> {
   return text.trim() ? `\n\n# Istruzioni del progetto (CLAUDE.md)\n\n${clip(text, 40_000)}` : '';
 }
 
-export const claudeAgent: Agent = async ({ config, prompt, apiKey, memory, signal, emit, ask, remember }) => {
+export const claudeAgent: Agent = async ({ config, prompt, files, apiKey, memory, signal, emit, ask, remember }) => {
   const { query } = await load(() => import(/* turbopackIgnore: true */ '@anthropic-ai/claude-agent-sdk'), 'anthropic');
   const { folder } = config;
   const abort = new AbortController();
@@ -247,6 +250,7 @@ export const claudeAgent: Agent = async ({ config, prompt, apiKey, memory, signa
       prompt,
       options: {
         cwd: folder,
+        additionalDirectories: files && [files.dir],
         abortController: abort,
         canUseTool,
         verbatimPrompts: true,
@@ -410,7 +414,7 @@ function codexHome(): string {
   return dir;
 }
 
-export const codexAgent: Agent = async ({ config, prompt, apiKey, memory, signal, emit, remember }) => {
+export const codexAgent: Agent = async ({ config, prompt, files, stage, apiKey, memory, signal, emit, remember }) => {
   const { Codex } = await load(() => import(/* turbopackIgnore: true */ '@openai/codex-sdk'), 'openai');
   const codex = new Codex({
     apiKey,
@@ -435,12 +439,16 @@ export const codexAgent: Agent = async ({ config, prompt, apiKey, memory, signal
   } as const;
   const thread = memory ? codex.resumeThread(memory.id, options) : codex.startThread(options);
 
+  // Le fasi successive ricordano già le immagini viste nella prima.
+  const images = !stage || stage === 'plan' ? (files?.images ?? []) : [];
+  const input = [{ type: 'text' as const, text: prompt }, ...images.map((p) => ({ type: 'local_image' as const, path: p }))];
+
   let known = memory;
   let searches = 0;
   let failure = '';
   let finished = false;
   try {
-    const { events } = await thread.runStreamed(prompt, { signal });
+    const { events } = await thread.runStreamed(images.length ? input : prompt, { signal });
     for await (const ev of events) {
       if (ev.type === 'thread.started') {
         known = { id: ev.thread_id, counted: known?.id === ev.thread_id ? known.counted : undefined };

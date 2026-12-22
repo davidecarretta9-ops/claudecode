@@ -5,6 +5,7 @@ import type { AppError, Provider } from '@/lib/types';
 import * as prompts from './bot-prompts';
 import type { BotCall, BotCallResult } from './bot-providers';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
+import type { Part } from './files';
 
 type Messages = BotCall['messages'];
 
@@ -12,6 +13,8 @@ interface Deps {
   bot: Bot;
   kind: EntryKind;
   history: Messages;
+  /** Allegati del messaggio a cui si risponde. */
+  parts?: Part[];
   task: string;
   signal: AbortSignal;
   /** Fa parlare uno dei due e ne conta la spesa. */
@@ -42,7 +45,7 @@ const isFatal = (e: AppError) => NEEDS_USER.has(e.code) && e.code !== 'too_long'
  * I bot lavorano spesso, quindi ci si ferma alla prima fase quando basta: messaggi semplici
  * e controlli in cui nessuno dei due ha trovato novità.
  */
-export async function answerTogether({ bot, kind, history, task, signal, speak, onStage }: Deps): Promise<Outcome> {
+export async function answerTogether({ bot, kind, history, task, parts, signal, speak, onStage }: Deps): Promise<Outcome> {
   const writer = bot.provider;
   const partner = otherProvider(writer);
   const steps: BotStep[] = [];
@@ -59,7 +62,7 @@ export async function answerTogether({ bot, kind, history, task, signal, speak, 
   const draft = async (provider: Provider): Promise<BotCallResult | AppError> => {
     const ask = prompts.draftTask(task, PROVIDER_NAME[otherProvider(provider)]);
     try {
-      return await speak('draft', provider, [...history, { role: 'user', content: ask }], linked);
+      return await speak('draft', provider, [...history, { role: 'user', content: ask, parts }], linked);
     } catch (e) {
       halt();
       if (inner.signal.aborted) return fatal!;
@@ -96,7 +99,7 @@ export async function answerTogether({ bot, kind, history, task, signal, speak, 
   onStage(`${PROVIDER_NAME[writer]} confronta le due risposte`);
   const talk: Messages = [
     ...history,
-    { role: 'user', content: prompts.draftTask(task, PROVIDER_NAME[partner]) },
+    { role: 'user', content: prompts.draftTask(task, PROVIDER_NAME[partner]), parts },
     { role: 'assistant', content: own.text },
     { role: 'user', content: prompts.mergeTask(others.text, others.sources, PROVIDER_NAME[partner]) },
   ];
@@ -121,7 +124,7 @@ export async function answerTogether({ bot, kind, history, task, signal, speak, 
   onStage(`${PROVIDER_NAME[partner]} controlla la risposta`);
   const checked = await attempt('review', partner, [
     ...history,
-    { role: 'user', content: prompts.draftTask(task, PROVIDER_NAME[writer]) },
+    { role: 'user', content: prompts.draftTask(task, PROVIDER_NAME[writer]), parts },
     { role: 'assistant', content: others.text },
     { role: 'user', content: prompts.reviewTask(final.text, final.sources, PROVIDER_NAME[writer]) },
   ]);

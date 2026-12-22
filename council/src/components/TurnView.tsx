@@ -6,6 +6,7 @@ import { effortText, modelName, PROVIDER_NAME } from '@/lib/catalog';
 import { formatCost, formatDuration, formatInt } from '@/lib/format';
 import { finalStep, totals } from '@/lib/turn';
 import type { ErrorCode, Step, Turn, Usage } from '@/lib/types';
+import { Attachments } from './Attachments';
 import { Markdown, useCopy } from './Markdown';
 import { Roundtable } from './Roundtable';
 import { Button, cx, Mark } from './ui';
@@ -33,11 +34,13 @@ export const TurnView = memo(function TurnView({
   const answer = finalStep(turn);
   return (
     <article className="space-y-5">
-      <div
-        data-flow
-        className="pane ml-auto w-fit max-w-[85%] rounded-[24px] rounded-br-lg px-5 py-3 text-[17px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
-      >
-        {turn.question}
+      <div data-flow className="space-y-2.5">
+        {turn.attachments && <Attachments list={turn.attachments} />}
+        {turn.question && (
+          <p className="pane ml-auto w-fit max-w-[85%] rounded-[24px] rounded-br-lg px-5 py-3 text-[17px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {turn.question}
+          </p>
+        )}
       </div>
 
       <Roundtable turn={turn} onInspect={onInspect} />

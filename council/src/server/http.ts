@@ -90,6 +90,18 @@ export async function body(req: Request): Promise<Record<string, unknown>> {
   return data as Record<string, unknown>;
 }
 
+/** Corpo della richiesta così com'è. Si ferma appena supera `max`, senza fidarsi della dimensione dichiarata. */
+export async function bytes(req: Request, max: number): Promise<Buffer> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of (req.body ?? []) as AsyncIterable<Uint8Array>) {
+    size += chunk.length;
+    if (size > max) throw new HttpError(413, 'Il file è troppo grande.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 // ---------- Limite ai tentativi di accesso ----------
 
 const attempts = new Map<string, { count: number; until: number }>();

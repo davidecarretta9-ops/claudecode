@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { Attachment } from '@/lib/attachments';
 import { closeOpenSteps } from '@/lib/turn';
 import type { Bot, BotEntry } from '@/lib/bots';
 import { closeTask, type CodeSession, type CodeTask } from '@/lib/code';
@@ -98,6 +99,16 @@ function db(): DatabaseSync {
       data TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS code_tasks_session ON code_tasks(session_id, seq);
+    CREATE TABLE IF NOT EXISTS files (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      owner TEXT,
+      data TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS files_user ON files(user_id);
+    CREATE INDEX IF NOT EXISTS files_owner ON files(owner);
   `);
   // Colonna aggiunta dopo: chi aveva già Council la riceve al primo avvio.
   if (!d.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'look')) {
@@ -443,4 +454,45 @@ export function listCodeTasks(sessionId: string, live: (id: string) => CodeTask 
       }
     );
   });
+}
+
+// ---------- Allegati ----------
+
+// `owner` è la sessione, il bot o la sessione di Code a cui appartiene. È vuoto finché il messaggio non parte.
+
+export function insertFile(userId: string, file: Attachment, bytes: number) {
+  run(
+    'INSERT INTO files (id, user_id, data, bytes, created_at) VALUES (?, ?, ?, ?, ?)',
+    file.id,
+    userId,
+    JSON.stringify(file),
+    bytes,
+    Date.now(),
+  );
+}
+export function getFile(userId: string, id: string): { file: Attachment; owner: string | null } | null {
+  const r = one('SELECT data, owner FROM files WHERE id = ? AND user_id = ?', id, userId);
+  return r ? { file: JSON.parse(String(r.data)), owner: r.owner ? String(r.owner) : null } : null;
+}
+export function assignFile(id: string, owner: string) {
+  run('UPDATE files SET owner = ? WHERE id = ?', owner, id);
+}
+export function listFiles(owner: string): string[] {
+  return all('SELECT id FROM files WHERE owner = ?', owner).map((r) => String(r.id));
+}
+export function deleteFileRow(id: string) {
+  run('DELETE FROM files WHERE id = ?', id);
+}
+export function usedSpace(userId: string): number {
+  return Number(one('SELECT COALESCE(SUM(bytes), 0) AS n FROM files WHERE user_id = ?', userId)?.n ?? 0);
+}
+/** Allegati più vecchi di `before` che non appartengono a nessuna conversazione. */
+export function staleFiles(before: number): string[] {
+  return all(
+    `SELECT id FROM files WHERE created_at < ? AND (owner IS NULL OR (
+       NOT EXISTS (SELECT 1 FROM chats WHERE id = owner)
+       AND NOT EXISTS (SELECT 1 FROM bots WHERE id = owner)
+       AND NOT EXISTS (SELECT 1 FROM code_sessions WHERE id = owner)))`,
+    before,
+  ).map((r) => String(r.id));
 }

@@ -1,3 +1,4 @@
+import type { Attachment } from './attachments';
 import type { BotConfig, BotEntry, BotSummary } from './bots';
 import type { CodeConfig, CodeSessionSummary, CodeTask } from './code';
 import type { Social } from './social';
@@ -13,15 +14,20 @@ export class ApiError extends Error {
 }
 
 async function call<T>(method: string, path: string, data?: unknown, keepalive?: boolean): Promise<T> {
+  return request<T>(path, {
+    method,
+    keepalive,
+    headers: data === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+}
+
+async function request<T>(path: string, init: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, {
-      method,
-      keepalive,
-      headers: data === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: data === undefined ? undefined : JSON.stringify(data),
-    });
-  } catch {
+    res = await fetch(`/api${path}`, init);
+  } catch (e) {
+    if (init.signal?.aborted) throw e;
     throw new ApiError(0, 'Il server di Council non risponde. Controlla la connessione e riprova.');
   }
   const json = await res.json().catch(() => null);
@@ -49,15 +55,20 @@ export const api = {
   saveKey: (p: Provider, key: string) => call<UserRes>('PUT', `/keys/${p}`, { key }),
   checkKey: (p: Provider) => call('POST', `/keys/${p}`),
   removeKey: (p: Provider) => call<UserRes>('DELETE', `/keys/${p}`),
-  createChat: (config: SessionConfig, question: string) =>
-    call<{ chat: ChatSummary; turn: Turn }>('POST', '/chats', { config, question }),
+  createChat: (config: SessionConfig, question: string, files: string[]) =>
+    call<{ chat: ChatSummary; turn: Turn }>('POST', '/chats', { config, question, files }),
   chat: (id: string) => call<{ chat: ChatSummary; turns: Turn[] }>('GET', `/chats/${id}`),
   updateChat: (id: string, patch: { title?: string; config?: SessionConfig }) =>
     call<{ chat: ChatSummary }>('PATCH', `/chats/${id}`, patch),
   deleteChat: (id: string) => call('DELETE', `/chats/${id}`),
-  ask: (id: string, body: { question: string } | { retry: true }) =>
+  ask: (id: string, body: { question: string; files: string[] } | { retry: true }) =>
     call<{ turn: Turn; replaced?: string }>('POST', `/chats/${id}/turns`, body),
   stop: (turnId: string) => call('POST', `/turns/${turnId}/stop`),
+  /** `body` contiene il file già preparato dal browser. */
+  upload: (body: FormData, signal: AbortSignal) => request<{ file: Attachment }>('/files', { method: 'POST', body, signal }),
+  discardFile: (id: string) => call('DELETE', `/files/${id}`),
+  transcribe: (body: Blob, signal: AbortSignal) =>
+    request<{ text: string; cost: number }>('/transcribe', { method: 'POST', body, signal }),
   bots: () => call<{ bots: BotSummary[] }>('GET', '/bots'),
   bot: (id: string) => call<BotThread>('GET', `/bots/${id}`),
   createBot: (config: BotConfig) => call<BotRes>('POST', '/bots', { config, timezone: timezone() }),
@@ -66,16 +77,17 @@ export const api = {
     patch: { config?: BotConfig; memory?: string; active?: boolean; removeReminders?: string[] },
   ) => call<BotRes>('PATCH', `/bots/${id}`, { ...patch, timezone: timezone() }),
   deleteBot: (id: string) => call('DELETE', `/bots/${id}`),
-  tellBot: (id: string, text: string) => call<BotThread>('POST', `/bots/${id}/messages`, { text }),
+  tellBot: (id: string, text: string, files: string[]) =>
+    call<BotThread>('POST', `/bots/${id}/messages`, { text, files }),
   botAction: (id: string, action: 'check' | 'retry' | 'stop' | 'read') =>
     call<BotThread>('POST', `/bots/${id}/actions`, { action }),
-  startCode: (config: CodeConfig, prompt: string) =>
-    call<CodeRes & { task: CodeTask }>('POST', '/code', { config, prompt }),
+  startCode: (config: CodeConfig, prompt: string, files: string[]) =>
+    call<CodeRes & { task: CodeTask }>('POST', '/code', { config, prompt, files }),
   code: (id: string) => call<CodeRes & { tasks: CodeTask[] }>('GET', `/code/${id}`),
   updateCode: (id: string, patch: { title?: string; config?: CodeConfig }) => call<CodeRes>('PATCH', `/code/${id}`, patch),
   deleteCode: (id: string) => call('DELETE', `/code/${id}`),
-  continueCode: (id: string, prompt: string) =>
-    call<CodeRes & { task: CodeTask }>('POST', `/code/${id}/tasks`, { prompt }),
+  continueCode: (id: string, prompt: string, files: string[]) =>
+    call<CodeRes & { task: CodeTask }>('POST', `/code/${id}/tasks`, { prompt, files }),
   codeChanges: (id: string) => call<{ diff: string | null }>('GET', `/code/${id}/changes`),
   stopCode: (taskId: string) => call('POST', `/code/tasks/${taskId}/stop`),
   answerCode: (taskId: string, ask: string, answer: { allow: boolean; always?: boolean }) =>

@@ -35,7 +35,9 @@ ${bot.instructions}
 - Impostare promemoria: a quell'ora ti sveglierai e scriverai alla persona.
 - Controlli automatici impostati: ${describeSchedule(bot.schedule).toLowerCase()}. Puoi solo suggerire di cambiarli, con “Modifica bot”.
 
-Non hai accesso a email, calendario, file, account o acquisti. Non dire mai di aver fatto o di poter fare cose che non rientrano in questo elenco.
+- Leggere immagini, documenti, trascrizioni di audio e fotogrammi di video che la persona allega in chat.
+
+Non hai accesso a email, calendario, account, acquisti o altri file. Non dire mai di aver fatto o di poter fare cose che non rientrano in questo elenco.
 
 # Regole
 

@@ -4,7 +4,8 @@ import { modelInfo } from '@/lib/catalog';
 import type { BotStep, Source } from '@/lib/bots';
 import type { Effort, Provider, Usage } from '@/lib/types';
 import { RefusalError } from './errors';
-import { anthropicUsage, claudeEffort, guarded, isDeep, openAIUsage, stepTimeout } from './providers';
+import type { Part } from './files';
+import { anthropicUsage, claudeContent, claudeEffort, guarded, isDeep, openAIContent, openAIUsage, stepTimeout } from './providers';
 
 export interface BotCall {
   /** Fase del lavoro a due. Serve solo alla demo. */
@@ -13,7 +14,7 @@ export interface BotCall {
   model: string;
   effort: Effort;
   system: string;
-  messages: { role: 'user' | 'assistant'; content: string }[];
+  messages: { role: 'user' | 'assistant'; content: string; parts?: Part[] }[];
   web: boolean;
   timezone: string;
   signal: AbortSignal;
@@ -53,7 +54,10 @@ async function callOpenAI(apiKey: string, req: BotCall, signal: AbortSignal): Pr
     {
       model: req.model,
       instructions: req.system,
-      input: req.messages,
+      input: req.messages.map((m) => ({
+        role: m.role,
+        content: m.role === 'user' ? openAIContent(m.content, m.parts) : m.content,
+      })),
       reasoning: { effort: req.effort },
       max_output_tokens: maxTokens(req.effort),
       store: false,
@@ -116,7 +120,10 @@ async function callOpenAI(apiKey: string, req: BotCall, signal: AbortSignal): Pr
 
 async function callAnthropic(apiKey: string, req: BotCall, signal: AbortSignal): Promise<BotCallResult> {
   const client = new Anthropic({ apiKey, timeout: stepTimeout(req.effort) });
-  const messages: Anthropic.Beta.BetaMessageParam[] = [...req.messages];
+  const messages: Anthropic.Beta.BetaMessageParam[] = req.messages.map((m) => ({
+    role: m.role,
+    content: claudeContent(m.content, m.parts),
+  }));
   const sources = new Sources();
   const usage: Usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
   let text = '';

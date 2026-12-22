@@ -1,17 +1,20 @@
 import { randomUUID } from 'node:crypto';
+import { ONLY_FILES, type Attachment } from '@/lib/attachments';
 import { finalStep } from '@/lib/turn';
 import { MAX_QUESTION } from '@/lib/validation';
 import type { ChatSummary, Provider, Turn } from '@/lib/types';
 import { getUser, listTurns } from './db';
 import { demoCaller } from './demo';
+import { materials } from './files';
 import { HttpError } from './http';
 import { loadKey } from './keys';
 import { liveCaller, type Caller } from './providers';
 import { liveTurn, startRun } from './runs';
 
-export function parseQuestion(raw: unknown): string {
+/** Il testo può mancare se c'è almeno un allegato. */
+export function parseQuestion(raw: unknown, files: Attachment[] = []): string {
   const q = typeof raw === 'string' ? raw.trim() : '';
-  if (!q) throw new HttpError(400, 'Scrivi una domanda.');
+  if (!q && !files.length) throw new HttpError(400, 'Scrivi una domanda.');
   if (q.length > MAX_QUESTION) throw new HttpError(400, 'La domanda è troppo lunga.');
   return q;
 }
@@ -29,16 +32,19 @@ export function callerFor(userId: string): { call: Caller; demo: boolean } {
 }
 
 /** Avvia la discussione su una domanda e restituisce subito: il seguito arriva dallo stream. */
-export function ask(chat: ChatSummary, question: string, { call, demo }: { call: Caller; demo: boolean }): Turn {
-  const history = listTurns(chat.id, liveTurn).flatMap((t) => {
+export function ask(chat: ChatSummary, question: string, attachments: Attachment[], { call, demo }: { call: Caller; demo: boolean }): Turn {
+  const past = listTurns(chat.id, liveTurn).flatMap((t) => {
     const answer = t.status === 'done' ? finalStep(t)?.text : undefined;
     // Le risposte demo non devono finire nel contesto dei modelli veri.
-    return answer && t.demo === demo ? [{ question: t.question, answer }] : [];
+    return answer && t.demo === demo ? [{ question: t.question || ONLY_FILES, answer, files: t.attachments }] : [];
   });
+  const parts = materials([...past.map((p) => p.files), attachments]);
+  const history = past.map(({ question, answer }, i) => ({ question, answer, parts: parts[i] }));
   const turn: Turn = {
     id: randomUUID(),
     chatId: chat.id,
     question,
+    ...(attachments.length && { attachments }),
     config: chat.config,
     demo,
     status: 'running',
@@ -46,6 +52,6 @@ export function ask(chat: ChatSummary, question: string, { call, demo }: { call:
     notices: [],
     createdAt: Date.now(),
   };
-  startRun(turn, history, call);
+  startRun(turn, history, parts.at(-1), call);
   return turn;
 }

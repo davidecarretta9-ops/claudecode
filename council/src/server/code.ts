@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { ONLY_FILES, type Attachment } from '@/lib/attachments';
 import { COMPANY_NAME, otherProvider } from '@/lib/catalog';
 import { AGENT_NAME, applyCodeEvent, folderName, type Ask, type CodeConfig, type CodeEvent, type CodeSession, type CodeSessionSummary, type CodeTask } from '@/lib/code';
 import { titleFrom } from '@/lib/turn';
 import type { AppError, Provider } from '@/lib/types';
+import { parseQuestion } from './ask';
 import { pendingChanges, workFolder } from './code-access';
 import { agentsDir, claudeAgent, codexAgent, type Agent, type AgentCall, type Answer } from './code-agents';
 import { demoAgent } from './code-demo';
@@ -15,12 +17,14 @@ import {
   getUser,
   insertCodeSession,
   listCodeSessions,
+  listCodeTasks,
   saveCodeSession,
   saveCodeTask,
   setAgentMemory,
   touchCodeSession,
 } from './db';
 import { CouncilError } from './errors';
+import { agentFiles, claim, removeFilesOf, type AgentFiles } from './files';
 import { HttpError } from './http';
 import { loadKey } from './keys';
 
@@ -89,17 +93,22 @@ function prepare(userId: string, sessionId: string | null, config: CodeConfig) {
   return { ...crew, config: { ...config, folder } };
 }
 
-export function startSession(userId: string, raw: CodeConfig, prompt: string) {
+export function startSession(userId: string, raw: CodeConfig, text: unknown, files?: unknown) {
   const ready = prepare(userId, null, raw);
   const now = Date.now();
-  const session: CodeSession = { id: randomUUID(), title: titleFrom(prompt), config: ready.config, createdAt: now, updatedAt: now };
+  const id = randomUUID();
+  const attachments = claim(userId, id, files, ready.demo);
+  const prompt = parseQuestion(text, attachments);
+  const session: CodeSession = { id, title: titleFrom(prompt || attachments[0].name), config: ready.config, createdAt: now, updatedAt: now };
   insertCodeSession(userId, session);
-  const task = start(session, prompt, ready);
+  const task = start(session, prompt, attachments, ready);
   return { session: summaryOf(session), task };
 }
 
-export function continueSession(userId: string, session: CodeSession, prompt: string) {
-  const task = start(session, prompt, prepare(userId, session.id, session.config));
+export function continueSession(userId: string, session: CodeSession, text: unknown, files?: unknown) {
+  const ready = prepare(userId, session.id, session.config);
+  const attachments = claim(userId, session.id, files, ready.demo);
+  const task = start(session, parseQuestion(text, attachments), attachments, ready);
   touchCodeSession(session.id);
   return { session: summaryOf({ ...session, updatedAt: Date.now() }), task };
 }
@@ -119,11 +128,13 @@ export function configureSession(session: CodeSession, patch: { title?: string; 
   return summaryOf(next);
 }
 
-function start(session: CodeSession, prompt: string, { demo, keys, config }: Crew & { config: CodeConfig }): CodeTask {
+function start(session: CodeSession, prompt: string, attachments: Attachment[], { demo, keys, config }: Crew & { config: CodeConfig }): CodeTask {
+  const earlier = demo ? [] : listCodeTasks(session.id, liveTask).flatMap((t) => t.attachments ?? []);
   const task: CodeTask = {
     id: randomUUID(),
     sessionId: session.id,
     prompt,
+    ...(attachments.length && { attachments }),
     config,
     demo,
     status: 'running',
@@ -170,9 +181,11 @@ function start(session: CodeSession, prompt: string, { demo, keys, config }: Cre
     return next;
   };
 
+  let files: AgentFiles | undefined;
   const runAgent = (provider: Provider, call: Omit<AgentCall, 'apiKey' | 'memory' | 'remember'>) =>
     (demo ? demoAgent : AGENTS[provider])({
       ...call,
+      files,
       apiKey: keys[provider] ?? '',
       memory: demo ? null : (getAgentMemories(session.id)[provider] ?? null),
       remember: (memory) => setAgentMemory(session.id, provider, memory),
@@ -181,15 +194,19 @@ function start(session: CodeSession, prompt: string, { demo, keys, config }: Cre
   run.done = (async () => {
     let error: AppError | undefined;
     try {
+      // In demo gli agenti non leggono nulla.
+      if (!demo) files = await agentFiles(session.id, attachments, earlier);
+      const request = [prompt || ONLY_FILES, files?.note].filter(Boolean).join('\n\n');
       if (config.partner) {
         // In demo la cartella non si legge nemmeno.
         const changes = () => (demo ? Promise.resolve('') : pendingChanges(config.folder).catch(() => null));
-        await workTogether({ config, prompt, signal, emit, ask, changes, run: runAgent });
-      } else await runAgent(config.provider, { config, prompt, signal, emit, ask });
+        await workTogether({ config, prompt: request, signal, emit, ask, changes, run: runAgent });
+      } else await runAgent(config.provider, { config, prompt: request, signal, emit, ask });
     } catch (e) {
       if (!(e instanceof CouncilError)) console.error(e);
       error = e instanceof CouncilError ? e.app : { code: 'internal', message: 'Errore imprevisto durante il lavoro.' };
     }
+    if (files) await rm(files.dir, { recursive: true, force: true }).catch(console.error);
     const ms = Date.now() - task.createdAt;
     if (signal.aborted) {
       const message = 'Lavoro interrotto. Le modifiche già fatte restano nella cartella.';
@@ -223,6 +240,7 @@ export function removeSession(id: string) {
   run?.abort.abort();
   const before = Object.values(getAgentMemories(id));
   deleteCodeSession(id);
+  removeFilesOf(id);
   if (before.length) void forget(before.map((m) => m.id), run?.done).catch(console.error);
 }
 

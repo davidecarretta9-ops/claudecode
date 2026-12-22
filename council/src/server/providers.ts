@@ -2,7 +2,15 @@ import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { modelInfo } from '@/lib/catalog';
 import type { Effort, Provider, StepRole, Usage } from '@/lib/types';
+import type { Part } from './files';
 import { CouncilError, RefusalError, toAppError } from './errors';
+
+/** Una domanda precedente con la sua risposta finale. */
+export interface Exchange {
+  question: string;
+  answer: string;
+  parts?: Part[];
+}
 
 export interface CallRequest {
   provider: Provider;
@@ -12,9 +20,10 @@ export interface CallRequest {
   /** Giro di revisione, da 1 (solo avvocato del diavolo). */
   round?: number;
   system: string;
-  /** Domande precedenti con la relativa risposta finale. */
-  history: { question: string; answer: string }[];
+  history: Exchange[];
   question: string;
+  /** Allegati della domanda. */
+  parts?: Part[];
   /** Compito di questa fase, in coda alla domanda. */
   instruction: string;
   signal: AbortSignal;
@@ -58,6 +67,28 @@ export const anthropicUsage = (u: Anthropic.Beta.BetaUsage): Usage => ({
   output: u.output_tokens,
 });
 
+/** Messaggio dell'utente nel formato di OpenAI. Gli allegati vanno prima del testo. */
+export const openAIContent = (text: string, parts?: Part[]): string | OpenAI.Responses.ResponseInputMessageContentList =>
+  parts?.length
+    ? [
+        ...parts.map((p): OpenAI.Responses.ResponseInputContent => {
+          if (p.type === 'text') return { type: 'input_text', text: p.text };
+          if (p.type === 'image') return { type: 'input_image', detail: 'auto', image_url: `data:${p.media};base64,${p.data}` };
+          return { type: 'input_file', filename: p.name, file_data: `data:application/pdf;base64,${p.data}` };
+        }),
+        { type: 'input_text', text },
+      ]
+    : text;
+
+export const claudeParts = (parts: Part[] = []) =>
+  parts.map((p): Anthropic.Beta.BetaContentBlockParam => {
+    if (p.type === 'text') return p;
+    if (p.type === 'image') return { type: 'image', source: { type: 'base64', media_type: p.media, data: p.data } };
+    return { type: 'document', title: p.name, source: { type: 'base64', media_type: 'application/pdf', data: p.data } };
+  });
+export const claudeContent = (text: string, parts?: Part[]): string | Anthropic.Beta.BetaContentBlockParam[] =>
+  parts?.length ? [...claudeParts(parts), { type: 'text', text }] : text;
+
 async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal): Promise<CallResult> {
   const client = new OpenAI({ apiKey, timeout: stepTimeout(req.effort) });
   const stream = await client.responses.create(
@@ -66,10 +97,10 @@ async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal)
       instructions: req.system,
       input: [
         ...req.history.flatMap((h) => [
-          { role: 'user' as const, content: h.question },
+          { role: 'user' as const, content: openAIContent(h.question, h.parts) },
           { role: 'assistant' as const, content: h.answer },
         ]),
-        { role: 'user', content: `${req.question}\n\n${req.instruction}` },
+        { role: 'user', content: openAIContent(`${req.question}\n\n${req.instruction}`, req.parts) },
       ],
       reasoning: { effort: req.effort },
       // Senza limite vale il massimo del modello.
@@ -117,12 +148,13 @@ async function callAnthropic(apiKey: string, req: CallRequest, signal: AbortSign
       system: req.system,
       messages: [
         ...req.history.flatMap((h) => [
-          { role: 'user' as const, content: h.question },
+          { role: 'user' as const, content: claudeContent(h.question, h.parts) },
           { role: 'assistant' as const, content: h.answer },
         ]),
         {
           role: 'user',
           content: [
+            ...claudeParts(req.parts),
             // Le fasi di una stessa domanda condividono tutto fino a qui: la cache fa
             // pagare questa parte circa un ventesimo dalla seconda chiamata in poi.
             { type: 'text', text: req.question, cache_control: { type: 'ephemeral' } },

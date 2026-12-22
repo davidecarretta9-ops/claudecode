@@ -71,6 +71,27 @@ GITHUB_CLIENT_SECRET=...
 - Council chiede solo l'email e non conserva i permessi ricevuti.
 - Se hai già un account con password e la stessa email, entra con la password e collega Google o GitHub da **Impostazioni**. Non succede in automatico, perché Council non verifica le email di chi si registra con la password.
 
+## Allegati
+
+Con **+** accanto al campo di testo alleghi immagini, audio, video e file. Puoi anche trascinarli nella pagina o incollarli. Funziona in Chat, con i bot e in Code: ChatGPT e Claude ricevono sempre lo stesso materiale.
+
+| Cosa | Cosa ricevono i modelli | Limite |
+|---|---|---|
+| Immagini | l'immagine, rimpicciolita se è molto grande | 20 MB |
+| PDF | il documento intero, figure comprese | 20 MB |
+| Word, Excel, PowerPoint, LibreOffice | solo il testo, senza figure e grafici | 20 MB |
+| Testo, CSV, codice | il testo | 20 MB |
+| Audio | la trascrizione | 60 minuti, 500 MB |
+| Video | da 4 a 20 fotogrammi e la trascrizione della voce | 60 minuti, 500 MB |
+
+- Al massimo 10 allegati per messaggio. Se un testo supera i 300.000 caratteri, i modelli leggono solo la prima parte.
+- Un clic su un allegato già inviato mostra ciò che i modelli hanno ricevuto.
+- **Audio e video hanno bisogno della chiave di OpenAI**, che fa la trascrizione: circa 0,27 $ per un'ora (0,0045 $ al minuto). Senza, di un video restano solo i fotogrammi. I suoni e la musica non vengono descritti.
+- La registrazione completa non viene salvata: il browser ne ricava voce e fotogrammi e invia solo quelli. Se il browser non sa aprire un formato, te lo dice: MP3 e MP4 vanno quasi sempre bene.
+- In una sessione gli allegati restano disponibili anche per le domande successive, e ogni volta si pagano come testo in ingresso. Se diventano troppi, dei più vecchi resta solo il nome. I bot rivedono quelli degli ultimi 10 messaggi, non durante i controlli automatici.
+- In Code gli agenti ricevono una copia dei file in una cartella temporanea e possono metterli nel progetto. Dei video ricevono solo fotogrammi e trascrizione.
+- Gli allegati stanno in `data/files` e si eliminano insieme alla conversazione. Ogni account ha 5 GB.
+
 ## Bot
 
 Un bot è un assistente che lavora in background e ti scrive per primo. Premi **+** accanto a **Bot** nella barra laterale, dagli un nome e spiega cosa deve fare.
@@ -94,7 +115,7 @@ Da **Personalizza**, nella finestra del bot, scegli occhi, colore e ambiente del
 Da sapere:
 
 - Lavora solo mentre il server di Council è acceso. Al riavvio recupera l'ultimo controllo saltato e i promemoria scaduti.
-- Non può leggere email o calendario, né fare acquisti: cerca sul web e scrive messaggi.
+- Non può leggere email o calendario, né fare acquisti: cerca sul web, legge ciò che gli alleghi e scrive messaggi.
 - Ogni controllo usa il tuo credito API. Ogni bot ha un limite di spesa mensile, 5 $ se non lo cambi. È calcolato sui prezzi di listino e non conta gli interventi interrotti o falliti, quindi imposta un limite anche sui siti di OpenAI e Anthropic.
 - Se la chiave o il credito non funzionano, il bot si mette in pausa e te lo dice.
 
@@ -233,6 +254,7 @@ I modelli Claude attuali non accettano più un numero fisso di token di ragionam
 - La modalità Code resta spenta: lavorerebbe sui file del server. Lasciala così.
 - Serve un server sempre acceso con disco permanente e **un solo processo**: un VPS, oppure un contenitore con un volume. Le piattaforme serverless come Vercel non vanno bene senza sostituire SQLite e `runs.ts`.
 - Usa HTTPS e imposta `COUNCIL_SECRET` (vedi `.env.example`).
+- Se davanti c'è un proxy, deve accettare richieste fino a 60 MB, altrimenti gli allegati grandi non partono (in nginx `client_max_body_size 60m`).
 - Per l'accesso con Google e GitHub imposta `COUNCIL_URL` e registra gli indirizzi di ritorno del sito pubblico. Per GitHub conviene creare una seconda app, separata da quella di prova.
 - Chiunque raggiunga l'indirizzo può creare un account. Ognuno usa solo le proprie chiavi, ma se l'app è solo per te mettila dietro una VPN o una password del proxy.
 
@@ -240,7 +262,7 @@ I modelli Claude attuali non accettano più un numero fisso di token di ragionam
 
 - Non c'è il recupero della password.
 - I costi sono stime. Non considerano i prezzi maggiorati che alcuni modelli applicano ai testi molto lunghi.
-- Non si possono allegare file.
+- Di audio e video i modelli conoscono solo la trascrizione e alcuni fotogrammi.
 - La modalità Code non è provata su Windows.
 
 ## Controlli

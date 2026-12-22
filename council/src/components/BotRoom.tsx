@@ -7,10 +7,12 @@ import { limitReached, whenLabel, type BotEntry, type BotStep, type BotSummary }
 import { modelName, PROVIDER_NAME } from '@/lib/catalog';
 import { formatCost } from '@/lib/format';
 import type { User } from '@/lib/types';
+import { Attachments } from './Attachments';
 import { BotFace } from './BotFace';
 import { Composer } from './Composer';
 import { Markdown } from './Markdown';
 import { Button, cx, IconButton, Logo, Mark } from './ui';
+import { useAttachments } from './useAttachments';
 import { useFollow } from './useFollow';
 
 /** Cosa farà il bot, in una frase. Le date usano il fuso del browser: solo dopo il caricamento. */
@@ -47,6 +49,7 @@ export function BotRoom({
   onThread: (t: { bot: BotSummary; entries: BotEntry[] }) => void;
 }) {
   const [text, setText] = useState('');
+  const files = useAttachments();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [mounted, setMounted] = useState(false);
@@ -73,8 +76,9 @@ export function BotRoom({
   const act = (action: 'check' | 'retry' | 'stop') => attempt(async () => onThread(await api.botAction(bot.id, action)));
   const send = () =>
     attempt(async () => {
-      onThread(await api.tellBot(bot.id, text));
+      onThread(await api.tellBot(bot.id, text, files.ids));
       setText('');
+      files.clear();
     });
 
   const working = !!bot.doing;
@@ -199,8 +203,9 @@ export function BotRoom({
           onSend={send}
           onStop={() => act('stop')}
           // Mentre lavora si può comunque scrivere: il pulsante di stop compare solo a campo vuoto.
-          running={working && !text.trim()}
+          running={working && !text.trim() && !files.items.length}
           busy={busy || !entries}
+          files={files}
           focusKey={bot.id}
           label={`Messaggio per ${bot.name}`}
           placeholder={`Scrivi a ${bot.name}`}
@@ -275,8 +280,13 @@ function Row({
 }) {
   if (e.kind === 'user') {
     return (
-      <li className="pane ml-auto w-fit max-w-[85%] rounded-[24px] rounded-br-lg px-5 py-3 text-[17px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {e.text}
+      <li className="space-y-2.5">
+        {e.attachments && <Attachments list={e.attachments} />}
+        {e.text && (
+          <p className="pane ml-auto w-fit max-w-[85%] rounded-[24px] rounded-br-lg px-5 py-3 text-[17px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {e.text}
+          </p>
+        )}
       </li>
     );
   }

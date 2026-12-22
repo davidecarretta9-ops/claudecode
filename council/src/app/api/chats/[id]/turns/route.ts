@@ -1,6 +1,8 @@
+import type { Attachment } from '@/lib/attachments';
 import { parseConfig } from '@/lib/catalog';
 import { ask, callerFor, parseQuestion } from '@/server/ask';
 import { deleteTurn, getChat, listTurns, updateChat } from '@/server/db';
+import { claim } from '@/server/files';
 import { authed, body, HttpError } from '@/server/http';
 import { liveTurn } from '@/server/runs';
 
@@ -17,13 +19,16 @@ export const POST = authed<{ id: string }>(async (req, userId, { id }) => {
   if (last?.status === 'running') throw new HttpError(409, 'I modelli stanno ancora lavorando alla domanda precedente.');
 
   let question: string;
+  let files: Attachment[];
   if (data.retry) {
     if (!last || last.status === 'done') throw new HttpError(409, 'Non c’è nulla da riprovare.');
     question = last.question;
+    files = last.attachments ?? [];
     deleteTurn(last.id);
   } else {
-    question = parseQuestion(data.question);
+    files = claim(userId, id, data.files, caller.demo);
+    question = parseQuestion(data.question, files);
   }
   updateChat(id, { touch: true });
-  return Response.json({ turn: ask(chat, question, caller), replaced: data.retry ? last?.id : undefined });
+  return Response.json({ turn: ask(chat, question, files, caller), replaced: data.retry ? last?.id : undefined });
 });

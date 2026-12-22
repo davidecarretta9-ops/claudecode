@@ -52,7 +52,7 @@ export function finalStep(turn: Turn): Step | undefined {
 
 export function totals(turn: Turn): { usage: Usage; cost: number } {
   const usage: Usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
-  let cost = 0;
+  let cost = (turn.attachments ?? []).reduce((sum, a) => sum + (a.cost ?? 0), 0);
   for (const s of turn.steps) {
     if (!s.usage) continue;
     usage.input += s.usage.input;
