@@ -67,6 +67,10 @@ const shorten = (folder: string, file: string) => {
   return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : file || '.';
 };
 
+/**
+ * I programmi degli agenti sono facoltativi. `turbopackIgnore` li cerca solo quando servono:
+ * se mancano, il resto dell'app funziona e qui si spiega come installarli.
+ */
 async function load<T>(fn: () => Promise<T>, provider: Provider): Promise<T> {
   try {
     return await fn();
@@ -209,7 +213,7 @@ async function projectNotes(folder: string): Promise<string> {
 }
 
 export const claudeAgent: Agent = async ({ config, prompt, apiKey, memory, signal, emit, ask, remember }) => {
-  const { query } = await load(() => import('@anthropic-ai/claude-agent-sdk'), 'anthropic');
+  const { query } = await load(() => import(/* turbopackIgnore: true */ '@anthropic-ai/claude-agent-sdk'), 'anthropic');
   const { folder } = config;
   const abort = new AbortController();
   const stop = () => abort.abort();
@@ -405,7 +409,7 @@ function codexHome(): string {
 }
 
 export const codexAgent: Agent = async ({ config, prompt, apiKey, memory, signal, emit, remember }) => {
-  const { Codex } = await load(() => import('@openai/codex-sdk'), 'openai');
+  const { Codex } = await load(() => import(/* turbopackIgnore: true */ '@openai/codex-sdk'), 'openai');
   const codex = new Codex({
     apiKey,
     baseUrl: process.env.OPENAI_BASE_URL || undefined,

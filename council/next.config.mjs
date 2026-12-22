@@ -1,3 +1,9 @@
+import { existsSync } from 'node:fs';
+
+const agents = ['@anthropic-ai/claude-agent-sdk', '@openai/codex-sdk'];
+// Sono facoltativi (`npm install --omit=optional`): senza, mancano anche le loro definizioni dei tipi.
+const installed = agents.every((name) => existsSync(new URL(`./node_modules/${name}`, import.meta.url)));
+
 const dev = process.env.NODE_ENV !== 'production';
 
 // Le risposte dei modelli sono contenuto non fidato: la CSP impedisce che un
@@ -18,7 +24,8 @@ const csp = [
 export default {
   poweredByHeader: false,
   // Contengono un programma da avviare: vanno usati come sono installati, non incorporati nella build.
-  serverExternalPackages: ['@anthropic-ai/claude-agent-sdk', '@openai/codex-sdk'],
+  serverExternalPackages: agents,
+  typescript: { ignoreBuildErrors: !installed },
   turbopack: { root: import.meta.dirname },
   async headers() {
     return [
