@@ -138,7 +138,7 @@ ${block('risposta', withSources(draft, sources))}
 
 Lavori insieme a ${other}, che ha preparato questa risposta. ${MATERIAL}
 Controllala prima che arrivi alla persona, senza rifare il lavoro da capo: cerca sul web solo i punti che ti sembrano dubbi. Guarda fatti sbagliati o senza prova, link che non corrispondono, parti della richiesta dimenticate, date e orari dei promemoria, appunti persi, avvisi inutili. Ignora lo stile e non inventare obiezioni.
-Questa volta non usare le sezioni del formato: elenca i problemi e come correggerli, una riga ciascuno, oppure scrivi in una frase che va bene.
+Questa volta non usare le sezioni del formato: elenca i problemi e come correggerli, una riga ciascuno, oppure scrivi in una frase che va bene. Scrivi come un messaggio in chat a ${other}, dandogli del tu.
 Chiudi con una riga che contiene solo VERDETTO: CONCORDO se può essere inviata così, oppure VERDETTO: NON CONCORDO se va corretta.`;
 
 export const fixTask = (criticism: string, sources: Source[], other: string) => `${block('controllo', withSources(criticism, sources))}

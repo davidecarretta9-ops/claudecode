@@ -14,13 +14,13 @@ const HALF: Record<Provider, string> = {
 };
 
 /** Metà del disco: ChatGPT è la sinistra, Claude la destra. Insieme formano il logo. */
-export function Mark({ provider, working, size = 16 }: { provider: Provider; working?: boolean; size?: number }) {
+export function Mark({ provider, working, size = 16, className }: { provider: Provider; working?: boolean; size?: number; className?: string }) {
   return (
     <svg
       width={size / 2}
       height={size}
       viewBox={provider === 'openai' ? '1 1 11 22' : '12 1 11 22'}
-      className={cx('shrink-0', PROVIDER_TEXT[provider], working && 'animate-think')}
+      className={cx('shrink-0', PROVIDER_TEXT[provider], working && 'animate-think', className)}
       aria-hidden
     >
       <path d={HALF[provider]} fill="currentColor" />

@@ -96,23 +96,23 @@ ${LUA}
 
 **Meno sicuro di:** la raffica iniziale, pari alla capacità, potrebbe non essere gradita.`,
   },
-  check: `**Errori.** Nessuno: lo script è atomico e non dipende dall’orologio dei server.
+  check: `Il tuo script mi torna: è atomico e non dipende dall’orologio dei server.
 
-**Lacune.** Va detto che cosa fare con il secondo valore restituito: è l’attesa da mettere in \`Retry-After\`.`,
+Ti manca solo una cosa: di’ che cosa fare con il secondo valore restituito. È l’attesa da mettere in \`Retry-After\`.`,
   analysis: { openai: FIXED_WINDOW, anthropic: SLIDING_LOG },
   critique: {
-    openai: `**Lacune.** Il registro scorrevole salva una voce per richiesta. Un cliente con limite di 100.000 richieste al minuto occupa da solo diversi megabyte, e ogni pulizia del set costa di più proprio quando il traffico sale.
+    openai: `Il tuo registro scorrevole salva una voce per richiesta. Un cliente con limite di 100.000 richieste al minuto occupa da solo diversi megabyte, e ogni pulizia del set costa di più proprio quando il traffico sale.
 
-**Punti migliori.** Hai ragione sull’atomicità: nella mia proposta, se il processo cade tra \`INCR\` ed \`EXPIRE\`, la chiave non scade mai e il cliente resta bloccato.
+Hai ragione sull’atomicità: nella mia proposta, se il processo cade tra \`INCR\` ed \`EXPIRE\`, la chiave non scade mai e il cliente resta bloccato.
 
-**Correzioni.** Abbandono la finestra fissa. Il *token bucket* dà la stessa precisione ai bordi con due soli campi per cliente.`,
-    anthropic: `**Errori.** La finestra fissa viola il requisito. Con un limite di 100 al minuto, un cliente può inviare 100 richieste alle 12:00:59 e altre 100 alle 12:01:00: 200 in due secondi.
+Quindi abbandono la finestra fissa. Il *token bucket* dà la stessa precisione ai bordi con due soli campi per cliente.`,
+    anthropic: `La tua finestra fissa viola il requisito. Con un limite di 100 al minuto, un cliente può inviare 100 richieste alle 12:00:59 e altre 100 alle 12:01:00: 200 in due secondi.
 
-**Lacune.** Nessuna delle due proposte dice cosa succede se Redis non risponde.
+Nessuno dei due ha detto cosa succede se Redis non risponde.
 
-**Punti migliori.** Il costo per richiesta è costante, mentre il mio registro cresce con il traffico.
+Una cosa l’hai fatta meglio di me: il tuo costo per richiesta è costante, mentre il mio registro cresce con il traffico.
 
-**Correzioni.** Tengo lo script Lua e sostituisco il registro con un *token bucket*. Uso l’orologio di Redis, perché quelli dei server applicativi possono divergere.`,
+Io tengo lo script Lua e sostituisco il registro con un *token bucket*. Uso l’orologio di Redis, perché quelli dei server applicativi possono divergere.`,
   },
   criteria: `1. **Bordi delle finestre:** in nessun intervallo un cliente deve superare capacità più ricarica.
 2. **Atomicità:** due richieste simultanee su server diversi non devono usare lo stesso gettone.

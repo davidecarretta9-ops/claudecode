@@ -163,7 +163,7 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 
 **Prima di ogni lavoro** la tua richiesta diventa un prompt completo. L'agente guarda il progetto senza modificarlo e scrive obiettivo, contesto, requisiti, limiti e modo di verificare. Se sono in due lo scrive chi coordina, che decide anche chi fa cosa. Da sapere:
 
-- Il prompt è nel riquadro **Prompt preparato**: aprilo per leggerlo. Il lavoro parte da solo, senza aspettare una conferma.
+- Il prompt è nel riquadro **Prompt preparato**, o nel primo messaggio della **Tavola rotonda** se sono in due. Il lavoro parte da solo, senza aspettare una conferma.
 - Gli agenti ricevono anche le tue parole esatte. Se non coincidono con il prompt, valgono le tue.
 - È un passaggio breve: usa al massimo lo sforzo Medio, e chi l'ha scritto non deve rileggere il progetto.
 - Se non riesce per un problema passeggero, si lavora con la tua richiesta e un avviso te lo dice.
@@ -177,7 +177,7 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 **Se il lavoro è grande** e ha due parti indipendenti, se lo dividono: l'altro approva il piano, ognuno fa la sua parte (nello stesso momento se i file sono diversi, altrimenti a turno), chi coordina unisce e l'altro controlla.
 
 - **Costi:** di solito 3 interventi, o 4 se c'è da correggere. Un lavoro diviso ne chiede da 6 a 8. Una modifica di poche righe può saltare il controllo, e un avviso te lo dice.
-- **Resoconto:** alla fine ricevi poche frasi. Il resto si apre premendo i riquadri.
+- **Resoconto:** alla fine ricevi poche frasi. Il resto è nella **Tavola rotonda**: i messaggi che si sono scritti e, sotto ognuno, letture, modifiche e comandi.
 - **Stessi file:** mentre lavorano insieme, Claude Agent non può modificare i file di Codex. Codex riceve solo l'istruzione di non toccare quelli di Claude: se lo fa, chi coordina lo sa e ricontrolla.
 - **Chiede prima:** Codex non sa chiedere permessi mentre lavora, quindi te ne chiede uno solo, per tutta la sua parte. Se rifiuti, fa tutto Claude Agent.
 - **Se uno dei due si ferma**, ad esempio perché il credito è finito, l'altro completa la sua parte.
@@ -269,6 +269,8 @@ Il browser non chiama mai i provider: lo fa il server. Così non ci sono problem
 
 **Lavoro diviso** è la scelta di partenza. Se una parte ha bisogno dell'altra, lavorano a turno. Chi organizza e chi controlla usa al massimo lo sforzo Medio: quello che scegli tu vale per chi risolve e per chi scrive.
 
+**Tavola rotonda** mostra gli scambi come una chat: ChatGPT a sinistra, Claude a destra. Si chiude quando arriva la risposta; premila per rileggerla. In Code e con i bot funziona allo stesso modo.
+
 La discussione gira sul server: se chiudi la pagina continua, e quando torni la ritrovi.
 
 **Se qualcosa va storto**
@@ -351,7 +353,7 @@ I modelli Claude attuali non accettano più un numero fisso di token di ragionam
 - La chiave di cifratura è in `data/secret.key`, oppure in `COUNCIL_SECRET`. Se la perdi, basta reinserire le chiavi API.
 - La cartella `data/` contiene tutto: fanne una copia e non pubblicarla. È già esclusa da Git.
 - Con le chiavi API, a OpenAI si chiede di non conservare le conversazioni (`store: false`). Claude Opus 5.6 e Fable 5.2 richiedono che Anthropic conservi i dati per 30 giorni.
-- Se i filtri di sicurezza di un modello Claude bloccano una domanda, Anthropic può far rispondere un altro suo modello. In quel caso la tavola rotonda mostra il nome di quello che ha risposto.
+- Se i filtri di sicurezza di un modello Claude bloccano una domanda, Anthropic può far rispondere un altro suo modello. In quel caso nella conversazione vedi il nome di quello che ha risposto.
 
 ## Pubblicarla online
 

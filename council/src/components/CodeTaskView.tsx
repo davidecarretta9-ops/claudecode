@@ -2,17 +2,17 @@
 
 import { AlertTriangle, Check, ChevronDown, Circle, ExternalLink, Eye, FilePen, GitPullRequest, Info, ShieldQuestion, Terminal } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
-import { AGENT_NAME, countLines, crewName, soloConfig, type Ask, type CodeItem, type CodeResult, type CodeStep, type CodeTask, type FileChange } from '@/lib/code';
+import { AGENT_NAME, countLines, soloConfig, type Ask, type CodeItem, type CodeResult, type CodeStep, type CodeTask, type FileChange } from '@/lib/code';
 import { effortText, modelName, otherProvider } from '@/lib/catalog';
 import { formatCost, formatDuration } from '@/lib/format';
-import { isShared, partsOf, withoutSplit, type Split } from '@/lib/split';
+import { isShared, partsOf, withoutSplit } from '@/lib/split';
 import type { ErrorCode, Provider } from '@/lib/types';
 import { Attachments } from './Attachments';
 import { Diff } from './Diff';
 import { Markdown } from './Markdown';
 import { PartList } from './PartList';
-import { useNow } from './Roundtable';
-import { Button, buttonClass, cx, Logo, Mark } from './ui';
+import { Clamp, Message, Table, useNow } from './Talk';
+import { Button, buttonClass, cx, Mark } from './ui';
 
 const KEY_ERRORS: ErrorCode[] = ['invalid_key', 'missing_key', 'forbidden'];
 
@@ -46,9 +46,8 @@ export const CodeTaskView = memo(function CodeTaskView({
   /** I lavori nel cloud usano sempre gli abbonamenti, anche quelli fatti prima che si potesse scegliere. */
   const onPlan = !task.demo && !!(task.plan || task.config.cloud);
   const { provider } = task.config;
-  const brief = task.steps?.find((s) => s.kind === 'brief');
-  const steps = task.steps?.filter((s) => s !== brief);
-  const together = !!steps?.length;
+  const together = !!task.config.partner && !!task.steps?.length;
+  const brief = together ? undefined : task.steps?.find((s) => s.kind === 'brief');
   const items = brief ? task.items.filter((i) => i.step !== brief.id) : task.items;
   const preparing = brief?.status === 'running';
   const thinking = running && !task.ask && !together && !preparing && isThinking(items);
@@ -64,7 +63,7 @@ export const CodeTaskView = memo(function CodeTaskView({
       </div>
 
       {brief && <Brief step={brief} items={task.items.filter((i) => i.step === brief.id)} onOpen={onInspect} />}
-      {together ? <Steps task={task} steps={steps} onOpen={onInspect} /> : <Items items={items} onOpen={onInspect} />}
+      {together ? <Together task={task} steps={task.steps!} onOpen={onInspect} /> : <Items items={items} onOpen={onInspect} />}
 
       {task.ask && (
         <AskBox key={task.ask.id} ask={task.ask} name={AGENT_NAME[task.ask.by ?? provider]} onAnswer={(a) => onAnswer(task.id, task.ask!, a)} />
@@ -186,45 +185,43 @@ function Items({ items, onOpen }: { items: CodeItem[]; onOpen: () => void }) {
   );
 }
 
-/** Il prompt preparato prima del lavoro: chiuso, ma sempre consultabile. */
+/** Il prompt che un agente da solo prepara prima del lavoro: chiuso, ma sempre consultabile. */
 function Brief({ step, items, onOpen }: { step: CodeStep; items: CodeItem[]; onOpen: () => void }) {
-  const { split } = step;
+  const running = step.status === 'running';
+  const now = useNow(running);
+  const doing = {
+    running: 'Trasforma la tua richiesta in istruzioni complete',
+    done: 'Apri per leggere le istruzioni usate per il lavoro',
+    error: 'Non riuscito, si usa la tua richiesta',
+  }[step.status];
   return (
-    <Card
-      provider={step.provider}
-      title={step.status === 'running' ? 'Prepara il prompt' : 'Prompt preparato'}
-      step={step}
-      items={items.map(withoutBlock)}
-      now={useNow(step.status === 'running')}
-      onOpen={onOpen}
-      idle={{
-        running: 'Trasforma la tua richiesta in istruzioni complete',
-        done: 'Apri per leggere le istruzioni usate per il lavoro',
-        error: 'Non riuscito, si usa la tua richiesta',
-      }}
-    >
-      {isShared(split ?? null) && <PartList split={split!} names={AGENT_NAME} className="border-t border-line px-4 py-3" />}
-    </Card>
+    <details className="group/card pane overflow-hidden rounded-[20px]" onToggle={(e) => e.currentTarget.open && onOpen()}>
+      <summary className="press flex min-h-15 cursor-pointer list-none items-center gap-3 rounded-[20px] px-4 py-2 [&::-webkit-details-marker]:hidden">
+        <Mark provider={step.provider} size={20} working={running} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold">{running ? 'Prepara il prompt' : 'Prompt preparato'}</span>
+          <span className="block truncate text-sm text-muted">{(running && activity(items.at(-1))) || doing}</span>
+        </span>
+        <span className="text-sm text-faint tabular-nums">{formatDuration(step.ms ?? now - step.startedAt)}</span>
+        <ChevronDown size={16} className="shrink-0 text-faint transition-[rotate] duration-300 group-open/card:rotate-180" />
+      </summary>
+      <div className="space-y-3 border-t border-line p-4">
+        {items.length ? <Items items={items} onOpen={onOpen} /> : <p className="text-[15px] text-muted">Ancora nulla da leggere.</p>}
+      </div>
+    </details>
   );
 }
 
-const STEP_TITLE: Record<CodeStep['kind'], string> = {
-  brief: 'Prepara il prompt',
-  plan: 'Dà il suo parere',
-  split: 'Aggiorna il piano',
-  agree: 'Valuta il piano',
-  work: 'Fa il lavoro',
-  join: 'Unisce le due parti',
-  answer: 'Risponde',
-  review: 'Controlla',
-  fix: 'Rivede il lavoro',
-};
-/** Come si riassume un intervento finito e chiuso. */
-const DONE: Partial<Record<CodeStep['kind'], string>> = {
-  plan: 'Ha dato il suo parere',
-  split: 'Ha aggiornato il piano',
-  work: 'Lavoro fatto, poi rivisto',
-  join: 'Parti unite, poi riviste',
+const ABOUT: Record<CodeStep['kind'], string> = {
+  brief: 'prepara il lavoro',
+  plan: 'dà il suo parere',
+  split: 'aggiorna il piano',
+  agree: 'valuta il piano',
+  work: 'fa il lavoro',
+  join: 'unisce le due parti',
+  answer: 'risponde',
+  review: 'controlla',
+  fix: 'rivede il lavoro',
 };
 const VERDICT: Partial<Record<CodeStep['kind'], [yes: string, no: string]>> = {
   agree: ['Il piano va bene', 'Chiede di cambiare il piano'],
@@ -234,180 +231,134 @@ const VERDICT: Partial<Record<CodeStep['kind'], [yes: string, no: string]>> = {
 /** Interventi che finiscono con il resoconto per l'utente. */
 const REPORTS = new Set<CodeStep['kind']>(['work', 'join', 'answer', 'fix']);
 
-/**
- * Il lavoro a due, un intervento alla volta, con le due parti affiancate. Resta aperto solo ciò che serve
- * leggere: l'intervento in corso e l'ultimo resoconto. Gli altri si chiudono in una riga.
- */
-function Steps({ task, steps, onOpen }: { task: CodeTask; steps: CodeStep[]; onOpen: () => void }) {
-  const live = task.status === 'running';
-  const now = useNow(live);
+/** Il lavoro a due, come una chat. Alla fine si chiude e resta il resoconto per l'utente. */
+function Together({ task, steps, onOpen }: { task: CodeTask; steps: CodeStep[]; onOpen: () => void }) {
+  const running = task.status === 'running';
+  const now = useNow(running);
   const itemsOf = (s: CodeStep) => task.items.filter((i) => i.step === s.id);
-  const all = steps.filter((s) => s.kind === 'plan').toSorted((a) => (a.provider === 'openai' ? -1 : 1));
-  // I lavori più vecchi cominciavano con un piano di ognuno.
-  const plans = all.length > 1 ? all : [];
-  const planning = steps.length === plans.length;
-  const parts = steps.filter((s) => s.kind === 'work' && s.split);
-  const report = steps.findLast((s) => REPORTS.has(s.kind) && !s.split && s.status === 'done');
+  const last = running ? undefined : steps.findLast((s) => REPORTS.has(s.kind) && !s.split && s.status === 'done');
+  const report = last && message(itemsOf(last))?.text;
+  const busy = steps.filter((s) => s.status === 'running');
+  const elapsed = formatDuration(task.ms ?? now - task.createdAt);
+  const status = running
+    ? task.ask
+      ? 'Aspettano il tuo permesso'
+      : busy.length > 1
+        ? 'Ognuno fa la sua parte'
+        : busy.length
+          ? `${AGENT_NAME[busy[0].provider]} ${ABOUT[busy[0].kind]}`
+          : 'Al lavoro'
+    : task.status === 'done'
+      ? `Lavoro concluso in ${elapsed}`
+      : task.status === 'stopped'
+        ? 'Lavoro interrotto'
+        : 'Lavoro non completato';
   return (
     <>
-      {plans.length > 0 && (
-        <section aria-label="Piani" className="space-y-2.5">
-        <p className="flex items-center gap-2.5 px-1 text-[15px] text-muted" role="status">
-          <Logo size={16} working={planning && live} />
-          {planning && live
-            ? 'Ognuno studia la richiesta e prepara un piano'
-            : plans.every((s) => s.status === 'done')
-              ? `${crewName(task.config)} hanno preparato i piani`
-              : 'Piani incompleti'}
-        </p>
-        <div className="grid items-start gap-2.5 md:grid-cols-2">
-          {plans.map((s) => (
-            <Card
-              key={s.id}
-              provider={s.provider}
-              step={s}
-              items={itemsOf(s)}
-              now={now}
-              onOpen={onOpen}
-              idle={{ running: 'Studia la richiesta', done: 'Piano pronto', error: 'Non consegnato' }}
-            />
-          ))}
-        </div>
-        </section>
-      )}
-      {steps
-        .filter((s) => !plans.includes(s))
-        .map((s) => {
-          if (parts.includes(s)) return s === parts[0] && <Parts key={s.id} task={task} split={s.split!} works={parts} now={now} onOpen={onOpen} />;
-          const verdict = VERDICT[s.kind];
-          const items = itemsOf(s).map(verdict ? withoutVerdict : s.kind === 'split' ? withoutBlock : (i) => i);
-          if (s.status === 'done' && s !== report) {
-            return (
-              <Card
-                key={s.id}
-                provider={s.provider}
-                step={s}
-                items={items}
-                now={now}
-                onOpen={onOpen}
-                idle={{ running: '', done: verdict ? verdict[s.agrees ? 0 : 1] : DONE[s.kind], error: '' }}
-              >
-                {isShared(s.split ?? null) && <PartList split={s.split!} names={AGENT_NAME} className="border-t border-line px-4 py-3" />}
-              </Card>
-            );
-          }
-          return (
-            <section key={s.id} aria-label={`${AGENT_NAME[s.provider]}: ${STEP_TITLE[s.kind]}`} className="space-y-4 border-t border-line pt-5">
-              <h3 className="flex items-center gap-2.5 px-1">
-                <Mark provider={s.provider} size={18} working={s.status === 'running'} />
-                <span className="font-semibold">{AGENT_NAME[s.provider]}</span>
-                <span className="text-[15px] text-muted">{STEP_TITLE[s.kind]}</span>
-                <span className="ml-auto text-sm text-faint tabular-nums">{formatDuration(s.ms ?? now - s.startedAt)}</span>
-              </h3>
-              <Items items={items} onOpen={onOpen} />
-              {s.status === 'running' && !task.ask && isThinking(items) && (
-                <p className="animate-think px-1 text-muted" role="status">
-                  Lavora
-                </p>
-              )}
-            </section>
-          );
-        })}
+      <Table status={status} elapsed={elapsed} running={running} auto={!report} onInspect={onOpen}>
+        {steps.map((s) => (
+          <Said key={s.id} step={s} items={itemsOf(s)} live={running} paused={!!task.ask} below={!!report && s === last} onOpen={onOpen} />
+        ))}
+      </Table>
+      {report && <Markdown text={report} className="px-1 text-[17px]" />}
     </>
   );
 }
 
-/** Le due parti affiancate: si vede cosa sta facendo ognuno, i dettagli si aprono. */
-function Parts({ task, split, works, now, onOpen }: { task: CodeTask; split: Split; works: CodeStep[]; now: number; onOpen: () => void }) {
-  const live = task.status === 'running';
+type Text = Extract<CodeItem, { kind: 'text' }>;
+/** L'ultimo testo di un intervento è ciò che dice all'altro o all'utente. */
+const message = (items: CodeItem[]) => items.findLast((i): i is Text => i.kind === 'text' && !!i.text);
+
+/** Un intervento: il messaggio e, da aprire, ciò che ha fatto per scriverlo. */
+function Said({
+  step: s,
+  items,
+  live,
+  paused,
+  below,
+  onOpen,
+}: {
+  step: CodeStep;
+  items: CodeItem[];
+  live: boolean;
+  /** Qualcuno aspetta un permesso. */
+  paused: boolean;
+  /** Il testo è già mostrato sotto, come resoconto. */
+  below: boolean;
+  onOpen: () => void;
+}) {
+  const running = s.status === 'running';
+  const verdict = VERDICT[s.kind];
+  const said = message(items);
+  // Mentre lavora conta l'ultima cosa: se dopo un testo ha ripreso a fare altro, si mostra quello.
+  const writing = said && (!running || said === items.at(-1)) ? said : undefined;
+  const text = writing && (verdict ? withoutVerdict(writing.text) : withoutSplit(writing.text));
+  const links = items.filter((i) => i.kind === 'look' && i.url);
+  const acts = items.filter((i) => i !== writing && !links.includes(i));
+  const doing = running && !writing && activity(items.at(-1));
   return (
-    <section aria-label="Lavoro diviso" className="space-y-3 border-t border-line pt-5">
-      <h3 className="flex items-center gap-2.5 px-1">
-        <Logo size={18} working={works.some((s) => s.status === 'running')} />
-        <span className="font-semibold">Ognuno fa la sua parte</span>
-      </h3>
-      <div className="grid items-start gap-2.5 md:grid-cols-2">
-        {(['openai', 'anthropic'] as const).map((p) => {
-          const step = works.find((s) => s.provider === p);
-          return (
-            <Card
-              key={p}
-              provider={p}
-              step={step}
-              items={task.items.filter((i) => step && i.step === step.id)}
-              now={now}
-              onOpen={onOpen}
-              idle={{
-                running: 'Lavora',
-                done: 'Parte finita',
-                error: 'Parte non finita',
-                waiting: live ? `Comincia dopo ${AGENT_NAME[otherProvider(p)]}` : 'Parte non cominciata',
-              }}
-            >
-              <PartList split={{ parts: partsOf(split, p) }} className="border-t border-line px-4 py-3" />
-            </Card>
-          );
-        })}
+    <Message
+      provider={s.provider}
+      name={AGENT_NAME[s.provider]}
+      about={s.kind === 'work' && s.split ? 'fa la sua parte' : ABOUT[s.kind]}
+      at={running ? undefined : s.startedAt + (s.ms ?? 0)}
+      live={live}
+      typing={running && !text && !paused}
+      verdict={verdict && s.status === 'done' ? { agrees: !!s.agrees, text: verdict[s.agrees ? 0 : 1] } : undefined}
+      error={s.status === 'error' ? 'Non è riuscito a finire.' : undefined}
+    >
+      {s.kind === 'work' && s.split && <PartList split={{ parts: partsOf(s.split, s.provider) }} className="mb-2 font-medium" />}
+      {links.length > 0 && <Items items={links} onOpen={onOpen} />}
+      {doing && <p className="truncate text-muted">{doing}</p>}
+      {below ? (
+        <p className="text-muted">Il resoconto è qui sotto.</p>
+      ) : (
+        text && (
+          <Clamp running={running} onOpen={onOpen}>
+            <Markdown text={text} />
+          </Clamp>
+        )
+      )}
+      {s.kind !== 'work' && isShared(s.split ?? null) && <PartList split={s.split!} names={AGENT_NAME} className="mt-3 border-t border-line pt-3 pb-1" />}
+      {acts.length > 0 && <Acts items={acts} onOpen={onOpen} />}
+      {s.status === 'done' && !text && !below && !acts.length && <p className="text-muted">Fatto.</p>}
+    </Message>
+  );
+}
+
+/** Letture, modifiche e comandi: in una riga, con i dettagli da aprire. */
+function Acts({ items, onOpen }: { items: CodeItem[]; onOpen: () => void }) {
+  const count = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : '');
+  const files = new Set(items.flatMap((i) => (i.kind === 'edit' ? i.files.map((f) => f.path) : []))).size;
+  const title =
+    [
+      count(items.filter((i) => i.kind === 'look').length, 'lettura', 'letture'),
+      count(files, 'file modificato', 'file modificati'),
+      count(items.filter((i) => i.kind === 'command').length, 'comando', 'comandi'),
+    ]
+      .filter(Boolean)
+      .join(', ') || 'Appunti';
+  return (
+    <details className="group/acts mt-1.5" onToggle={(e) => e.currentTarget.open && onOpen()}>
+      <summary className="press flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-full text-sm text-muted hover:text-text [&::-webkit-details-marker]:hidden">
+        {title}
+        <ChevronDown size={14} className="shrink-0 transition-[rotate] duration-300 group-open/acts:rotate-180" />
+      </summary>
+      <div className="space-y-2.5 pt-1.5 pb-1">
+        <Items items={items} onOpen={onOpen} />
       </div>
-    </section>
+    </details>
   );
 }
 
 /** Il verdetto si mostra a parte, con parole normali. */
-const withoutVerdict = (i: CodeItem): CodeItem =>
-  i.kind === 'text' ? { ...i, text: i.text.replace(/\n*[*_`#\s]*VERDETTO.*$/is, '') } : i;
-
-/** Il blocco con la divisione è per Council: a chi legge si mostrano le parti. */
-const withoutBlock = (i: CodeItem): CodeItem => (i.kind === 'text' ? { ...i, text: withoutSplit(i.text) } : i);
+const withoutVerdict = (text: string) => text.replace(/\n*[*_`#\s]*VERDETTO.*$/is, '');
 
 /** Cosa sta facendo, in una riga. */
 function activity(i: CodeItem | undefined): string | undefined {
   if (i?.kind === 'look') return i.text;
   if (i?.kind === 'edit') return editTitle(i.files);
   if (i?.kind === 'command') return `Esegue ${i.command.split('\n')[0]}`;
-}
-
-function Card({
-  provider,
-  title = AGENT_NAME[provider],
-  step,
-  items,
-  now,
-  idle,
-  onOpen,
-  children,
-}: {
-  provider: Provider;
-  title?: string;
-  /** Assente se non ha ancora cominciato. */
-  step?: CodeStep;
-  items: CodeItem[];
-  now: number;
-  idle: Record<CodeStep['status'], string | undefined> & { waiting?: string };
-  onOpen: () => void;
-  children?: ReactNode;
-}) {
-  const running = step?.status === 'running';
-  const doing = (running && activity(items.at(-1))) || (step ? idle[step.status] : idle.waiting);
-  return (
-    <div className="pane min-w-0 overflow-hidden rounded-[20px]">
-      <details className="group/card" onToggle={(e) => e.currentTarget.open && onOpen()}>
-        <summary className="press flex min-h-15 cursor-pointer list-none items-center gap-3 rounded-[20px] px-4 py-2 [&::-webkit-details-marker]:hidden">
-          <Mark provider={provider} size={20} working={running} />
-          <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold">{title}</span>
-            <span className="block truncate text-sm text-muted">{doing}</span>
-          </span>
-          {step && <span className="text-sm text-faint tabular-nums">{formatDuration(step.ms ?? now - step.startedAt)}</span>}
-          <ChevronDown size={16} className="shrink-0 text-faint transition-[rotate] duration-300 group-open/card:rotate-180" />
-        </summary>
-        <div className="space-y-3 border-t border-line p-4">
-          {items.length ? <Items items={items} onOpen={onOpen} /> : <p className="text-[15px] text-muted">Ancora nulla da leggere.</p>}
-        </div>
-      </details>
-      {children}
-    </div>
-  );
 }
 
 type Look = Extract<CodeItem, { kind: 'look' }>;

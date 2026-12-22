@@ -57,13 +57,13 @@ export const demoAgent: Agent = async ({ config, granted, prompt, stage, signal,
     }
     if (stage === 'review') {
       await show({ id: id(), status: 'running', kind: 'look', text: 'Legge esempio.js' }, 1400);
-      return await say('Il saluto è cambiato, il programma funziona e non ci sono altri file da correggere.\n\nVERDETTO: CONCORDO');
+      return await say('Ho guardato le tue modifiche: il saluto è cambiato e il programma funziona. Per me possiamo chiudere.\n\nVERDETTO: CONCORDO');
     }
     if (stage === 'split') {
       return await say(`Cambiare il saluto e aggiungere una prova automatica.\n\n${PARTS}`);
     }
     if (stage === 'agree') {
-      return await say('Le due parti sono separate e coprono tutta la richiesta.\n\nVERDETTO: CONCORDO');
+      return await say('Mi va bene: le due parti sono separate e coprono tutta la richiesta.\n\nVERDETTO: CONCORDO');
     }
     if (stage === 'work' && config.provider === 'openai') {
       await show({ id: id(), status: 'running', kind: 'edit', files: [{ path: 'prova.js', kind: 'add' }] }, 2200);

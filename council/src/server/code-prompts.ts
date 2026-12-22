@@ -13,8 +13,10 @@ const RULES =
 /** Per l'utente. */
 const REPORT =
   'Chiudi con il resoconto per l’utente: da 1 a 4 frasi brevi e semplici su cosa è cambiato, se l’hai provato e cosa resta da fare. Niente titoli, elenchi di file, codice o nomi degli agenti.';
+/** L'utente vede questi scambi come una chat tra i due agenti. */
+const message = (other: Provider) => `Scrivi come un messaggio in chat a ${AGENT_NAME[other]}: dagli del tu, frasi brevi e semplici, senza titoli.`;
 /** Per l'altro agente. */
-const handOff = (other: Provider) => `Chiudi con un riassunto per ${AGENT_NAME[other]}, al massimo 4 righe: cosa hai fatto, cosa gli serve sapere e cosa manca.`;
+const handOff = (other: Provider) => `Chiudi con un riassunto per ${AGENT_NAME[other]}, al massimo 4 righe: cosa hai fatto, cosa gli serve sapere e cosa manca. ${message(other)}`;
 
 const FORMAT = `Chiudi con questo blocco, scritto esattamente in questo formato:
 <divisione>
@@ -107,7 +109,7 @@ export const opinion = (request: string, points: string[], other: Provider) =>
 
 ${task(`Prima di rispondere all’utente, ${AGENT_NAME[other]} vuole il tuo parere su questo:
 ${points.map((p) => `- ${p}`).join('\n')}
-Verifica nei file e rispondi in poche righe, con i percorsi che lo dimostrano. Non modificare nulla.`)}`;
+Verifica nei file e rispondi in poche righe, con i percorsi che lo dimostrano. Non modificare nulla. ${message(other)}`)}`;
 
 const fromOther = (tag: string, text: string | undefined, other: Provider) =>
   text ? `${block(tag, text)}\n\n` : `(${AGENT_NAME[other]} non ha consegnato questa parte.)\n\n`;
@@ -125,7 +127,7 @@ export const agree = (request: string, s: Split, other: Provider) =>
 ${block('piano', list(s))}
 
 ${task(`${AGENT_NAME[other]} propone di dividervi il lavoro così. Guarda solo i file della tua parte e non modificare nulla.
-Controlla che la tua parte sia chiara e fattibile, che nulla sia stato dimenticato, che nessun file sia di tutti e due e che le due parti si incastrino. Se va bene, basta una frase. Se serve cambiare qualcosa, di’ cosa e perché in poche righe. Non chiedere modifiche per dettagli.
+Controlla che la tua parte sia chiara e fattibile, che nulla sia stato dimenticato, che nessun file sia di tutti e due e che le due parti si incastrino. Se va bene, basta una frase. Se serve cambiare qualcosa, di’ cosa e perché in poche righe. Non chiedere modifiche per dettagli. ${message(other)}
 ${RULES}
 Chiudi con una riga che contiene solo VERDETTO: CONCORDO se si può cominciare, oppure VERDETTO: NON CONCORDO se il piano va cambiato.`)}`;
 
@@ -133,7 +135,7 @@ Chiudi con una riga che contiene solo VERDETTO: CONCORDO se si può cominciare, 
 export const resplit = (criticism: string, other: Provider) =>
   `${block('osservazioni', criticism)}
 
-${task(`Sopra trovi le osservazioni di ${AGENT_NAME[other]} sul tuo piano. Accogli quelle giuste e spiega in una frase perché scarti le altre. Scrivi in poche righe solo ciò che cambia: dopo si comincia. Non modificare nessun file.
+${task(`Sopra trovi le osservazioni di ${AGENT_NAME[other]} sul tuo piano. Accogli quelle giuste e spiega in una frase perché scarti le altre. Scrivi in poche righe solo ciò che cambia: dopo si comincia. Non modificare nessun file. ${message(other)}
 ${HOW}
 ${FORMAT}
 ${RULES}`)}`;
@@ -206,7 +208,7 @@ ${block('riassunto', summary)}
 ${block('modifiche', changes)}
 
 ${task(`${AGENT_NAME[writer]} ha realizzato la richiesta. Controlla il lavoro con occhio critico, senza fidarti del riassunto. Parti dalle modifiche qui sopra e apri solo i file che servono per capirle. Non modificare nulla.
-Cerca errori, parti della richiesta dimenticate, casi in cui non funziona e modifiche non richieste. Ignora stile e dettagli e non inventare obiezioni: ogni correzione costa. Se va bene basta una frase. Altrimenti, per ogni problema, scrivi in una o due righe il file, l’esempio che lo dimostra e come correggerlo.
+Cerca errori, parti della richiesta dimenticate, casi in cui non funziona e modifiche non richieste. Ignora stile e dettagli e non inventare obiezioni: ogni correzione costa. Se va bene basta una frase. Altrimenti, per ogni problema, scrivi in una o due righe il file, l’esempio che lo dimostra e come correggerlo. ${message(writer)}
 ${RULES}
 Chiudi con una riga che contiene solo VERDETTO: CONCORDO se il lavoro va bene così, oppure VERDETTO: NON CONCORDO se va corretto.`)}`;
 

@@ -53,7 +53,7 @@ export const demoBotCaller = (bot: Bot, kind: EntryKind, message: string, due: R
       await sleep(1800, req.signal);
     }
     return {
-      text: req.stage === 'review' ? 'Esempio di controllo: la risposta va bene.\n\nVERDETTO: CONCORDO' : text,
+      text: req.stage === 'review' ? 'Ho controllato la tua risposta: va bene così.\n\nVERDETTO: CONCORDO' : text,
       usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
       paidSearches: 0,
       sources: [],

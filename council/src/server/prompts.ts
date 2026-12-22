@@ -33,6 +33,9 @@ const ANSWER = `- L'utente vuole una risposta sola e pronta all'uso: non raccont
 export const analysis = () =>
   task(`Fase 1, analisi indipendente. Prepara la tua proposta di soluzione alla domanda dell'utente. La leggerà l'altro modello, che cercherà errori e lacune.\n\n${SOLUTION}`);
 
+/** L'utente vede questi scambi come una chat tra i due modelli. */
+const MESSAGE = "Scrivi come un messaggio in chat all'altro modello: dagli del tu, frasi brevi e semplici, senza titoli.";
+
 export const criteria = () =>
   task(`Fase 1, preparazione della verifica. L'altro modello sta scrivendo una soluzione che tra poco dovrai mettere alla prova. Senza averla vista, prepara i criteri con cui la giudicherai:
 - i requisiti che una buona risposta deve rispettare, anche quelli impliciti;
@@ -50,7 +53,7 @@ ${task(`Fase 2, confronto. Leggi la proposta dell'altro modello e confrontala co
 2. Lacune: cosa manca e perché conta.
 3. Punti migliori: cosa l'altro ha fatto meglio di te.
 4. Correzioni: cosa cambieresti ora nella tua proposta.
-Una o due righe per punto, solo ciò che cambia la risposta. Ometti le sezioni vuote. Non riscrivere le proposte e non segnalare questioni di stile.`)}`;
+Una o due righe per punto, solo ciò che cambia la risposta. Salta i punti vuoti. Non riscrivere le proposte e non segnalare questioni di stile. ${MESSAGE}`)}`;
 
 export const selfCritique = (own: string) =>
   `${block('proposta', own)}
@@ -67,7 +70,7 @@ ${task(`Fase 2, avvocato del diavolo. ${
       ? "La proposta è stata corretta dopo la tua critica precedente, riportata sopra. Controlla che i problemi siano risolti davvero e che le correzioni non ne abbiano creati altri."
       : 'Metti alla prova la proposta usando i tuoi criteri. Cerca bug, errori logici, ipotesi non dette e casi in cui non funziona.'
   }
-Per ogni problema indica in poche righe dove si trova, un esempio che lo dimostra e come correggerlo. Non inventare obiezioni per riempire spazio e ignora le questioni di stile.${
+Per ogni problema indica in poche righe dove si trova, un esempio che lo dimostra e come correggerlo. Non inventare obiezioni per riempire spazio e ignora le questioni di stile. ${MESSAGE}${
     last ? " Questo è l'ultimo giro: elenca solo i problemi che l'utente deve conoscere." : ''
   }
 
@@ -104,7 +107,7 @@ Prima guarda se la domanda è semplice, cioè se puoi rispondere bene subito e u
 {"parti": [], "pronta": true}
 </divisione>
 
-Altrimenti non scrivere ancora la soluzione. Scrivi un piano di poche righe: come interpreti la richiesta, quali vincoli contano e le scelte comuni a tutti e due.
+Altrimenti non scrivere ancora la soluzione. Scrivi un piano di poche righe: come interpreti la richiesta, quali vincoli contano e le scelte comuni a tutti e due. ${MESSAGE}
 ${HOW}
 ${FORMAT}`);
 
@@ -118,7 +121,7 @@ const plan = (text: string, s: Split) => block('piano', `${text}\n\n${list(s)}`)
 export const agree = (text: string, s: Split, me: Provider, other: Provider) =>
   `${plan(text, s)}
 
-${task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}. ${PROVIDER_NAME[other]} propone questo piano e questa divisione del lavoro. Controlla che la domanda sia interpretata bene, che nulla sia stato dimenticato e che la tua parte sia chiara. Se serve cambiare qualcosa, di' cosa e perché in poche righe. Se va bene, basta una frase. Non chiedere modifiche per dettagli e non scrivere la soluzione.
+${task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}. ${PROVIDER_NAME[other]} propone questo piano e questa divisione del lavoro. Controlla che la domanda sia interpretata bene, che nulla sia stato dimenticato e che la tua parte sia chiara. Se serve cambiare qualcosa, di' cosa e perché in poche righe. Se va bene, basta una frase. Non chiedere modifiche per dettagli e non scrivere la soluzione. ${MESSAGE}
 
 Chiudi con una riga finale scritta esattamente così:
 VERDETTO: CONCORDO
@@ -130,7 +133,7 @@ export const resplit = (text: string, s: Split, criticism: string, other: Provid
 
 ${block('critica', criticism)}
 
-${task(`Fase 1, piano comune. Il piano è tuo, la critica è di ${PROVIDER_NAME[other]}. Accogli le osservazioni giuste, spiega in una frase perché scarti le altre e scrivi il piano definitivo, completo. Dopo si comincia.
+${task(`Fase 1, piano comune. Il piano è tuo, la critica è di ${PROVIDER_NAME[other]}. Accogli le osservazioni giuste, spiega in una frase perché scarti le altre e scrivi il piano definitivo, completo. Dopo si comincia. ${MESSAGE}
 ${HOW}
 ${FORMAT}`)}`;
 
@@ -154,7 +157,7 @@ export const check = (theirs: string, own?: string) =>
 ${task(`Fase 2, controllo. Controlla la parte dell'altro modello${own ? ' e che vada d’accordo con la tua' : ''}.
 - Errori: cosa è sbagliato, con la prova o un controesempio, e come correggerlo.
 - Lacune: cosa manca e perché conta.${own ? '\n- Contrasti: dove le due parti non si incastrano.' : ''}
-Una o due righe per punto. Ometti le sezioni vuote. Se va tutto bene, dillo in una frase. Non riscrivere la parte e non segnalare questioni di stile.${
+Una o due righe per punto. Salta i punti vuoti. Se va tutto bene, dillo in una frase. Non riscrivere la parte e non segnalare questioni di stile. ${MESSAGE}${
   own
     ? ''
     : `

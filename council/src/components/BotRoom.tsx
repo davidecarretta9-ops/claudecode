@@ -4,13 +4,14 @@ import { AlertTriangle, Bell, ChevronDown, Info, PanelLeftOpen, Play, RefreshCw,
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError, errorText } from '@/lib/api';
 import { limitReached, whenLabel, type BotEntry, type BotStep, type BotSummary } from '@/lib/bots';
-import { modelName, PROVIDER_NAME } from '@/lib/catalog';
+import { PROVIDER_NAME } from '@/lib/catalog';
 import { formatCost } from '@/lib/format';
 import type { User } from '@/lib/types';
 import { Attachments } from './Attachments';
 import { BotFace } from './BotFace';
 import { Composer } from './Composer';
 import { Markdown } from './Markdown';
+import { Clamp, Happened, Message } from './Talk';
 import { Button, cx, IconButton, Logo, Mark } from './ui';
 import { useAttachments } from './useAttachments';
 import { useFollow } from './useFollow';
@@ -387,28 +388,43 @@ function Steps({ steps, onOpen }: { steps: BotStep[]; onOpen: () => void }) {
         </span>
         <ChevronDown size={16} className="shrink-0 text-faint transition-[rotate] duration-300 group-open:rotate-180" />
       </summary>
-      <ol className="divide-y divide-line border-t border-line px-4">
-        {steps.map((s, i) => (
-          <li key={i} className="py-3">
-            <p className="flex flex-wrap items-center gap-x-2 text-[15px]">
-              <Mark provider={s.provider} size={14} />
-              <span className="font-semibold">{PROVIDER_NAME[s.provider]}</span>
-              <span className="text-muted">{stepTitle(s)}</span>
-              <span className="ml-auto text-sm text-faint max-sm:hidden">{modelName(s.provider, s.model)}</span>
-            </p>
-            {s.text && <Markdown text={s.text} className="mt-1.5 text-[15px]" />}
-          </li>
-        ))}
+      <ol className="space-y-4 border-t border-line px-3 py-4 sm:px-4">
+        {steps.map((s, i) =>
+          s.text ? (
+            <Message
+              key={i}
+              provider={s.provider}
+              name={PROVIDER_NAME[s.provider]}
+              about={ABOUT[s.kind]}
+              verdict={s.kind === 'review' ? { agrees: !!s.agrees, text: s.agrees ? 'La risposta va bene' : 'C’è da correggere' } : undefined}
+            >
+              <Clamp running={false} onOpen={onOpen}>
+                <Markdown text={s.text} />
+              </Clamp>
+            </Message>
+          ) : (
+            <Happened key={i} provider={s.provider}>
+              {PROVIDER_NAME[s.provider]} {happened(s)}
+            </Happened>
+          ),
+        )}
       </ol>
     </details>
   );
 }
 
-function stepTitle(s: BotStep): string {
-  if (s.kind === 'draft') return 'prepara la risposta';
-  if (s.kind === 'final') return 'confronta e scrive la risposta';
-  if (s.kind === 'fix') return s.failed ? 'non è riuscito a correggere' : 'corregge la risposta';
-  return s.failed ? 'non è riuscito a controllare' : s.agrees ? 'controlla: va bene' : 'controlla: c’è da correggere';
+const ABOUT: Record<BotStep['kind'], string> = {
+  draft: 'propone una risposta',
+  final: 'confronta le risposte',
+  review: 'controlla',
+  fix: 'corregge',
+};
+
+function happened(s: BotStep): string {
+  if (s.kind === 'draft') return 'ha preparato la risposta';
+  if (s.kind === 'final') return 'ha confrontato le risposte e scritto quella finale';
+  if (s.kind === 'fix') return s.failed ? 'non è riuscito a correggere' : 'ha corretto la risposta';
+  return s.failed ? 'non è riuscito a controllare' : s.agrees ? 'ha controllato: va bene' : 'ha controllato: c’è da correggere';
 }
 
 function Searches({ list }: { list: string[] }) {
