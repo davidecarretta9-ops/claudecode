@@ -2,6 +2,7 @@
 
 import type { Attachment } from './attachments';
 import { modelInfo, otherProvider } from './catalog';
+import type { Split } from './split';
 import type { AppError, CodeEffort, Provider, Usage } from './types';
 
 /** Nome dell'agente. Le regole di Anthropic non permettono di chiamare "Claude Code" una funzione di un'altra app. */
@@ -15,7 +16,7 @@ export const AGENT_MODEL: Record<Provider, string> = { openai: 'gpt-6.2-sol', an
 
 /** Cosa può fare l'agente nella cartella. */
 export type Access = 'read' | 'ask' | 'edit';
-export const ACCESS: { id: Access; label: string; hint: Record<Provider, string> }[] = [
+export const ACCESS: { id: Access; label: string; hint: Record<Provider, string>; /** Se lavorano in due. */ together: string }[] = [
   {
     id: 'read',
     label: 'Solo lettura',
@@ -23,11 +24,13 @@ export const ACCESS: { id: Access; label: string; hint: Record<Provider, string>
       anthropic: 'Legge i file e risponde. Non modifica nulla e non esegue comandi.',
       openai: 'Legge i file e risponde. Può eseguire comandi, che però non possono modificare nulla.',
     },
+    together: 'Leggono i file e danno una risposta comune. Non modificano nulla.',
   },
   {
     id: 'ask',
     label: 'Chiede prima',
     hint: { anthropic: 'Ti chiede il permesso prima di modificare un file o eseguire un comando.', openai: '' },
+    together: 'Claude Agent chiede il permesso a ogni modifica o comando. Codex lo chiede una volta, per tutta la sua parte.',
   },
   {
     id: 'edit',
@@ -36,6 +39,7 @@ export const ACCESS: { id: Access; label: string; hint: Record<Provider, string>
       anthropic: 'Modifica i file della cartella ed esegue comandi isolati. Ti chiede il permesso per tutto il resto.',
       openai: 'Modifica i file della cartella ed esegue comandi isolati e senza internet. Il resto gli è vietato.',
     },
+    together: 'Modificano i file della cartella ed eseguono comandi isolati. Per il resto Claude Agent chiede, a Codex è vietato.',
   },
 ];
 /** Codex, usato da un'altra app, non può fermarsi a chiedere: o può fare una cosa, o gli è vietata. */
@@ -48,14 +52,14 @@ export function codeEfforts(provider: Provider, model: string): CodeEffort[] {
 }
 
 export interface CodeConfig {
-  /** L'agente che lavora. Se sono in due, quello che scrive il codice. */
+  /** L'agente che lavora. Se sono in due, quello che coordina: propone la divisione e unisce le parti. */
   provider: Provider;
   /** Percorso completo della cartella. */
   folder: string;
   model: string;
   effort: CodeEffort;
   access: Access;
-  /** Presente se lavorano insieme: modello e sforzo dell'altro agente, che prepara un suo piano e controlla. */
+  /** Presente se lavorano insieme: modello e sforzo dell'altro agente, che discute il piano, fa la sua parte e controlla. */
   partner?: { model: string; effort: CodeEffort };
 }
 
@@ -106,12 +110,22 @@ export type CodeItem = { id: string; status: ItemStatus; /** Intervento di cui f
 /** Un intervento, quando i due agenti lavorano insieme. */
 export interface CodeStep {
   id: string;
-  kind: 'plan' | 'work' | 'answer' | 'review' | 'fix';
+  kind:
+    | 'plan' // idee di ognuno, senza vedere quelle dell'altro
+    | 'split' // piano comune, con le parti di ognuno
+    | 'agree' // l'altro lo approva o chiede modifiche
+    | 'work'
+    | 'join' // unisce le due parti
+    | 'answer'
+    | 'review'
+    | 'fix';
   provider: Provider;
   model: string;
   effort: CodeEffort;
   status: ItemStatus;
-  /** Solo per i controlli: il lavoro va bene così. */
+  /** Il piano comune: su 'split' e sulle parti che ne nascono. */
+  split?: Split;
+  /** Solo per 'agree' e 'review': va bene così. */
   agrees?: boolean;
   startedAt: number;
   ms?: number;
@@ -120,6 +134,8 @@ export interface CodeStep {
 /** Permesso richiesto dall'agente. */
 export interface Ask {
   id: string;
+  /** Chi lo chiede, se sono in due. */
+  by?: Provider;
   title: string;
   /** Il comando, l'indirizzo o il file. */
   detail: string;

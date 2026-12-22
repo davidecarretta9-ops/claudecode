@@ -75,7 +75,7 @@ export function ConfigDialog({
       </p>
 
       <Group title="Come collaborano" className="mt-7">
-        <div className="grid gap-2 md:grid-cols-2">
+        <div className="grid gap-2 md:grid-cols-3">
           {MODES.map((m) => (
             <Option
               key={m.id}

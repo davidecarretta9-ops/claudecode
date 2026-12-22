@@ -102,7 +102,9 @@ export async function browse(raw: string | null): Promise<FolderList> {
 
 function insideGit(folder: string): boolean {
   for (let dir = folder; ; dir = path.dirname(dir)) {
-    if (existsSync(path.join(dir, '.git'))) return true;
+    const git = path.join(dir, '.git');
+    // Codex può lasciare una cartella `.git` vuota: per Git non conta. Nei worktree invece `.git` è un file.
+    if (existsSync(path.join(git, 'HEAD')) || statSync(git, { throwIfNoEntry: false })?.isFile()) return true;
     if (dir === path.dirname(dir)) return false;
   }
 }

@@ -160,6 +160,7 @@ describe('server', () => {
     expect(diff).toMatch(/-uno\n\+due/);
     expect(diff).toMatch(/perché\.txt[\s\S]*\+nuovo/);
     expect(existsSync(path.join(root, 'avviato'))).toBe(false);
+    mkdirSync(path.join(root, 'senza-git', '.git'), { recursive: true }); // vuota: non è un progetto Git
     expect(await access.pendingChanges(path.join(root, 'senza-git'))).toBeNull();
   });
 
@@ -223,7 +224,7 @@ describe('server', () => {
     await vi.waitFor(() => expect(code.liveTask(task.id)).toBeUndefined(), 25_000);
     const [saved] = db.listCodeTasks(session.id, code.liveTask);
     expect(saved).toMatchObject({ status: 'done', notices: [] });
-    expect(saved.steps!.map((s) => s.kind)).toEqual(['plan', 'plan', 'work', 'review']);
+    expect(saved.steps!.map((s) => s.kind)).toEqual(['plan', 'plan', 'split', 'agree', 'work', 'work', 'join', 'review']);
     expect(saved.steps!.at(-1)).toMatchObject({ provider: 'openai', agrees: true });
     const swapped: CodeConfig = { ...config, provider: 'openai', model: 'gpt-6.2-sol', partner: { model: 'claude-sonnet-5-6', effort: 'low' } };
     expect(code.configureSession(session, { config: swapped }).config.provider).toBe('openai');

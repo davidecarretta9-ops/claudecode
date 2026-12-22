@@ -51,6 +51,10 @@ const SLIDING_LOG = `**Interpretazione.** Il vincolo decisivo è “senza errori
 **Meno sicuro di:** memoria occupata dai clienti con limiti molto alti.`;
 
 interface Script {
+  split: string;
+  agree: string;
+  part: string | Record<Provider, string>;
+  check: string;
   analysis: string | Record<Provider, string>;
   critique: string | Record<Provider, string>;
   criteria: string;
@@ -59,7 +63,42 @@ interface Script {
   synthesis: string;
 }
 
+const divided = (plan: string, parts: Record<Provider, string>) =>
+  `${plan}\n\n<divisione>\n${JSON.stringify({
+    parti: [
+      { chi: 'ChatGPT', cosa: parts.openai },
+      { chi: 'Claude', cosa: parts.anthropic },
+    ],
+    prima: null,
+  })}\n</divisione>`;
+
 const RATE_LIMITER: Script = {
+  split: divided(
+    `**Interpretazione.** Serve un limite per cliente, preciso anche ai bordi, condiviso tra più server.
+
+**Scelta comune:** *token bucket* su Redis, con due campi per cliente (\`tokens\` e \`ts\`) e uno script Lua che riceve capacità e ricarica al secondo.`,
+    { openai: 'Confrontare gli algoritmi e decidere carico, limiti per cliente e guasti', anthropic: 'Scrivere lo script Lua che conta le richieste' },
+  ),
+  agree: `La scelta comune rispetta il vincolo sui bordi e le due parti si incastrano: lo script riceve capacità e ricarica, io definisco da dove arrivano.
+
+VERDETTO: CONCORDO`,
+  part: {
+    openai: `**Algoritmo.** Finestra fissa: fino al doppio del limite ai bordi. Registro scorrevole: preciso, ma la memoria cresce con il traffico. *Token bucket*: preciso e con memoria costante.
+
+**Limiti per cliente.** Tabella di configurazione, con una copia in memoria aggiornata ogni 30 secondi.
+
+**Carico.** Uno script per richiesta, quindi 20.000 operazioni al secondo: da misurare su un nodo, poi Redis Cluster.
+
+**Guasto di Redis.** Tempo massimo di 20 ms, poi un limite locale su ogni server.`,
+    anthropic: `Ricarica, controllo e consumo stanno in un solo script, quindi l’operazione è atomica. L’ora è quella di Redis.
+
+${LUA}
+
+**Meno sicuro di:** la raffica iniziale, pari alla capacità, potrebbe non essere gradita.`,
+  },
+  check: `**Errori.** Nessuno: lo script è atomico e non dipende dall’orologio dei server.
+
+**Lacune.** Va detto che cosa fare con il secondo valore restituito: è l’attesa da mettere in \`Retry-After\`.`,
   analysis: { openai: FIXED_WINDOW, anthropic: SLIDING_LOG },
   critique: {
     openai: `**Lacune.** Il registro scorrevole salva una voce per richiesta. Un cliente con limite di 100.000 richieste al minuto occupa da solo diversi megabyte, e ogni pulizia del set costa di più proprio quando il traffico sale.
@@ -131,6 +170,17 @@ function generic(question: string): Script {
   const q = question.replace(/\s+/g, ' ').trim();
   const short = q.length > 120 ? `${q.slice(0, 120)}…` : q;
   return {
+    split: divided(
+      `*Testo simulato.* Con una chiave API reale, qui un modello leggerebbe la tua domanda e proporrebbe un piano:
+
+> ${short}`,
+      { openai: 'La prima metà del lavoro', anthropic: 'La seconda metà del lavoro' },
+    ),
+    agree: `*Testo simulato.* L’altro modello approva il piano oppure chiede di cambiarlo.
+
+VERDETTO: CONCORDO`,
+    part: `*Testo simulato.* Qui ognuno svolge la propria parte, nello stesso momento.`,
+    check: `*Testo simulato.* Qui un modello controlla la parte dell’altro e segnala errori e lacune.`,
     analysis: `*Testo simulato.* Con una chiave API reale, qui il modello analizzerebbe da solo la tua domanda:
 
 > ${short}
@@ -158,9 +208,9 @@ VERDETTO: CONCORDO`,
 
 | Fase | Cosa succede con i modelli veri |
 |---|---|
-| Analisi indipendente | Entrambi lavorano sulla domanda senza influenzarsi |
-| Confronto | Ognuno controlla il lavoro dell’altro |
-| Sintesi | Uno dei due scrive la risposta definitiva |
+| 1. Inizio | Decidono insieme il piano, oppure preparano due proposte separate |
+| 2. Lavoro | Ognuno fa la sua parte e c’è un controllo, oppure si criticano a vicenda |
+| 3. Risposta | Uno dei due scrive la risposta definitiva |
 
 Per avere risposte vere apri le **Impostazioni**, collega le chiavi API di OpenAI e Anthropic e disattiva la modalità demo.
 

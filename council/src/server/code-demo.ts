@@ -6,6 +6,9 @@ const DIFF = `-const saluto = 'ciao';
 +const saluto = 'buongiorno';
  console.log(saluto);`;
 
+const OUTRO = (what: string) =>
+  `**Questa è una demo:** non ho letto né modificato nessun file. ${what}\n\nPer lavorare davvero, collega la chiave API dalle impostazioni e disattiva la modalità demo.`;
+
 /** Lavoro simulato: mostra come funziona, senza toccare la cartella e senza costi. */
 export const demoAgent: Agent = async ({ config, stage, signal, emit, ask }) => {
   let n = 0;
@@ -38,6 +41,31 @@ export const demoAgent: Agent = async ({ config, stage, signal, emit, ask }) => 
       await show({ id: id(), status: 'running', kind: 'look', text: 'Legge esempio.js' }, 1400);
       return await say('Il saluto è cambiato, il programma funziona e non ci sono altri file da correggere.\n\nVERDETTO: CONCORDO');
     }
+    if (stage === 'split') {
+      return await say(
+        `**Piano comune:** cambiare il saluto e aggiungere una prova automatica.\n\n<divisione>\n${JSON.stringify({
+          parti: [
+            { chi: 'Claude', cosa: 'Cambiare il saluto', file: ['esempio.js'] },
+            { chi: 'Codex', cosa: 'Scrivere una prova automatica', file: ['prova.js'] },
+          ],
+          prima: null,
+        })}\n</divisione>`,
+      );
+    }
+    if (stage === 'agree') {
+      return await say('Le due parti sono separate e coprono tutta la richiesta.\n\nVERDETTO: CONCORDO');
+    }
+    if (stage === 'work' && config.provider === 'openai') {
+      await show({ id: id(), status: 'running', kind: 'edit', files: [{ path: 'prova.js', kind: 'add' }] }, 2200);
+      return await say('La prova controlla che il saluto sia “buongiorno”.');
+    }
+    if (stage === 'join') {
+      await show({ id: id(), status: 'running', kind: 'look', text: 'Legge prova.js' });
+      await show({ id: id(), status: 'running', kind: 'command', command: 'node prova.js', output: '' }, 1200, {
+        output: 'Prova superata',
+      } as Partial<CodeItem>);
+      return await say(OUTRO('Con le chiavi vere le due AI si sarebbero divise il lavoro e avrebbero provato il risultato.'));
+    }
     await say('Guardo com’è fatto il progetto.');
     await show({ id: id(), status: 'running', kind: 'look', text: 'Cerca “saluto”' });
     await show({ id: id(), status: 'running', kind: 'look', text: 'Legge esempio.js' });
@@ -53,9 +81,7 @@ export const demoAgent: Agent = async ({ config, stage, signal, emit, ask }) => 
       } as Partial<CodeItem>);
     }
     await say(
-      `**Questa è una demo:** non ho letto né modificato nessun file. ${
-        allowed ? 'Con le chiavi vere avrei cambiato il saluto e provato il programma.' : 'Senza permesso avrei solo descritto la modifica.'
-      }\n\nPer lavorare davvero, collega la chiave API dalle impostazioni e disattiva la modalità demo.`,
+      OUTRO(allowed ? 'Con le chiavi vere avrei cambiato il saluto e provato il programma.' : 'Senza permesso avrei solo descritto la modifica.'),
     );
   } catch (e) {
     if (!signal.aborted) throw e;

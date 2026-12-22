@@ -3,12 +3,13 @@ import type { Attachment } from './attachments';
 
 import type { Look } from './look';
 import type { Social } from './social';
+import type { Split } from './split';
 
 export type Provider = 'openai' | 'anthropic';
 export type Effort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 /** Livelli che esistono solo dentro Codex. */
 export type CodeEffort = Effort | 'ultra' | 'persistent';
-export type Mode = 'debate' | 'devil';
+export type Mode = 'split' | 'debate' | 'devil';
 export type Writer = Provider | 'auto';
 
 export interface SessionConfig {
@@ -35,6 +36,10 @@ export type StepRole =
   | 'critique' // fase 2: critica della proposta altrui
   | 'review' // fase 2, avvocato del diavolo: verdetto
   | 'revision' // fase 2, avvocato del diavolo: proposta corretta
+  | 'split' // fase 1, lavoro diviso: piano comune con le parti di ognuno
+  | 'agree' // fase 1, lavoro diviso: l'altro lo approva o chiede modifiche
+  | 'part' // fase 2, lavoro diviso: la parte di uno dei due
+  | 'check' // fase 2, lavoro diviso: controllo della parte altrui
   | 'synthesis'; // fase 3
 
 export type ErrorCode =
@@ -72,7 +77,9 @@ export interface Step {
   ms?: number;
   usage?: Usage;
   cost?: number;
-  /** Solo per role = 'review'. */
+  /** Il piano comune, oppure ciò che spetta a chi scrive la sua parte. */
+  split?: Split;
+  /** Solo per role = 'review' e 'agree'. */
   agrees?: boolean;
   /** La risposta ha raggiunto il limite di lunghezza. */
   truncated?: boolean;

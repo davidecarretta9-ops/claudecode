@@ -131,6 +131,11 @@ export function fitEffort<E extends CodeEffort>(efforts: E[], effort: CodeEffort
 
 export const MODES: { id: Mode; label: string; hint: string }[] = [
   {
+    id: 'split',
+    label: 'Lavoro diviso',
+    hint: 'Decidono insieme un piano, ognuno fa la sua parte, poi si uniscono in una risposta sola.',
+  },
+  {
     id: 'debate',
     label: 'Dibattito e sintesi',
     hint: 'Ognuno prepara la sua proposta, critica quella dell’altro, poi si scrive una sintesi.',
@@ -147,7 +152,7 @@ export const DEFAULT_CONFIG: SessionConfig = {
   openaiEffort: 'high',
   anthropicModel: MODELS.anthropic[0].id,
   anthropicEffort: 'high',
-  mode: 'debate',
+  mode: 'split',
   writer: 'auto',
 };
 
@@ -184,14 +189,15 @@ export function parseConfig(raw: unknown): SessionConfig | null {
   if (typeof c.anthropicModel !== 'string' || !modelInfo('anthropic', c.anthropicModel)) return null;
   if (!effort(c.openaiEffort, 'openai', c.openaiModel)) return null;
   if (!effort(c.anthropicEffort, 'anthropic', c.anthropicModel)) return null;
-  if (c.mode !== 'debate' && c.mode !== 'devil') return null;
+  const mode = MODES.find((m) => m.id === c.mode)?.id;
+  if (!mode) return null;
   if (c.writer !== 'openai' && c.writer !== 'anthropic' && c.writer !== 'auto') return null;
   return {
     openaiModel: c.openaiModel,
     openaiEffort: c.openaiEffort,
     anthropicModel: c.anthropicModel,
     anthropicEffort: c.anthropicEffort,
-    mode: c.mode,
+    mode,
     writer: c.writer,
   };
 }

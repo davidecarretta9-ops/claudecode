@@ -1,6 +1,6 @@
 # Council
 
-Fai una domanda difficile, ChatGPT e Claude ne discutono tra loro e ricevi una risposta sola. In più: bot che lavorano da soli e una modalità Code, con Claude Agent e Codex che lavorano, insieme o da soli, sui file del tuo computer.
+Fai una domanda difficile: ChatGPT e Claude decidono insieme un piano, si dividono il lavoro e ricevi una risposta sola. In più: bot che lavorano da soli e una modalità Code, con Claude Agent e Codex che lavorano, insieme o da soli, sui file del tuo computer.
 
 ## Avvio in locale
 
@@ -135,11 +135,18 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 
 **Insieme** funziona così:
 
-1. Entrambi studiano la richiesta e preparano un piano, senza modificare nulla.
-2. Uno dei due, quello che scegli, fa il lavoro tenendo conto dei due piani.
-3. L'altro controlla i file. Se trova problemi, il primo li corregge e c'è un secondo controllo. Dopo due controlli ci si ferma: se restano osservazioni, un avviso te lo dice.
+1. Entrambi studiano la richiesta, ognuno per conto suo e senza modificare nulla.
+2. **Decidono il piano.** Chi coordina, e lo scegli tu, propone un piano comune e chi fa cosa. L'altro lo approva o chiede modifiche.
+3. **Si dividono il lavoro.** Ognuno fa la sua parte. Se i file sono diversi lavorano nello stesso momento, altrimenti a turno.
+4. Chi coordina unisce le due parti e prova l'insieme.
+5. L'altro controlla. Se trova problemi, il primo li corregge e c'è un secondo controllo. Dopo due controlli ci si ferma: se restano osservazioni, un avviso te lo dice.
 
-Scrive sempre uno solo, così non si sovrascrivono a vicenda. In sola lettura si fermano a una risposta comune. Se la richiesta è una domanda e non cambia nessun file, il controllo si salta. Costa di più e dura di più di un agente solo: gli interventi vanno da 3 a 7.
+- **Un lavoro piccolo** lo fa uno solo, e l'altro lo controlla.
+- **Stessi file:** mentre lavorano insieme, Claude Agent non può modificare i file di Codex. Codex riceve solo l'istruzione di non toccare quelli di Claude: se lo fa, chi coordina lo sa e ricontrolla.
+- **Chiede prima:** Codex non sa chiedere permessi mentre lavora, quindi te ne chiede uno solo, per tutta la sua parte. Se rifiuti, fa tutto Claude Agent.
+- **Se uno dei due si ferma**, ad esempio perché il credito è finito, l'altro completa la sua parte.
+- **In sola lettura** si fermano a una risposta comune.
+- **Costi:** gli interventi vanno da 3 a 12, invece di uno. Di solito sono 8.
 
 Da sapere:
 
@@ -173,12 +180,14 @@ Browser ──► server Next.js ──► OpenAI (Responses API)
 
 Il browser non chiama mai i provider: lo fa il server. Così non ci sono problemi di CORS e le chiavi non finiscono nella pagina.
 
-| Fase | Dibattito e sintesi | Avvocato del diavolo |
-|---|---|---|
-| 1. Analisi | Entrambi scrivono una proposta, in parallelo | Uno propone, l'altro prepara i criteri di verifica senza vedere la proposta |
-| 2. Confronto | Ognuno critica la proposta dell'altro | Critica e correzione, finché il critico concorda (massimo 3 giri) |
-| 3. Sintesi | Uno scrive la risposta finale | Chi ha proposto scrive la risposta finale |
-| Chiamate | 5 | da 4 a 8 |
+| Fase | Lavoro diviso | Dibattito e sintesi | Avvocato del diavolo |
+|---|---|---|---|
+| 1. Inizio | Uno propone un piano comune e chi fa cosa, l'altro lo approva o chiede modifiche | Entrambi scrivono una proposta, in parallelo | Uno propone, l'altro prepara i criteri di verifica senza vedere la proposta |
+| 2. Lavoro | Ognuno fa la sua parte nello stesso momento, poi c'è un controllo | Ognuno critica la proposta dell'altro | Critica e correzione, finché il critico concorda (massimo 3 giri) |
+| 3. Sintesi | Chi ha proposto il piano unisce le parti | Uno scrive la risposta finale | Chi ha proposto scrive la risposta finale |
+| Chiamate | da 4 a 7 | 5 | da 4 a 8 |
+
+**Lavoro diviso** è la scelta di partenza. Se una parte ha bisogno dell'altra, lavorano a turno. Se la domanda è semplice, la risolve uno solo e l'altro controlla.
 
 La discussione gira sul server: se chiudi la pagina continua, e quando torni la ritrovi.
 
@@ -199,6 +208,7 @@ src/
     turn.ts        stato di una discussione
     bots.ts        orari, limiti e formato delle risposte dei bot
     code.ts        stato e permessi della modalità Code
+    split.ts       come si dividono un lavoro
     look.ts        ambienti e colori scelti dall'utente
   instrumentation.ts   avvia la sveglia dei bot insieme al server
   server/        solo server

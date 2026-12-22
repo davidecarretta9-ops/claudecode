@@ -17,14 +17,14 @@ export function suggestCode(user: User, last?: CodeConfig): CodeConfig {
   return user.demo || (user.keys.anthropic && user.keys.openai) ? { ...solo, partner: newPartner(provider) } : solo;
 }
 
-const newPartner = (writer: Provider): NonNullable<CodeConfig['partner']> => ({
-  model: AGENT_MODEL[otherProvider(writer)],
+const newPartner = (lead: Provider): NonNullable<CodeConfig['partner']> => ({
+  model: AGENT_MODEL[otherProvider(lead)],
   effort: 'medium',
 });
 
 const crewOf = (c: CodeConfig) => (c.partner ? 'both' : c.provider);
 const CREW = [
-  { id: 'both', name: 'Insieme', hint: 'Uno scrive, l’altro controlla' },
+  { id: 'both', name: 'Insieme', hint: 'Si dividono il lavoro' },
   { id: 'anthropic', name: 'Solo Claude Agent', hint: AGENT_HINT.anthropic },
   { id: 'openai', name: 'Solo Codex', hint: AGENT_HINT.openai },
 ] as const;
@@ -47,7 +47,7 @@ export function CodeSetup({
   const [picking, setPicking] = useState(false);
   const set = (patch: Partial<CodeConfig>) => onChange({ ...c, ...patch });
 
-  /** Codex non può chiedere il permesso: quando scrive lui si passa al livello più prudente che ha. */
+  /** Codex non può chiedere il permesso: quando coordina lui si passa al livello più prudente che ha. */
   const allowed = (p: Provider): Access => (accessFor(p).some((a) => a.id === c.access) ? c.access : 'read');
 
   /** Modello e sforzo di uno dei due. Ogni modello ha i suoi livelli di sforzo. */
@@ -64,10 +64,10 @@ export function CodeSetup({
     set({ provider: crew, model, effort: fitEffort(codeEfforts(crew, model), effort), access: allowed(crew), partner: undefined });
   }
 
-  /** Chi scriveva passa al controllo, e viceversa. */
-  function setWriter(writer: Provider) {
-    if (writer === c.provider || !c.partner) return;
-    set({ ...c.partner, provider: writer, access: allowed(writer), partner: { model: c.model, effort: c.effort } });
+  /** Chi coordinava diventa l'altro, e viceversa. */
+  function setLead(lead: Provider) {
+    if (lead === c.provider || !c.partner) return;
+    set({ ...c.partner, provider: lead, access: allowed(lead), partner: { model: c.model, effort: c.effort } });
   }
 
   const team: Provider[] = c.partner ? ['openai', 'anthropic'] : [c.provider];
@@ -151,20 +151,21 @@ export function CodeSetup({
       )}
 
       {c.partner && (
-        <Group title="Chi scrive il codice">
+        <Group title="Chi coordina">
           <Segmented
             value={c.provider}
-            onChange={(p) => setWriter(p as Provider)}
+            onChange={(p) => setLead(p as Provider)}
             options={(['openai', 'anthropic'] as const).map((p) => ({ id: p, label: AGENT_NAME[p] }))}
           />
           <p className="mt-2.5 text-[15px] text-muted">
-            Prima ognuno prepara un piano. Poi {AGENT_NAME[c.provider]} fa il lavoro e {AGENT_NAME[otherProvider(c.provider)]} lo
-            controlla: se trova problemi, glieli fa correggere. Costa di più e richiede più tempo di un agente solo.
+            Ognuno studia la richiesta, poi decidono insieme il piano e si dividono il lavoro. {AGENT_NAME[c.provider]} propone le
+            parti e alla fine le unisce, {AGENT_NAME[otherProvider(c.provider)]} controlla il risultato. Un lavoro piccolo lo fa uno
+            solo. Costa di più di un agente solo.
           </p>
         </Group>
       )}
 
-      <Group title={c.partner ? `Cosa può fare ${AGENT_NAME[c.provider]}` : 'Cosa può fare'}>
+      <Group title={c.partner ? 'Cosa possono fare' : 'Cosa può fare'}>
         <div className={cx('grid gap-2', !fixed && (c.provider === 'anthropic' ? 'lg:grid-cols-3' : 'lg:grid-cols-2'))}>
           {accessFor(c.provider).map((a) => (
             <Option
@@ -173,7 +174,7 @@ export function CodeSetup({
               checked={c.access === a.id}
               onSelect={() => set({ access: a.id as Access })}
               title={a.label}
-              hint={a.hint[c.provider]}
+              hint={c.partner ? a.together : a.hint[c.provider]}
             />
           ))}
         </div>

@@ -4,10 +4,12 @@ import { AlertTriangle, Check, ChevronDown, RotateCcw } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { effortText, modelName, PROVIDER_NAME } from '@/lib/catalog';
 import { formatDuration } from '@/lib/format';
+import { withoutSplit } from '@/lib/split';
 import { finalStep } from '@/lib/turn';
 import type { Provider, Step, StepRole, Turn } from '@/lib/types';
 import { Markdown } from './Markdown';
 import { Flow } from './motion';
+import { PartList } from './PartList';
 import { cx, Logo, Mark } from './ui';
 
 const ROLE_TITLE: Record<StepRole, string> = {
@@ -17,13 +19,26 @@ const ROLE_TITLE: Record<StepRole, string> = {
   review: 'Verifica',
   revision: 'Proposta corretta',
   synthesis: 'Risposta finale',
+  split: 'Piano comune',
+  agree: 'Parere sul piano',
+  part: 'La sua parte',
+  check: 'Controllo',
 };
 
-const PHASES = [
-  { n: 1, title: 'Analisi indipendente' },
-  { n: 2, title: 'Confronto' },
-  { n: 3, title: 'Sintesi' },
-] as const;
+const DISCUSSION = {
+  titles: ['Analisi indipendente', 'Confronto', 'Sintesi'],
+  status: ['I modelli analizzano la domanda', 'I modelli si confrontano', 'Preparazione della risposta finale'],
+};
+const DIVIDED = {
+  titles: ['Piano comune', 'Lavoro diviso', 'Sintesi'],
+  status: ['I modelli decidono insieme il piano', 'Ognuno fa la sua parte', 'Le parti diventano una risposta sola'],
+};
+
+/** Interventi in cui un modello risponde all'altro con un verdetto. */
+const VERDICT: Partial<Record<StepRole, [yes: string, no: string]>> = {
+  review: ['Concorda con la proposta', 'Non concorda, servono correzioni'],
+  agree: ['Il piano va bene', 'Chiede di cambiare il piano'],
+};
 
 /** Orologio che avanza solo mentre serve. */
 export function useNow(active: boolean): number {
@@ -50,12 +65,13 @@ export function Roundtable({ turn, onInspect }: { turn: Turn; onInspect: () => v
   const open = choice ?? !answering;
   const now = useNow(running);
 
+  const words = turn.config.mode === 'split' ? DIVIDED : DISCUSSION;
   const phase = turn.steps.at(-1)?.phase ?? 1;
   const elapsed = formatDuration(turn.ms ?? now - turn.createdAt);
   const status = running
     ? answering
       ? 'Discussione conclusa, risposta in arrivo'
-      : ['I modelli analizzano la domanda', 'I modelli si confrontano', 'Preparazione della risposta finale'][phase - 1]
+      : words.status[phase - 1]
     : turn.status === 'done'
       ? `Discussione conclusa in ${elapsed}`
       : turn.status === 'stopped'
@@ -99,8 +115,8 @@ export function Roundtable({ turn, onInspect }: { turn: Turn; onInspect: () => v
           )}
         >
           <div className="space-y-7 px-3.5 pt-2 pb-5 sm:px-5">
-            {PHASES.map((p) => (
-              <Phase key={p.n} n={p.n} title={p.title} turn={turn} now={now} />
+            {([1, 2, 3] as const).map((n) => (
+              <Phase key={n} n={n} title={words.titles[n - 1]} turn={turn} now={now} />
             ))}
           </div>
         </div>
@@ -112,9 +128,10 @@ export function Roundtable({ turn, onInspect }: { turn: Turn; onInspect: () => v
 function Phase({ n, title, turn, now }: { n: 1 | 2 | 3; title: string; turn: Turn; now: number }) {
   let steps = turn.steps.filter((s) => s.phase === n);
   if (!steps.length && turn.status !== 'running') return null;
-  // A turni (avvocato del diavolo) ogni intervento ha la sua riga; in parallelo stanno affiancati.
-  const byTurns = n === 2 && steps.some((s) => s.role === 'review');
-  if (!byTurns) steps = steps.toSorted((a, b) => (a.provider === b.provider ? 0 : a.provider === 'openai' ? -1 : 1));
+  // A turni ogni intervento ha la sua riga; in parallelo stanno affiancati, con l'eventuale controllo sotto.
+  const byTurns = steps.some((s) => s.role in VERDICT || s.role === 'split');
+  const place = (s: Step) => (s.role === 'check' ? 2 : 0) + (s.provider === 'openai' ? 0 : 1);
+  if (!byTurns) steps = steps.toSorted((a, b) => place(a) - place(b));
 
   return (
     <div className={cx('transition-opacity duration-700', !steps.length && 'opacity-75')}>
@@ -199,6 +216,7 @@ function Panel({ step, now, className, row }: { step: Step; now: number; classNa
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
 
+  const verdict = VERDICT[step.role];
   const hasText = !!step.text;
   const running = step.status === 'running';
   useLayoutEffect(() => {
@@ -225,6 +243,7 @@ function Panel({ step, now, className, row }: { step: Step; now: number; classNa
         {step.status !== 'error' && <StepState step={step} now={now} />}
       </header>
       <p className="mt-2 text-sm font-medium text-muted">{ROLE_TITLE[step.role]}</p>
+      {step.role === 'part' && step.split && <PartList split={step.split} className="mt-1 font-medium" />}
 
       {step.status === 'error' && (
         <div className="mt-2">
@@ -241,7 +260,7 @@ function Panel({ step, now, className, row }: { step: Step; now: number; classNa
           )}
           style={expanded ? undefined : { maxHeight: COLLAPSED }}
         >
-          <Markdown text={step.role === 'review' ? step.text.replace(/\n+[*_`]*VERDETTO.*$/i, '') : step.text} />
+          <Markdown text={verdict ? step.text.replace(/\n+[*_`]*VERDETTO.*$/i, '') : step.role === 'split' ? withoutSplit(step.text) : step.text} />
         </div>
       ) : (
         step.status === 'running' && <Waiting />
@@ -257,10 +276,11 @@ function Panel({ step, now, className, row }: { step: Step; now: number; classNa
         </button>
       )}
       {step.truncated && <p className="mt-2 text-sm text-muted">Testo troncato: ha raggiunto la lunghezza massima.</p>}
-      {step.role === 'review' && step.status === 'done' && (
+      {step.role === 'split' && step.split && <PartList split={step.split} names={PROVIDER_NAME} className="mt-3 border-t border-line pt-3" />}
+      {verdict && step.status === 'done' && (
         <p className="mt-3 flex items-center gap-2 border-t border-line pt-2.5 text-[15px] font-medium">
           {step.agrees ? <Check size={16} /> : <RotateCcw size={16} />}
-          {step.agrees ? 'Concorda con la proposta' : 'Non concorda, servono correzioni'}
+          {verdict[step.agrees ? 0 : 1]}
         </p>
       )}
     </article>
