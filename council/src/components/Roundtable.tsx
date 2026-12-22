@@ -5,8 +5,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { EFFORT_LABEL, modelName, PROVIDER_NAME } from '@/lib/catalog';
 import { formatDuration } from '@/lib/format';
 import { finalStep } from '@/lib/turn';
-import type { Step, StepRole, Turn } from '@/lib/types';
+import type { Provider, Step, StepRole, Turn } from '@/lib/types';
 import { Markdown } from './Markdown';
+import { Flow } from './motion';
 import { cx, Logo, Mark } from './ui';
 
 const ROLE_TITLE: Record<StepRole, string> = {
@@ -39,9 +40,10 @@ export function useNow(active: boolean): number {
 /**
  * La tavola rotonda: ChatGPT sempre a sinistra, Claude sempre a destra.
  * È aperta mentre i modelli discutono e si chiude quando arriva la risposta finale,
- * a meno che l'utente non l'abbia aperta o chiusa di persona.
+ * a meno che l'utente non l'abbia aperta o chiusa di persona (`onInspect`).
  */
-export function Roundtable({ turn }: { turn: Turn }) {
+export function Roundtable({ turn, onInspect }: { turn: Turn; onInspect: () => void }) {
+  const root = useRef<HTMLElement>(null);
   const [choice, setChoice] = useState<boolean | null>(null);
   const running = turn.status === 'running';
   const answering = !!finalStep(turn)?.text;
@@ -61,39 +63,49 @@ export function Roundtable({ turn }: { turn: Turn }) {
         : 'Discussione non completata';
 
   return (
-    <section className="rounded-xl border border-line" aria-label="Tavola rotonda">
-      <h3>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setChoice(!open)}
-          className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left hover:bg-raised"
-        >
-          <Logo size={20} working={running} />
-          <span className="min-w-0 flex-1">
-            <span className="font-semibold">Tavola rotonda</span>
-            <span className="block text-sm text-muted sm:ml-3 sm:inline" aria-live="polite">
-              {status}
+    <Flow watch={open} root={root} pin={choice === null}>
+      <section ref={root} data-flow className="pane rounded-[26px]" aria-label="Tavola rotonda">
+        <h3>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => {
+              onInspect();
+              setChoice(!open);
+            }}
+            className="press flex min-h-14 w-full items-center gap-3.5 rounded-[26px] px-5 py-3 text-left"
+          >
+            <Logo size={22} working={running} />
+            <span className="min-w-0 flex-1">
+              <span className="font-semibold">Tavola rotonda</span>
+              <span className="block text-sm text-muted sm:ml-3 sm:inline" aria-live="polite">
+                {status}
+              </span>
             </span>
-          </span>
-          {running && <span className="text-sm text-faint tabular-nums">{elapsed}</span>}
-          <ChevronDown size={18} className={cx('shrink-0 text-muted transition-transform', open && 'rotate-180')} />
-        </button>
-      </h3>
+            {running && <span className="text-sm text-faint tabular-nums">{elapsed}</span>}
+            <ChevronDown
+              size={18}
+              className={cx('shrink-0 text-muted transition-[rotate] duration-500 ease-spring', open && 'rotate-180')}
+            />
+          </button>
+        </h3>
 
-      <div
-        className={cx('grid transition-[grid-template-rows] duration-300', open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}
-      >
-        {/* `inert` toglie dal percorso della tastiera ciò che è chiuso. */}
-        <div className="min-h-0 overflow-hidden" inert={!open}>
-          <div className="space-y-6 px-4 pt-2 pb-5">
+        {/* L'altezza cambia di colpo; a rendere fluido il passaggio è `Flow`, che muove ciò che sta sotto. */}
+        <div
+          inert={!open}
+          className={cx(
+            'transition-[opacity,translate] duration-500 ease-spring',
+            open ? 'opacity-100' : 'h-0 -translate-y-2 overflow-hidden opacity-0',
+          )}
+        >
+          <div className="space-y-7 px-3.5 pt-2 pb-5 sm:px-5">
             {PHASES.map((p) => (
               <Phase key={p.n} n={p.n} title={p.title} turn={turn} now={now} />
             ))}
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </Flow>
   );
 }
 
@@ -105,9 +117,9 @@ function Phase({ n, title, turn, now }: { n: 1 | 2 | 3; title: string; turn: Tur
   if (!byTurns) steps = steps.toSorted((a, b) => (a.provider === b.provider ? 0 : a.provider === 'openai' ? -1 : 1));
 
   return (
-    <div className={cx(!steps.length && 'opacity-45')}>
-      <h4 className="mb-2 flex items-baseline gap-2 text-[15px]">
-        <span className="font-medium">
+    <div className={cx('transition-opacity duration-700', !steps.length && 'opacity-75')}>
+      <h4 className="mb-2.5 flex flex-wrap items-baseline gap-x-2 text-[15px]">
+        <span className="font-semibold">
           {n}. {title}
         </span>
         {n === 3 && turn.writer && (
@@ -132,7 +144,11 @@ function Phase({ n, title, turn, now }: { n: 1 | 2 | 3; title: string; turn: Tur
               key={s.id}
               step={s}
               now={now}
-              className={s.provider === 'openai' ? 'md:col-start-1' : 'md:col-start-2'}
+              className={cx(
+                TINT[s.provider],
+                s.provider === 'openai' ? 'md:col-start-1' : 'md:col-start-2',
+                turn.status === 'running' && 'animate-rise',
+              )}
               row={byTurns ? i + 1 : undefined}
             />
           ))}
@@ -171,6 +187,12 @@ function StepState({ step, now }: { step: Step; now: number }) {
   );
 }
 
+/** Vetro appena colorato con la luce di chi parla. */
+const TINT: Record<Provider, string> = {
+  openai: 'bg-linear-160 from-gpt/14 to-white/4 to-55% ring-gpt/22',
+  anthropic: 'bg-linear-200 from-claude/14 to-white/4 to-55% ring-claude/22',
+};
+
 const COLLAPSED = 260;
 
 function Panel({ step, now, className, row }: { step: Step; now: number; className?: string; row?: number }) {
@@ -196,7 +218,7 @@ function Panel({ step, now, className, row }: { step: Step; now: number; classNa
 
   return (
     <article
-      className={cx('flex min-w-0 flex-col rounded-lg bg-raised p-3.5', className)}
+      className={cx('flex min-w-0 flex-col rounded-[20px] p-4 ring-1 ring-inset', className)}
       style={row ? { gridRow: row } : undefined}
     >
       <header className="flex items-start justify-between gap-3">
@@ -229,15 +251,13 @@ function Panel({ step, now, className, row }: { step: Step; now: number; classNa
       {step.status !== 'running' && overflows && (
         <button
           type="button"
-          className="mt-2 self-start rounded text-sm text-muted underline underline-offset-4 hover:text-text"
+          className="press chip mt-3 self-start rounded-full px-3.5 py-1.5 text-sm font-medium"
           onClick={() => setExpanded(!expanded)}
         >
           {expanded ? 'Riduci' : 'Leggi tutto'}
         </button>
       )}
-      {step.truncated && (
-        <p className="mt-2 text-sm text-muted">Testo troncato: ha raggiunto la lunghezza massima.</p>
-      )}
+      {step.truncated && <p className="mt-2 text-sm text-muted">Testo troncato: ha raggiunto la lunghezza massima.</p>}
       {step.role === 'review' && step.status === 'done' && (
         <p className="mt-3 flex items-center gap-2 border-t border-line pt-2.5 text-[15px] font-medium">
           {step.agrees ? <Check size={16} /> : <RotateCcw size={16} />}
@@ -254,7 +274,7 @@ function Waiting() {
       {['w-11/12', 'w-4/5', 'w-3/5'].map((w, i) => (
         <div
           key={w}
-          className={cx('h-2.5 animate-think rounded bg-line', w)}
+          className={cx('h-2.5 animate-think rounded-full bg-white/18', w)}
           style={{ animationDelay: `${i * 200}ms` }}
         />
       ))}

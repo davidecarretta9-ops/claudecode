@@ -13,15 +13,7 @@ const KEYS_PAGE: Record<Provider, string> = {
 };
 
 /** Collega, verifica, sostituisce o revoca la chiave di un provider. */
-export function KeyField({
-  provider,
-  user,
-  onUser,
-}: {
-  provider: Provider;
-  user: User;
-  onUser: (u: User) => void;
-}) {
+export function KeyField({ provider, user, onUser }: { provider: Provider; user: User; onUser: (u: User) => void }) {
   const saved = user.keys[provider];
   const [editing, setEditing] = useState(false);
   const [key, setKey] = useState('');
@@ -55,7 +47,7 @@ export function KeyField({
 
   const id = `key-${provider}`;
   return (
-    <section className="rounded-xl border border-line p-4" aria-labelledby={`${id}-title`}>
+    <section className="pane rounded-3xl p-5" aria-labelledby={`${id}-title`}>
       <div className="flex items-center gap-2.5">
         <Mark provider={provider} size={22} />
         <h3 id={`${id}-title`} className="font-semibold">
@@ -109,7 +101,7 @@ export function KeyField({
               spellCheck={false}
               aria-invalid={!!error}
               aria-describedby={`${id}-error`}
-              className="h-11 w-full rounded-lg border border-line bg-side pr-11 pl-3 font-mono text-[15px] placeholder:text-faint focus:border-faint aria-[invalid=true]:border-danger"
+              className="field pr-12 font-mono text-[15px]"
             />
             <IconButton
               label={show ? 'Nascondi chiave' : 'Mostra chiave'}

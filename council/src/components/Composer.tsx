@@ -40,7 +40,7 @@ export function Composer({
   const canSend = !running && !busy && !!value.trim();
   return (
     <div>
-      <div className="flex items-end gap-2 rounded-2xl border border-line bg-raised p-2 pl-4 shadow-xl shadow-black/25 focus-within:border-faint">
+      <div className="glass flex items-end gap-2 rounded-[30px] p-2 pl-5">
         <textarea
           ref={ref}
           rows={1}
@@ -53,7 +53,7 @@ export function Composer({
           }}
           aria-label="Domanda"
           placeholder="Descrivi un problema difficile"
-          className="max-h-[35dvh] min-h-10 flex-1 resize-none bg-transparent py-2 text-[17px] leading-relaxed outline-none placeholder:text-faint"
+          className="max-h-[35dvh] min-h-11 flex-1 resize-none bg-transparent py-2 text-[17px] leading-relaxed outline-none placeholder:text-faint"
         />
         {running ? (
           <button
@@ -61,7 +61,8 @@ export function Composer({
             onClick={onStop}
             aria-label="Interrompi la discussione"
             title="Interrompi la discussione"
-            className="grid size-10 shrink-0 place-items-center rounded-xl bg-text text-side hover:bg-white"
+            key="stop"
+            className="press grid size-11 shrink-0 animate-pop place-items-center rounded-full bg-text text-ink"
           >
             <Square size={15} fill="currentColor" />
           </button>
@@ -72,7 +73,8 @@ export function Composer({
             disabled={!canSend}
             aria-label="Invia"
             title="Invia"
-            className="grid size-10 shrink-0 place-items-center rounded-xl bg-text text-side transition-colors hover:bg-white disabled:bg-line disabled:text-faint"
+            key="send"
+            className="press grid size-11 shrink-0 animate-pop place-items-center rounded-full bg-text text-ink disabled:bg-fill-strong disabled:text-faint"
           >
             <ArrowUp size={20} />
           </button>

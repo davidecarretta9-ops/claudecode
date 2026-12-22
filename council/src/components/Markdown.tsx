@@ -33,18 +33,18 @@ function CodeBlock({ children }: ComponentProps<'pre'>) {
   const className = (children as ReactElement<{ className?: string }>)?.props?.className ?? '';
   const language = /language-([\w+#-]+)/.exec(className)?.[1];
   return (
-    <div className="wide overflow-hidden rounded-lg border border-line bg-side">
-      <div className="flex items-center justify-between border-b border-line pr-1 pl-3 text-sm text-muted">
+    <div className="wide overflow-hidden rounded-[18px] bg-black/40 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]">
+      <div className="flex items-center justify-between border-b border-line py-0.5 pr-1.5 pl-4 text-sm text-muted">
         <span>{language ?? 'testo'}</span>
         <button
           type="button"
-          className="flex items-center gap-1.5 rounded-md px-2 py-1.5 hover:text-text"
+          className="press flex items-center gap-1.5 rounded-full px-3 py-1.5 hover:text-text"
           onClick={() => copy(ref.current?.textContent ?? '')}
         >
           {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copiato' : 'Copia'}
         </button>
       </div>
-      <pre ref={ref} className="overflow-x-auto p-3 font-mono text-[0.88em] leading-relaxed [overflow-wrap:normal]">
+      <pre ref={ref} className="overflow-x-auto p-4 font-mono text-[0.88em] leading-relaxed [overflow-wrap:normal]">
         {children}
       </pre>
     </div>

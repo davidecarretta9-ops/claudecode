@@ -3,6 +3,7 @@
 import { PanelLeftOpen, SlidersHorizontal, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { api, ApiError, errorText } from '@/lib/api';
 import { DEFAULT_CONFIG, EFFORT_LABEL, modelName, MODES, parseConfig } from '@/lib/catalog';
 import { DEMO_QUESTION } from '@/lib/demo-question';
@@ -10,6 +11,8 @@ import type { NoticeCode, Social } from '@/lib/social';
 import type { ChatSummary, Provider, SessionConfig, User } from '@/lib/types';
 import { Composer } from './Composer';
 import { ConfigDialog } from './ConfigDialog';
+import { Lights } from './Lights';
+import { glide } from './motion';
 import { Settings } from './Settings';
 import { Sidebar } from './Sidebar';
 import { TurnView } from './TurnView';
@@ -95,9 +98,36 @@ export function Workspace({
     const observer = new ResizeObserver(() => {
       if (stick.current) el.scrollTop = el.scrollHeight;
     });
-    observer.observe(el.firstElementChild!);
+    // `border-box`: conta anche il margine in fondo, che segue l'altezza del campo domanda.
+    observer.observe(el.firstElementChild!, { box: 'border-box' });
     return () => observer.disconnect();
   }, [activeId, loaded]);
+  /** Chi apre o chiude la tavola rotonda vuole leggere lì: la pagina smette di inseguire il fondo. */
+  const stopFollowing = useCallback(() => {
+    stick.current = false;
+  }, []);
+
+  // Il campo domanda galleggia sul testo: la sua altezza diventa lo spazio libero in fondo.
+  const dock = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = dock.current!;
+    const observer = new ResizeObserver(() => scroller.current?.style.setProperty('--dock', `${el.offsetHeight}px`));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  /** Su desktop la colonna si ricentra: gli elementi `data-slide` scivolano nella posizione nuova. */
+  function toggleSidebar(open: boolean) {
+    if (!isDesktop()) return setSidebar((s) => ({ ...s, mobile: open }));
+    const centre = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return r.left + r.width / 2;
+    };
+    const before = [...document.querySelectorAll('[data-slide]')].map((el) => [el, centre(el)] as const);
+    flushSync(() => setSidebar((s) => ({ ...s, desktop: open })));
+    const moves = before.map(([el, x]) => [el, x - centre(el)] as const);
+    for (const [el, d] of moves) glide(el, 'X', d);
+  }
 
   // ---------- Azioni ----------
   const attempt = useCallback(async (fn: () => Promise<void>) => {
@@ -162,20 +192,24 @@ export function Workspace({
   const empty = !activeId;
 
   return (
-    <div className="flex h-dvh overflow-hidden">
-      {/* Barra laterale: colonna su desktop, pannello sopra la pagina su telefono */}
-      {sidebar.mobile && (
-        <div
-          className="fixed inset-0 z-20 bg-black/60 md:hidden"
-          onClick={() => setSidebar((s) => ({ ...s, mobile: false }))}
-        />
-      )}
+    <div className="h-dvh overflow-hidden">
+      <Lights mood={running ? 'live' : empty ? 'idle' : 'calm'} />
+
+      {/* Barra laterale: lastra che galleggia a sinistra; su telefono sta sopra la pagina */}
+      <div
+        className={cx(
+          'fixed inset-0 z-20 bg-black/50 transition-opacity duration-500 ease-spring md:hidden',
+          !sidebar.mobile && 'pointer-events-none opacity-0',
+        )}
+        onClick={() => toggleSidebar(false)}
+      />
       <aside
         aria-label="Sessioni"
         className={cx(
-          'fixed inset-y-0 left-0 z-30 w-72 border-r border-line transition-[transform,margin,visibility] duration-200 md:static md:translate-x-0',
-          sidebar.mobile ? 'translate-x-0' : 'invisible -translate-x-full',
-          sidebar.desktop ? 'md:visible' : 'md:invisible md:-ml-72',
+          'glass fixed inset-y-3 left-3 z-30 w-[18rem] rounded-[30px] transition-[translate,visibility] duration-600 ease-spring',
+          'max-md:bg-[#141922]/85',
+          sidebar.mobile ? 'max-md:translate-x-0' : 'max-md:invisible max-md:-translate-x-[110%]',
+          !sidebar.desktop && 'md:invisible md:-translate-x-[110%]',
         )}
       >
         <Sidebar
@@ -188,16 +222,16 @@ export function Workspace({
           onRename={(id, title) => attempt(async () => replaceChat((await api.updateChat(id, { title })).chat))}
           onDelete={(c) => setDialog({ kind: 'delete', chat: c })}
           onSettings={openSettings}
-          onCollapse={() => setSidebar((s) => (isDesktop() ? { ...s, desktop: false } : { ...s, mobile: false }))}
+          onCollapse={() => toggleSidebar(false)}
         />
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex min-h-14 items-center gap-2 border-b border-line px-2 py-1.5 sm:px-3">
+      <main className={cx('relative h-full', sidebar.desktop && 'md:ml-[18.75rem]')}>
+        <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-2 p-3 *:pointer-events-auto">
           <IconButton
             label="Apri la barra laterale"
-            className={cx(sidebar.desktop && 'md:hidden')}
-            onClick={() => setSidebar((s) => (isDesktop() ? { ...s, desktop: true } : { ...s, mobile: true }))}
+            className={cx('glass size-12 animate-pop', sidebar.desktop && 'md:hidden')}
+            onClick={() => toggleSidebar(true)}
           >
             <PanelLeftOpen size={18} />
           </IconButton>
@@ -205,7 +239,7 @@ export function Workspace({
             <ConfigSummary config={config} onClick={editConfig} />
           ) : (
             !activeId && (
-              <Button variant="ghost" onClick={newSession}>
+              <Button variant="ghost" className="glass min-h-12" data-slide onClick={newSession}>
                 <SlidersHorizontal size={16} /> Configura la sessione
               </Button>
             )
@@ -215,7 +249,7 @@ export function Workspace({
               type="button"
               onClick={openSettings}
               title="Le risposte sono simulate. Apri le impostazioni per collegare le chiavi."
-              className="ml-auto shrink-0 rounded-md border border-line px-2.5 py-1 text-sm text-muted hover:text-text"
+              className="press glass ml-auto min-h-12 shrink-0 rounded-full px-5 text-[15px] font-medium text-muted hover:text-text max-sm:px-4"
             >
               Demo
             </button>
@@ -224,6 +258,7 @@ export function Workspace({
 
         <div
           ref={scroller}
+          data-scroller
           onScroll={(e) => {
             const el = e.currentTarget;
             // Smette di seguire solo se è l'utente a tornare indietro, non se il testo si allunga.
@@ -231,12 +266,12 @@ export function Workspace({
             else if (el.scrollTop < lastTop.current) stick.current = false;
             lastTop.current = el.scrollTop;
           }}
-          className="min-h-0 flex-1 overflow-y-auto"
+          className="edge-fade h-full scroll-pt-24 scroll-pb-(--dock) overflow-y-auto"
         >
           {empty ? (
             <Welcome onExample={setText} />
           ) : loaded ? (
-            <div className="mx-auto max-w-4xl space-y-12 px-4 py-8 sm:px-6">
+            <div data-slide className="mx-auto max-w-4xl space-y-14 px-4 pt-24 pb-[calc(var(--dock)+1.5rem)] sm:px-6">
               {list.map((t, i) => (
                 <TurnView
                   key={t.id}
@@ -246,6 +281,7 @@ export function Workspace({
                   onRetry={retry}
                   onSettings={openSettings}
                   onConfig={editConfig}
+                  onInspect={stopFollowing}
                 />
               ))}
             </div>
@@ -256,11 +292,15 @@ export function Workspace({
           )}
         </div>
 
-        <div className="mx-auto w-full max-w-4xl px-3 pt-2 pb-3 sm:px-6">
+        <div
+          ref={dock}
+          data-slide
+          className="absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-4xl px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
+        >
           {error && (
             <div
               role="alert"
-              className="mb-2 flex items-center gap-3 rounded-lg border border-danger/40 py-1 pr-1 pl-3.5 text-[15px]"
+              className="glass mb-2 flex animate-rise items-center gap-3 rounded-[26px] py-1.5 pr-1.5 pl-5 text-[15px] ring-1 ring-danger/45"
             >
               <span className="flex-1">{error}</span>
               <IconButton label="Chiudi avviso" onClick={() => setError('')}>
@@ -353,7 +393,8 @@ function ConfigSummary({ config, onClick }: { config: SessionConfig; onClick: ()
       type="button"
       onClick={onClick}
       title="Vedi o modifica la configurazione"
-      className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-0.5 rounded-lg px-2.5 py-1.5 text-left text-[15px] hover:bg-hover max-sm:text-sm"
+      data-slide
+      className="press glass flex min-h-12 min-w-0 flex-wrap items-center gap-x-5 gap-y-0.5 rounded-[24px] px-5 py-1.5 text-left text-[15px] max-sm:px-4 max-sm:text-sm"
     >
       {entry('openai', config.openaiModel, EFFORT_LABEL[config.openaiEffort])}
       {entry('anthropic', config.anthropicModel, EFFORT_LABEL[config.anthropicEffort])}
@@ -367,21 +408,26 @@ function ConfigSummary({ config, onClick }: { config: SessionConfig; onClick: ()
 
 function Welcome({ onExample }: { onExample: (t: string) => void }) {
   return (
-    <div className="mx-auto flex min-h-full max-w-2xl flex-col justify-center px-5 py-10">
-      <Logo size={44} animate />
-      <h1 className="mt-5 text-3xl leading-tight font-semibold">Quale problema mettiamo sul tavolo?</h1>
-      <p className="mt-3 max-w-prose text-lg text-muted">
+    <div
+      data-slide
+      className="mx-auto flex min-h-full max-w-2xl flex-col justify-center px-5 pt-24 pb-[calc(var(--dock)+1rem)]"
+    >
+      <Logo size={56} animate />
+      <h1 className="mt-6 text-[2rem] leading-[1.1] font-semibold tracking-[-0.032em] text-balance sm:text-[2.75rem]">
+        Quale problema mettiamo sul tavolo?
+      </h1>
+      <p className="mt-4 max-w-prose text-lg leading-relaxed text-muted">
         ChatGPT e Claude lo analizzano ciascuno per conto proprio, si correggono a vicenda e ti danno una risposta sola.
         Servono da uno a diversi minuti: tienilo per le domande difficili.
       </p>
-      <h2 className="mt-9 mb-1 text-[15px] text-faint">Esempi</h2>
-      <ul className="divide-y divide-line border-y border-line">
+      <h2 className="mt-10 mb-2.5 px-5 text-[15px] font-medium text-muted">Esempi</h2>
+      <ul className="pane divide-y divide-line overflow-hidden rounded-[26px]">
         {EXAMPLES.map((q) => (
           <li key={q}>
             <button
               type="button"
               onClick={() => onExample(q)}
-              className="w-full py-3 text-left leading-snug text-muted transition-colors hover:text-text"
+              className="press w-full px-5 py-3.5 text-left leading-snug"
             >
               {q}
             </button>

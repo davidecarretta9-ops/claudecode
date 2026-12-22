@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, Check, Copy, Info } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Copy, Info } from 'lucide-react';
 import { memo, useState } from 'react';
 import { EFFORT_LABEL, modelName, PROVIDER_NAME } from '@/lib/catalog';
 import { formatCost, formatDuration, formatInt } from '@/lib/format';
@@ -19,6 +19,7 @@ export const TurnView = memo(function TurnView({
   onRetry,
   onSettings,
   onConfig,
+  onInspect,
 }: {
   turn: Turn;
   isLast: boolean;
@@ -26,18 +27,23 @@ export const TurnView = memo(function TurnView({
   onRetry: () => void;
   onSettings: () => void;
   onConfig: () => void;
+  /** L'utente apre o chiude la tavola rotonda di persona. */
+  onInspect: () => void;
 }) {
   const answer = finalStep(turn);
   return (
     <article className="space-y-5">
-      <div className="ml-auto w-fit max-w-[85%] rounded-xl bg-raised px-4 py-2.5 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+      <div
+        data-flow
+        className="pane ml-auto w-fit max-w-[85%] rounded-[24px] rounded-br-lg px-5 py-3 text-[17px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+      >
         {turn.question}
       </div>
 
-      <Roundtable turn={turn} />
+      <Roundtable turn={turn} onInspect={onInspect} />
 
       {turn.notices.length > 0 && (
-        <ul className="space-y-1">
+        <ul data-flow className="space-y-1 px-1">
           {turn.notices.map((n) => (
             <li key={n} className="flex items-start gap-2 text-[15px] text-muted">
               <Info size={16} className="mt-1 shrink-0" /> {n}
@@ -47,7 +53,11 @@ export const TurnView = memo(function TurnView({
       )}
 
       {answer?.text && (
-        <section aria-label="Risposta finale">
+        <section
+          data-flow
+          aria-label="Risposta finale"
+          className={cx('px-1 sm:px-2', answer.status === 'running' && 'animate-rise')}
+        >
           <Markdown text={answer.text} className="text-[17px]" />
           {answer.truncated && (
             <p className="mt-3 text-muted">
@@ -61,9 +71,10 @@ export const TurnView = memo(function TurnView({
       {turn.status !== 'running' && turn.error && (
         <div
           role="alert"
+          data-flow
           className={cx(
-            'flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border px-4 py-3',
-            turn.status === 'stopped' ? 'border-line' : 'border-danger/40',
+            'pane flex flex-wrap items-center gap-x-4 gap-y-3 rounded-3xl py-3.5 pr-3.5 pl-5',
+            turn.status !== 'stopped' && 'ring-1 ring-danger/45',
           )}
         >
           <p className="flex min-w-60 flex-1 items-start gap-2.5">
@@ -93,13 +104,13 @@ function Footer({ turn, answer, showMetrics }: { turn: Turn; answer: Step; showM
 
   return (
     <footer className="mt-5 text-sm text-muted">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="flex items-center gap-2">
           <Mark provider={answer.provider} size={15} /> Scritta da {PROVIDER_NAME[answer.provider]}
         </span>
         <button
           type="button"
-          className="flex items-center gap-1.5 py-1.5 hover:text-text"
+          className="press chip flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-medium text-text"
           onClick={() => copy(answer.text)}
         >
           {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? 'Copiata' : 'Copia risposta'}
@@ -109,17 +120,21 @@ function Footer({ turn, answer, showMetrics }: { turn: Turn; answer: Step; showM
             type="button"
             aria-expanded={detail}
             onClick={() => setDetail(!detail)}
-            className="flex flex-wrap gap-x-4 py-1.5 tabular-nums underline decoration-line underline-offset-4 hover:text-text"
+            className="press flex flex-wrap gap-x-4 rounded-full px-3 py-1.5 tabular-nums hover:text-text"
           >
             <span>{formatDuration(turn.ms)}</span>
             <span>{formatInt(inputTokens(usage) + usage.output)} token</span>
             <span>{turn.demo ? 'demo, nessun costo' : `circa ${formatCost(cost)}`}</span>
+            <ChevronDown
+              size={15}
+              className={cx('my-auto transition-[rotate] duration-500 ease-spring', detail && 'rotate-180')}
+            />
           </button>
         )}
       </div>
 
       {detail && (
-        <div className="mt-2 overflow-x-auto">
+        <div className="mt-3 animate-rise overflow-x-auto">
           <table className="w-full max-w-2xl text-left tabular-nums">
             <thead className="text-faint">
               <tr className="[&>th]:py-1.5 [&>th]:pr-4 [&>th]:font-medium">

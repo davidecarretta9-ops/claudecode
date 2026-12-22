@@ -120,6 +120,7 @@ tests/
 - **Modelli o prezzi nuovi:** `src/lib/catalog.ts`.
 - **Come ragionano e discutono:** `src/server/prompts.ts`.
 - **Regola della scelta automatica:** `src/lib/task.ts`.
+- **Colori, vetro e animazioni:** `src/app/globals.css`. Lo sfondo è in `src/components/Lights.tsx`.
 
 I livelli Basso, Medio e Alto diventano `reasoning.effort` per OpenAI e `output_config.effort` per Anthropic. I modelli Claude attuali non accettano più un numero fisso di token di ragionamento.
 

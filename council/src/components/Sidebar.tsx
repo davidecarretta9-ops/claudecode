@@ -43,9 +43,9 @@ export function Sidebar({
   }
 
   return (
-    <div className="flex h-full flex-col bg-side">
-      <div className="flex items-center justify-between py-3 pr-2 pl-4">
-        <span className="flex items-center gap-2.5 text-lg font-semibold">
+    <div className="flex h-full flex-col">
+      <div className="flex items-center justify-between pt-3.5 pr-3 pb-3 pl-5">
+        <span className="flex items-center gap-2.5 text-xl font-semibold tracking-[-0.02em]">
           <Logo size={22} /> Council
         </span>
         <IconButton label="Chiudi la barra laterale" onClick={onCollapse}>
@@ -53,24 +53,27 @@ export function Sidebar({
         </IconButton>
       </div>
 
-      <div className="px-2">
+      <div className="px-3">
         <button
           type="button"
           onClick={onNew}
-          className="flex h-11 w-full items-center gap-2.5 rounded-lg border border-line px-3 font-medium transition-colors hover:bg-hover"
+          className="press chip flex h-12 w-full items-center gap-2.5 rounded-full px-4 font-medium"
         >
           <Plus size={18} /> Nuova sessione
         </button>
       </div>
 
-      <nav aria-label="Cronologia" className="mt-4 min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+      <nav
+        aria-label="Cronologia"
+        className="mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-4 [mask-image:linear-gradient(transparent,#000_10px,#000_calc(100%-22px),transparent)]"
+      >
         {mounted && !chats.length && (
-          <p className="px-3 text-[15px] text-muted">Le tue sessioni compariranno qui.</p>
+          <p className="px-3 pt-2 text-[15px] text-muted">Le tue sessioni compariranno qui.</p>
         )}
         {[...groups].map(([label, items]) => (
           <section key={label} className="mb-4">
-            <h2 className="px-3 pb-1 text-sm text-faint">{label}</h2>
-            <ul>
+            <h2 className="px-3 pt-2 pb-1 text-sm font-medium text-muted">{label}</h2>
+            <ul className="space-y-0.5">
               {items.map((c) => (
                 <Item
                   key={c.id}
@@ -90,9 +93,9 @@ export function Sidebar({
       <button
         type="button"
         onClick={onSettings}
-        className="m-2 flex items-center gap-3 rounded-lg p-2 text-left hover:bg-hover"
+        className="press m-2.5 flex items-center gap-3 rounded-[20px] p-2.5 text-left"
       >
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-hover font-semibold uppercase">
+        <span className="grid chip size-9 shrink-0 place-items-center rounded-full font-semibold uppercase">
           {user.email[0]}
         </span>
         <span className="min-w-0 flex-1">
@@ -142,7 +145,7 @@ function Item({
             if (e.key === 'Enter') save();
             if (e.key === 'Escape') setDraft(null);
           }}
-          className="h-10 w-full rounded-md border border-faint bg-ink px-2 text-[15px]"
+          className="field px-3 text-[15px]"
         />
       </li>
     );
@@ -150,17 +153,17 @@ function Item({
 
   const short = (name: string) => name.replace(/^(Claude|GPT)[- ]/, '');
   return (
-    <li className={cx('group relative rounded-lg', active ? 'bg-hover' : 'hover:bg-raised')}>
+    <li className={cx('group relative rounded-[18px]', active ? 'bg-fill-strong' : 'hover:bg-fill')}>
       <button
         type="button"
         onClick={onOpen}
         aria-current={active ? 'page' : undefined}
-        className="block w-full rounded-lg px-3 py-2 text-left"
+        className="press block w-full rounded-[18px] px-3 py-2.5 text-left"
       >
         <span className="block truncate text-[15px] group-focus-within:pr-16 group-hover:pr-16 pointer-coarse:pr-16">
           {chat.title}
         </span>
-        <span className="mt-0.5 flex items-center gap-2 text-[13px] text-faint">
+        <span className="mt-0.5 flex items-center gap-2 text-[13px] text-muted">
           <Mark provider="openai" size={12} working={running} />
           <span className="truncate">{short(modelName('openai', chat.config.openaiModel))}</span>
           <Mark provider="anthropic" size={12} working={running} />
@@ -168,7 +171,7 @@ function Item({
           <span className="ml-auto whitespace-nowrap">{shortDate(chat.updatedAt)}</span>
         </span>
       </button>
-      <span className="absolute top-1 right-1 flex opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
+      <span className="absolute top-1.5 right-1.5 flex opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
         <IconButton label={`Rinomina “${chat.title}”`} small onClick={() => setDraft(chat.title)}>
           <Pencil size={15} />
         </IconButton>

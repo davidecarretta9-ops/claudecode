@@ -38,11 +38,11 @@ export function Settings({
 
   return (
     <Dialog title="Impostazioni" width="max-w-xl" onClose={onClose}>
-      <div className="space-y-8">
+      <div className="space-y-9">
         <section>
-          <h3 className="mb-2 font-semibold">Profilo</h3>
+          <h3 className="mb-2 text-[17px] font-semibold">Profilo</h3>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="min-w-0 truncate text-muted">{user.email}</span>
+            <span className="min-w-0 truncate text-[17px] text-muted">{user.email}</span>
             <Button
               onClick={() =>
                 run(async () => {
@@ -57,12 +57,12 @@ export function Settings({
         </section>
 
         <section>
-          <h3 className="mb-1 font-semibold">Accesso rapido</h3>
+          <h3 className="mb-1 text-[17px] font-semibold">Accesso rapido</h3>
           <ul className="divide-y divide-line">
             {SOCIALS.map((p) => {
               const linked = user.socials.includes(p);
               return (
-                <li key={p} className="flex min-h-14 items-center gap-3 py-2">
+                <li key={p} className="flex min-h-16 items-center gap-3.5 py-2.5">
                   <SocialIcon social={p} />
                   <span className="flex-1">
                     {SOCIAL_NAME[p]}
@@ -90,7 +90,7 @@ export function Settings({
         </section>
 
         <section className="space-y-3">
-          <h3 className="font-semibold">Chiavi API</h3>
+          <h3 className="text-[17px] font-semibold">Chiavi API</h3>
           {PROVIDERS.map((p) => (
             <KeyField key={p} provider={p} user={user} onUser={onUser} />
           ))}
@@ -98,7 +98,7 @@ export function Settings({
         </section>
 
         <section>
-          <h3 className="mb-1 font-semibold">Preferenze</h3>
+          <h3 className="mb-1 text-[17px] font-semibold">Preferenze</h3>
           <Switch
             label="Modalità demo"
             hint="Risposte simulate, senza usare le chiavi e senza costi."

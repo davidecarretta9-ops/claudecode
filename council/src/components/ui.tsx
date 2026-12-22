@@ -1,7 +1,7 @@
 'use client';
 
 import { X } from 'lucide-react';
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import type { Provider } from '@/lib/types';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -31,10 +31,7 @@ export function Mark({ provider, working, size = 16 }: { provider: Provider; wor
 export function Logo({ size = 24, animate, working }: { size?: number; animate?: boolean; working?: boolean }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" className="shrink-0 overflow-visible" aria-hidden>
-      <path
-        d={HALF.openai}
-        className={cx('fill-gpt', animate && 'animate-meet-l', working && 'animate-think')}
-      />
+      <path d={HALF.openai} className={cx('fill-gpt', animate && 'animate-meet-l', working && 'animate-think')} />
       <path
         d={HALF.anthropic}
         className={cx('fill-claude', animate && 'animate-meet-r', working && 'animate-think [animation-delay:-0.9s]')}
@@ -45,10 +42,10 @@ export function Logo({ size = 24, animate, working }: { size?: number; animate?:
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 const VARIANT: Record<Variant, string> = {
-  primary: 'bg-text text-side hover:bg-white',
-  secondary: 'border border-line hover:bg-hover',
-  ghost: 'text-muted hover:bg-hover hover:text-text',
-  danger: 'border border-danger/50 text-danger hover:bg-danger/10',
+  primary: 'lift bg-text text-ink shadow-[0_8px_24px_-8px_rgb(255_255_255/0.35)]',
+  secondary: 'chip',
+  ghost: 'text-muted hover:text-text',
+  danger: 'bg-danger/12 text-danger ring-1 ring-danger/45 ring-inset',
 };
 
 export function Button({
@@ -60,7 +57,7 @@ export function Button({
     <button
       type="button"
       className={cx(
-        'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-[15px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45',
+        'press inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2 text-[15px] font-medium disabled:cursor-not-allowed disabled:opacity-45',
         VARIANT[variant],
         className,
       )}
@@ -82,13 +79,32 @@ export function IconButton({
       aria-label={label}
       title={label}
       className={cx(
-        small ? 'size-8' : 'size-9',
-        'grid shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-text disabled:opacity-45',
+        small ? 'size-8' : 'size-10',
+        'press grid shrink-0 place-items-center rounded-full text-muted hover:text-text disabled:opacity-45',
         className,
       )}
       {...props}
     />
   );
+}
+
+/** La finestra è già stata tolta dalla pagina: a uscire con l'animazione è una sua copia, senza funzioni. */
+function fadeOut(ghost: HTMLElement) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const dim = document.createElement('div');
+  dim.className = 'sheet-dim sheet-dim-out fixed inset-0 z-40 pointer-events-none';
+  for (const el of ghost.querySelectorAll('[id], [name]')) {
+    el.removeAttribute('id');
+    el.removeAttribute('name');
+  }
+  ghost.classList.replace('sheet', 'sheet-out');
+  ghost.classList.add('z-50', 'pointer-events-none');
+  for (const el of [dim, ghost]) {
+    el.inert = true;
+    el.setAttribute('aria-hidden', 'true');
+    document.body.append(el);
+    setTimeout(() => el.remove(), 230);
+  }
 }
 
 /** Finestra modale basata su <dialog>: blocco del focus e tasto Esc sono gestiti dal browser. */
@@ -106,11 +122,16 @@ export function Dialog({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
     d.focus(); // il browser metterebbe il focus sul pulsante "Chiudi"
-    return () => d.close();
+    return () => {
+      const ghost = d.cloneNode(true) as HTMLElement;
+      d.close();
+      // In sviluppo React smonta e rimonta per prova: si anima solo se la finestra è sparita davvero.
+      queueMicrotask(() => d.isConnected || fadeOut(ghost));
+    };
   }, []);
 
   return (
@@ -124,19 +145,19 @@ export function Dialog({
       }}
       onMouseDown={(e) => e.target === ref.current && onClose()}
       className={cx(
-        'm-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-line bg-ink text-text shadow-2xl shadow-black/50 outline-none open:flex',
+        'sheet glass glass-dense fixed inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] overflow-hidden rounded-[30px] text-text outline-none open:flex max-sm:mb-3',
         width,
       )}
     >
       <div className="flex min-h-0 w-full flex-col">
-        <header className="flex items-center justify-between gap-4 py-3 pr-3 pl-5">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <IconButton label="Chiudi" onClick={onClose}>
+        <header className="flex items-center justify-between gap-4 pt-5 pr-4 pb-3 pl-6 sm:pl-7">
+          <h2 className="text-[22px] leading-tight font-semibold">{title}</h2>
+          <IconButton label="Chiudi" className="chip" onClick={onClose}>
             <X size={18} />
           </IconButton>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-5">{children}</div>
-        {footer && <footer className="flex justify-end gap-2 border-t border-line px-5 py-3">{footer}</footer>}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-6 sm:px-7">{children}</div>
+        {footer && <footer className="flex justify-end gap-2 border-t border-line px-5 py-4">{footer}</footer>}
       </div>
     </dialog>
   );
@@ -162,19 +183,23 @@ export function Switch({
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="flex w-full items-center justify-between gap-6 rounded-lg py-2 text-left disabled:opacity-50"
+      className="flex w-full items-center justify-between gap-6 rounded-2xl py-2.5 text-left disabled:opacity-50"
     >
       <span>
         <span className="block font-medium">{label}</span>
         {hint && <span className="block text-sm text-muted">{hint}</span>}
       </span>
-      <span
-        className={cx('relative h-6 w-10 shrink-0 rounded-full transition-colors', checked ? 'bg-text' : 'bg-line')}
-      >
+      <span className="relative h-7 w-[3.25rem] shrink-0 overflow-hidden rounded-full bg-fill-strong shadow-[inset_0_0_0_1px_rgb(255_255_255/0.18)]">
         <span
           className={cx(
-            'absolute top-1 left-1 size-4 rounded-full transition-transform',
-            checked ? 'translate-x-4 bg-ink' : 'bg-text',
+            'absolute inset-0 rounded-full bg-text transition-opacity duration-300',
+            checked ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+        <span
+          className={cx(
+            'absolute top-[3px] left-[3px] h-[22px] w-7 rounded-full shadow-md shadow-black/30 transition-[translate] duration-500 ease-bounce',
+            checked ? 'translate-x-[18px] bg-ink' : 'bg-text',
           )}
         />
       </span>

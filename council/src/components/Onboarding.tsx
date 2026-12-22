@@ -5,6 +5,7 @@ import { api, errorText } from '@/lib/api';
 import { PROVIDERS } from '@/lib/catalog';
 import type { User } from '@/lib/types';
 import { KeyField, KeysNotice } from './KeyField';
+import { Lights } from './Lights';
 import { Button, ErrorText, Logo } from './ui';
 
 export function Onboarding({ user, onUser }: { user: User; onUser: (u: User) => void }) {
@@ -23,14 +24,15 @@ export function Onboarding({ user, onUser }: { user: User; onUser: (u: User) => 
   }
 
   return (
-    <main className="mx-auto min-h-dvh max-w-3xl px-5 py-10 sm:py-16">
-      <Logo size={36} />
-      <h1 className="mt-5 text-[1.7rem] leading-tight font-semibold">Collega i due modelli</h1>
-      <p className="mt-2 max-w-prose text-muted">
+    <main className="mx-auto min-h-dvh max-w-3xl px-5 py-10 sm:py-20">
+      <Lights mood="idle" />
+      <Logo size={44} animate />
+      <h1 className="mt-6 text-[2.2rem] leading-tight font-semibold tracking-[-0.03em]">Collega i due modelli</h1>
+      <p className="mt-3 max-w-prose text-lg text-muted">
         Council fa discutere ChatGPT e Claude, quindi serve una chiave API per ciascuno.
       </p>
 
-      <div className="mt-8 grid gap-3 md:grid-cols-2">
+      <div className="mt-9 grid gap-4 md:grid-cols-2">
         {PROVIDERS.map((p) => (
           <KeyField key={p} provider={p} user={user} onUser={onUser} />
         ))}

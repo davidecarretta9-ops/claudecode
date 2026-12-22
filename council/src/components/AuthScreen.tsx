@@ -5,11 +5,9 @@ import { useState, type FormEvent } from 'react';
 import { api, errorText } from '@/lib/api';
 import { SOCIAL_NAME, SOCIAL_NOTICE, SOCIALS, type NoticeCode, type Social } from '@/lib/social';
 import { validateCredentials } from '@/lib/validation';
+import { Lights } from './Lights';
 import { SocialIcon } from './SocialIcon';
 import { Button, ErrorText, IconButton, Logo } from './ui';
-
-const field =
-  'h-11 w-full rounded-lg border border-line bg-side px-3 text-base placeholder:text-faint focus:border-faint aria-[invalid=true]:border-danger';
 
 export function AuthScreen({
   socials,
@@ -46,17 +44,18 @@ export function AuthScreen({
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center p-6">
-      <div className="w-full max-w-[22rem]">
-        <Logo size={52} animate />
-        <h1 className="mt-6 text-[1.7rem] leading-tight font-semibold">
+    <main className="grid min-h-dvh grid-cols-1 place-items-center p-4 py-8">
+      <Lights mood="door" />
+      <div className="glass glass-door w-full max-w-[25rem] animate-rise rounded-[32px] p-7 [animation-delay:250ms] sm:p-9">
+        <Logo size={40} />
+        <h1 className="mt-5 text-[1.9rem] leading-tight font-semibold tracking-[-0.025em]">
           {register ? 'Crea il tuo account' : 'Accedi a Council'}
         </h1>
         <p className="mt-2 text-muted">ChatGPT e Claude ne discutono tra loro, tu ricevi una risposta sola.</p>
 
-        <form onSubmit={submit} noValidate className="mt-8 space-y-4">
-          <div className="space-y-1.5">
-            <label htmlFor="email" className="text-sm font-medium">
+        <form onSubmit={submit} noValidate className="mt-7 space-y-4">
+          <div className="space-y-2">
+            <label htmlFor="email" className="block text-sm font-medium">
               Email
             </label>
             <input
@@ -64,7 +63,7 @@ export function AuthScreen({
               type="email"
               autoComplete="email"
               autoFocus
-              className={field}
+              className="field"
               placeholder="nome@esempio.it"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -74,8 +73,8 @@ export function AuthScreen({
             <ErrorText id="email-error">{errors.email}</ErrorText>
           </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor="password" className="text-sm font-medium">
+          <div className="space-y-2">
+            <label htmlFor="password" className="block text-sm font-medium">
               Password
             </label>
             <div className="relative">
@@ -83,7 +82,7 @@ export function AuthScreen({
                 id="password"
                 type={show ? 'text' : 'password'}
                 autoComplete={register ? 'new-password' : 'current-password'}
-                className={`${field} pr-11`}
+                className="field pr-12"
                 placeholder={register ? 'Almeno 8 caratteri' : ''}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -102,12 +101,12 @@ export function AuthScreen({
           </div>
 
           <ErrorText>{errors.form}</ErrorText>
-          <Button type="submit" variant="primary" className="h-11 w-full" disabled={busy}>
+          <Button type="submit" variant="primary" className="h-12 w-full" disabled={busy}>
             {busy ? 'Un momento…' : register ? 'Crea account' : 'Accedi'}
           </Button>
         </form>
 
-        <div className="my-6 flex items-center gap-3 text-sm text-faint">
+        <div className="my-5 flex items-center gap-3 text-sm text-muted">
           <span className="h-px flex-1 bg-line" />
           oppure
           <span className="h-px flex-1 bg-line" />
@@ -119,7 +118,7 @@ export function AuthScreen({
           ))}
         </div>
 
-        <p className="mt-8 text-muted">
+        <p className="mt-6 text-muted">
           {register ? 'Hai già un account?' : 'Non hai un account?'}{' '}
           <button
             type="button"
@@ -139,16 +138,16 @@ export function AuthScreen({
 
 /** È un link e non una chiamata in pagina: porta il browser sul sito di Google o GitHub. */
 function SocialButton({ social, enabled }: { social: Social; enabled: boolean }) {
-  const style = 'flex h-11 w-full items-center gap-3 rounded-lg border border-line px-3';
+  const style = 'chip flex h-12 w-full items-center gap-3 rounded-full px-4 whitespace-nowrap';
   const label = `Continua con ${SOCIAL_NAME[social]}`;
   return enabled ? (
-    <a href={`/api/auth/oauth/${social}`} className={`${style} font-medium transition-colors hover:bg-hover`}>
+    <a href={`/api/auth/oauth/${social}`} className={`${style} press font-medium`}>
       <SocialIcon social={social} /> {label}
     </a>
   ) : (
-    <button type="button" disabled className={`${style} text-muted`}>
-      <SocialIcon social={social} /> {label}
-      <span className="ml-auto rounded bg-hover px-2 py-0.5 text-sm">Da configurare</span>
+    <button type="button" disabled aria-label={`${label}, da configurare`} className={`${style} text-muted`}>
+      <SocialIcon social={social} /> {SOCIAL_NAME[social]}
+      <span className="ml-auto -mr-1.5 rounded-full bg-fill-strong px-2.5 py-1 text-[13px]">Da configurare</span>
     </button>
   );
 }
