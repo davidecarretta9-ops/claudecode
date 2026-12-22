@@ -16,11 +16,12 @@ import { useAttachments } from './useAttachments';
 import { useFollow } from './useFollow';
 
 /** Cosa farà il bot, in una frase. Le date usano il fuso del browser: solo dopo il caricamento. */
-export function botStatus(bot: BotSummary, demo: boolean): string {
+/** `free`: demo o abbonamenti, dove il limite di spesa non conta. */
+export function botStatus(bot: BotSummary, free: boolean): string {
   if (bot.doing) return bot.doing;
   if (bot.problem) return 'Fermo, serve il tuo intervento';
   if (!bot.active) return 'In pausa';
-  if (!demo && limitReached(bot)) return 'Limite di spesa raggiunto';
+  if (!free && limitReached(bot)) return 'Limite di spesa raggiunto';
   const reminder = bot.reminders[0]?.at;
   if (reminder && (bot.nextCheckAt === null || reminder < bot.nextCheckAt)) return `Promemoria ${whenLabel(reminder)}`;
   return bot.nextCheckAt === null ? 'Risponde quando gli scrivi' : `Controlla ${whenLabel(bot.nextCheckAt)}`;
@@ -103,7 +104,7 @@ export function BotRoom({
           <span className="min-w-0">
             <span className="block truncate leading-tight font-medium">{bot.name}</span>
             <span className={cx('block truncate text-[13px]', bot.problem ? 'text-danger' : 'text-muted')} aria-live="polite">
-              {mounted ? botStatus(bot, user.demo) : '\u00a0'}
+              {mounted ? botStatus(bot, user.demo || user.source === 'plan') : '\u00a0'}
             </span>
           </span>
           <SlidersHorizontal size={15} className="ml-1 shrink-0 text-faint" aria-label="Modifica bot" />
@@ -360,7 +361,7 @@ function Row({
               {KIND_LABEL[e.kind] && `${KIND_LABEL[e.kind]}, `}
               {whenLabel(e.createdAt)}
             </span>
-            {showMetrics && e.usage && <span>{e.demo ? 'demo, nessun costo' : `circa ${formatCost(e.cost ?? 0)}`}</span>}
+            {showMetrics && e.usage && <span>{e.demo ? 'demo, nessun costo' : e.plan ? 'con l’abbonamento' : `circa ${formatCost(e.cost ?? 0)}`}</span>}
           </p>
         )}
       </div>

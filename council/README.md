@@ -14,23 +14,48 @@ npm run dev
 
 Apri <http://localhost:3000>, crea un account e scegli:
 
-- **modalità demo**, per vedere il flusso senza chiavi e senza costi;
-- **le tue chiavi API**, per risposte vere.
+- **i tuoi abbonamenti** ChatGPT e Claude, per risposte vere comprese nel tuo piano;
+- **modalità demo**, per vedere il flusso con risposte simulate.
 
 Per l'uso quotidiano è più veloce la versione ottimizzata: `npm run build`, poi `npm start`.
 
-`npm install` scarica circa 800 MB: sono i programmi di Claude Agent e Codex. Se non ti serve la modalità Code usa `npm install --omit=optional`.
+`npm install` scarica circa 800 MB: sono i programmi di Claude Agent e Codex. Servono per gli abbonamenti e per la modalità Code. Se usi solo le chiavi API in Chat e con i bot, basta `npm install --omit=optional`.
 
 L'avviso `SQLite is an experimental feature` che compare nel terminale è innocuo.
 
-## Inserire le chiavi
+## Usare i tuoi abbonamenti
+
+Chat, bot e Code usano i tuoi abbonamenti ChatGPT e Claude, senza chiavi API. L'accesso si fa una volta sola, nel terminale, dalla cartella `council`:
+
+```bash
+npx @anthropic-ai/claude-code auth login   # Claude
+npx codex login                            # ChatGPT
+```
+
+Si apre il browser: entra con il tuo account. Poi torna in Council: la schermata iniziale e **Impostazioni** mostrano se è tutto collegato. Se usi già Claude Code o Codex su questo computer, probabilmente lo è già.
+
+Come funziona: Council avvia sul tuo computer i programmi ufficiali Claude Code e Codex, con l'accesso che hai fatto tu. Non vede le password e non salva i tuoi accessi. In Chat e con i bot i programmi non possono toccare i tuoi file.
+
+Da sapere:
+
+- **Limiti:** valgono quelli dei tuoi abbonamenti. Una domanda fa lavorare i modelli da 4 a 8 volte, quindi il limite arriva prima che in una chat normale. Se lo raggiungi, Council te lo dice e non passa mai da solo alle chiavi API. Se sui siti di Claude o ChatGPT hai attivato l'uso extra a pagamento, oltre il limite paghi quello.
+- **ChatGPT** consegna ogni risposta tutta insieme, non parola per parola.
+- **Audio e video:** la voce non si può trascrivere, serve la chiave API di OpenAI. Di un video restano i fotogrammi.
+- **PDF:** Claude vede il documento intero, ChatGPT solo il testo.
+- **Chi può usarli:** solo il proprietario di Council, cioè il primo account creato (si cambia con `COUNCIL_OWNER`). Gli abbonamenti sono personali: gli altri account usano le proprie chiavi API.
+- **Regole:** Anthropic vieta alle app di gestire l'accesso Claude dei propri utenti, e permette di entrare con il proprio abbonamento nel suo programma ufficiale. Council usa questa seconda strada, solo per te. Le regole però non parlano di un caso come questo e possono cambiare: controllale su <https://code.claude.com/docs/en/legal-and-compliance>.
+- **Privacy:** valgono le impostazioni dei tuoi account ChatGPT e Claude, anche sull'uso delle conversazioni per migliorare i modelli.
+
+## In alternativa, le chiavi API
+
+Da **Impostazioni → Come usare ChatGPT e Claude** scegli **Chiavi API**. Si paga a consumo.
 
 1. **OpenAI:** crea una chiave su <https://platform.openai.com/api-keys>. Inizia con `sk-`.
 2. **Anthropic:** crea una chiave su <https://platform.claude.com/settings/keys>. Inizia con `sk-ant-`.
-3. Incollale nella schermata iniziale, oppure in **Impostazioni**, e premi **Verifica e collega**.
+3. Incollale lì e premi **Verifica e collega**.
 4. Se eri in modalità demo, disattivala dalle impostazioni.
 
-ChatGPT Plus e Claude Pro **non** includono le API (fa eccezione [Code nel cloud](#nel-cloud), che usa proprio gli abbonamenti): serve un credito separato su entrambi i siti. Conviene impostare un limite di spesa mensile per ciascuno.
+ChatGPT Plus e Claude Pro **non** includono le API: serve un credito separato su entrambi i siti. Conviene impostare un limite di spesa mensile per ciascuno.
 
 ## Accesso con Google e GitHub
 
@@ -78,7 +103,7 @@ Con **+** accanto al campo di testo alleghi immagini, audio, video e file. Puoi 
 | Cosa | Cosa ricevono i modelli | Limite |
 |---|---|---|
 | Immagini | l'immagine, rimpicciolita se è molto grande | 20 MB |
-| PDF | il documento intero, figure comprese | 20 MB |
+| PDF | il documento intero, figure comprese (con gli abbonamenti ChatGPT legge solo il testo) | 20 MB |
 | Word, Excel, PowerPoint, LibreOffice | solo il testo, senza figure e grafici | 20 MB |
 | Testo, CSV, codice | il testo | 20 MB |
 | Audio | la trascrizione | 60 minuti, 500 MB |
@@ -86,9 +111,9 @@ Con **+** accanto al campo di testo alleghi immagini, audio, video e file. Puoi 
 
 - Al massimo 10 allegati per messaggio. Se un testo supera i 300.000 caratteri, i modelli leggono solo la prima parte.
 - Un clic su un allegato già inviato mostra ciò che i modelli hanno ricevuto.
-- **Audio e video hanno bisogno della chiave di OpenAI**, che fa la trascrizione: circa 0,27 $ per un'ora (0,0045 $ al minuto). Senza, di un video restano solo i fotogrammi. I suoni e la musica non vengono descritti.
+- **Per la voce di audio e video serve una chiave API di OpenAI**, che fa la trascrizione. Con gli abbonamenti non è disponibile. Costa circa 0,27 $ per un'ora (0,0045 $ al minuto). Senza, di un video restano solo i fotogrammi. I suoni e la musica non vengono descritti.
 - La registrazione completa non viene salvata: il browser ne ricava voce e fotogrammi e invia solo quelli. Se il browser non sa aprire un formato, te lo dice: MP3 e MP4 vanno quasi sempre bene.
-- In una sessione gli allegati restano disponibili anche per le domande successive, e ogni volta si pagano come testo in ingresso. Se diventano troppi, dei più vecchi resta solo il nome. I bot rivedono quelli degli ultimi 10 messaggi, non durante i controlli automatici.
+- In una sessione gli allegati restano disponibili anche per le domande successive, e ogni volta contano come testo in ingresso. Se diventano troppi, dei più vecchi resta solo il nome. I bot rivedono quelli degli ultimi 10 messaggi, non durante i controlli automatici.
 - In Code gli agenti ricevono una copia dei file in una cartella temporanea e possono metterli nel progetto. Dei video ricevono solo fotogrammi e trascrizione.
 - Gli allegati stanno in `data/files` e si eliminano insieme alla conversazione. Ogni account ha 5 GB.
 
@@ -100,7 +125,7 @@ Un bot è un assistente che lavora in background e ti scrive per primo. Premi **
 - **Promemoria:** scrivigli “ricordami venerdì alle 9 di chiamare Anna”.
 - **Appunti:** si segna ciò che serve ricordare. Li leggi e li correggi da **Modifica bot**.
 - **Notifiche:** arrivano dal browser se Council è aperto in un'altra scheda o finestra.
-- **Chi lo guida:** **Insieme**, **ChatGPT** o **Claude**. Si cambia quando vuoi da **Modifica bot**. A un bot con un modello solo basta la chiave di quel modello.
+- **Chi lo guida:** **Insieme**, **ChatGPT** o **Claude**. Si cambia quando vuoi da **Modifica bot**. A un bot con un modello solo basta un accesso.
 
 **Insieme** funziona così:
 
@@ -116,8 +141,9 @@ Da sapere:
 
 - Lavora solo mentre il server di Council è acceso. Al riavvio recupera l'ultimo controllo saltato e i promemoria scaduti.
 - Non può leggere email o calendario, né fare acquisti: cerca sul web, legge ciò che gli alleghi e scrive messaggi.
-- Ogni controllo usa il tuo credito API. Ogni bot ha un limite di spesa mensile, 5 $ se non lo cambi. È calcolato sui prezzi di listino e non conta gli interventi interrotti o falliti, quindi imposta un limite anche sui siti di OpenAI e Anthropic.
-- Se la chiave o il credito non funzionano, il bot si mette in pausa e te lo dice.
+- Ogni controllo consuma un po' del limite dei tuoi abbonamenti: con più bot, meglio pochi controlli al giorno.
+- Con le chiavi API ogni controllo usa il tuo credito. Ogni bot ha un limite di spesa mensile, 5 $ se non lo cambi. È calcolato sui prezzi di listino e non conta gli interventi interrotti o falliti, quindi imposta un limite anche sui siti di OpenAI e Anthropic.
+- Se l'accesso, la chiave o il credito non funzionano, il bot si mette in pausa e te lo dice.
 
 ## Code
 
@@ -158,9 +184,9 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 Da sapere:
 
 - **Usa Git nella cartella**, oppure fanne una copia: senza, le modifiche non si possono annullare. Con Git, il pulsante in alto a destra mostra tutto ciò che è cambiato.
-- **Costi:** sul computer usa il credito API, non gli abbonamenti ChatGPT o Claude. Un lavoro lungo fa molti passaggi e costa più di una domanda. Non c'è un limite di spesa in Council: impostalo sui siti di OpenAI e Anthropic.
+- **Consumi:** un lavoro lungo fa molti passaggi e consuma il limite degli abbonamenti più di una domanda. Con le chiavi API si paga a consumo, e in Council non c'è un limite di spesa: impostalo sui siti di OpenAI e Anthropic.
 - **Chi può usarla:** solo il primo account creato e solo da `http://localhost`. Si cambia con `COUNCIL_OWNER` e `COUNCIL_CODE` (vedi `.env.example`).
-- **Protezioni:** i comandi non possono scrivere fuori dalla cartella (tranne nelle cartelle temporanee) e non vedono le chiavi API, i dati di Council e le cartelle più comuni con password (`.ssh`, `.aws`…). Possono però leggere altri file del computer. È una protezione in più, non una garanzia: non usarla su progetti di cui non ti fidi.
+- **Protezioni:** i comandi non possono scrivere fuori dalla cartella (tranne nelle cartelle temporanee) e non vedono le chiavi API, i tuoi accessi a Claude e ChatGPT, i dati di Council e le cartelle più comuni con password (`.ssh`, `.aws`…). Possono però leggere altri file del computer. È una protezione in più, non una garanzia: non usarla su progetti di cui non ti fidi.
 - **Su Linux** Claude Agent può isolare i comandi solo se installi `bubblewrap` e `socat`. Senza, chiede il permesso per ognuno. Su macOS non serve nulla.
 - Legge `CLAUDE.md` (Claude) e `AGENTS.md` (Codex) della cartella. Non usa le tue impostazioni personali di Claude Code o Codex, né le loro estensioni.
 - Fino a 3 lavori insieme, mai due nella stessa cartella. Se chiudi la pagina continuano; se spegni il server si fermano.
@@ -168,7 +194,7 @@ Da sapere:
 
 ### Nel cloud
 
-Claude e Codex lavorano nei loro ambienti online su un repository GitHub. Usano i tuoi **abbonamenti** Claude e ChatGPT, non le chiavi API. Si collega tutto una volta sola, da **Impostazioni → Code nel cloud**:
+Claude e Codex lavorano nei loro ambienti online su un repository GitHub. Usano sempre i tuoi **abbonamenti** Claude e ChatGPT. Si collega tutto una volta sola, da **Impostazioni → Code nel cloud**:
 
 1. **GitHub:** crea un token dal link già pronto, scegli i repository e incollalo.
 2. **Claude:** su <https://claude.ai/code/routines> crea un'attività con le istruzioni che copi da Council, i tuoi repository e il trigger **API**. Poi incolla in Council l'indirizzo e il token.
@@ -202,8 +228,8 @@ Premi la tavolozza in basso nella barra laterale. Ogni scelta si vede e si salva
 ## Come funziona
 
 ```
-Browser ──► server Next.js ──► OpenAI (Responses API)
-        ◄── (streaming)    ──► Anthropic (Messages API)
+Browser ──► server Next.js ──► Codex e Claude Code, con i tuoi abbonamenti
+        ◄── (streaming)    ──► oppure le API di OpenAI e Anthropic, con le tue chiavi
                   │
                   └── data/council.db (SQLite)
 ```
@@ -224,7 +250,7 @@ La discussione gira sul server: se chiudi la pagina continua, e quando torni la 
 **Se qualcosa va storto**
 
 - Un modello non risponde (timeout, troppe richieste, guasto): si prosegue con l'altro e un avviso lo dichiara.
-- Problema che puoi risolvere solo tu (chiave, credito, modello non disponibile): la discussione si ferma subito, per non spendere altri token.
+- Problema che puoi risolvere solo tu (accesso, chiave, credito, modello non disponibile): la discussione si ferma subito, per non spendere altri token.
 
 ### Cartelle
 
@@ -239,6 +265,7 @@ src/
     bots.ts        orari, limiti e formato delle risposte dei bot
     code.ts        stato e permessi della modalità Code
     split.ts       come si dividono un lavoro
+    plan.ts        uso con gli abbonamenti
     cloud.ts       cosa serve per lavorare nel cloud
     look.ts        ambienti e colori scelti dall'utente
   instrumentation.ts   avvia la sveglia dei bot insieme al server
@@ -246,6 +273,8 @@ src/
     council.ts     regia della discussione
     prompts.ts     istruzioni date ai modelli
     providers.ts   chiamate a OpenAI e Anthropic
+    plan-callers.ts   chat e bot con gli abbonamenti
+    plan-programs.ts  avvia Claude Code e Codex, controlla gli accessi
     demo.ts        discussione simulata
     runs.ts        discussioni in corso
     bots.ts        lavoro dei bot e sveglia
@@ -293,11 +322,12 @@ I modelli Claude attuali non accettano più un numero fisso di token di ragionam
 - Le password sono salvate come hash (scrypt), le chiavi API e i token di GitHub e dell'attività di Claude cifrati (AES-256-GCM).
 - La chiave di cifratura è in `data/secret.key`, oppure in `COUNCIL_SECRET`. Se la perdi, basta reinserire le chiavi API.
 - La cartella `data/` contiene tutto: fanne una copia e non pubblicarla. È già esclusa da Git.
-- A OpenAI si chiede di non conservare le conversazioni (`store: false`). Claude Opus 5.6 e Fable 5.2 richiedono che Anthropic conservi i dati per 30 giorni.
+- Con le chiavi API, a OpenAI si chiede di non conservare le conversazioni (`store: false`). Claude Opus 5.6 e Fable 5.2 richiedono che Anthropic conservi i dati per 30 giorni.
 - Se i filtri di sicurezza di un modello Claude bloccano una domanda, Anthropic può far rispondere un altro suo modello. In quel caso la tavola rotonda mostra il nome di quello che ha risposto.
 
 ## Pubblicarla online
 
+- Imposta `COUNCIL_PLAN=off`: gli abbonamenti sono per uso personale, sul tuo computer.
 - La modalità Code resta spenta: lavorerebbe sui file del server. Lasciala così.
 - Serve un server sempre acceso con disco permanente e **un solo processo**: un VPS, oppure un contenitore con un volume. Le piattaforme serverless come Vercel non vanno bene senza sostituire SQLite e `runs.ts`.
 - Usa HTTPS e imposta `COUNCIL_SECRET` (vedi `.env.example`).
@@ -311,7 +341,7 @@ I modelli Claude attuali non accettano più un numero fisso di token di ragionam
 - I costi sono stime. Non considerano i prezzi maggiorati che alcuni modelli applicano ai testi molto lunghi.
 - Di audio e video i modelli conoscono solo la trascrizione e alcuni fotogrammi.
 - La modalità Code non è provata su Windows.
-- Code nel cloud è stato provato con servizi simulati, non ancora con account veri.
+- L'uso con gli abbonamenti e Code nel cloud sono stati provati con servizi simulati, non ancora con account veri.
 
 ## Controlli
 
@@ -320,4 +350,4 @@ npm test            # motore, bot, codice, provider, accessi, errori, cifratura
 npm run typecheck
 ```
 
-I test non usano chiavi reali e non spendono credito.
+I test non usano chiavi o accessi reali e non spendono nulla.

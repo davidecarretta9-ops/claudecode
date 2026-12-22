@@ -36,7 +36,7 @@ export type BotCaller = (req: BotCall) => Promise<BotCallResult>;
 
 const maxTokens = (e: Effort) => (isDeep(e) ? 64_000 : 16_000);
 // Tetto alle ricerche di un singolo lavoro: tiene prevedibile il costo.
-const MAX_SEARCHES = 5;
+export const MAX_SEARCHES = 5;
 
 class Sources {
   private readonly found = new Map<string, Source>();

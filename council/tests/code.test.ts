@@ -167,7 +167,8 @@ describe('server', () => {
   it('passa agli agenti solo le variabili necessarie', async () => {
     vi.stubEnv('GOOGLE_CLIENT_SECRET', 'segreto');
     vi.stubEnv('COUNCIL_SECRET', 'segreto');
-    const { agentEnv, bareCommand } = await import('@/server/code-agents');
+    const { agentEnv } = await import('@/server/agent-env');
+    const { bareCommand } = await import('@/server/code-agents');
     const env = agentEnv({ ANTHROPIC_API_KEY: 'chiave' });
     expect(env.PATH).toBe(process.env.PATH);
     expect(env.ANTHROPIC_API_KEY).toBe('chiave');

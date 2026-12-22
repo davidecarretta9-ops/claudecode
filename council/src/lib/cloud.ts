@@ -1,6 +1,7 @@
 // Lavoro nel cloud: gli agenti lavorano su un repository GitHub, con gli abbonamenti Claude e ChatGPT.
 
 import type { CodeConfig } from './code';
+import type { PlanState } from './plan';
 import type { KeyInfo, Provider } from './types';
 
 /** Cosa è collegato. I segreti restano sul server. */
@@ -9,20 +10,18 @@ export interface CloudLinks {
   /** L'attività su claude.ai che Council può avviare. */
   claude: KeyInfo | null;
   /** Codex usa l'accesso fatto sul computer: Council non lo vede e non lo salva. */
-  codex: 'chatgpt' | 'other' | 'none' | 'missing';
+  codex: PlanState;
 }
 
 /** Cosa si può collegare incollando qualcosa. */
 export type CloudKey = 'github' | 'claude-cloud';
-
-export const CODEX_LOGIN = 'npx codex login';
 
 /** Cosa manca per lavorare nel cloud con questi agenti. */
 export function missingLinks(links: CloudLinks, team: Provider[]): string[] {
   return [
     ...(links.github ? [] : ['GitHub']),
     ...(team.includes('anthropic') && !links.claude ? ['Claude'] : []),
-    ...(team.includes('openai') && links.codex !== 'chatgpt' ? ['ChatGPT'] : []),
+    ...(team.includes('openai') && links.codex !== 'ready' ? ['ChatGPT'] : []),
   ];
 }
 

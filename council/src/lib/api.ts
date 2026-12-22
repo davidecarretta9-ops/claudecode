@@ -2,6 +2,7 @@ import type { Attachment } from './attachments';
 import type { BotConfig, BotEntry, BotSummary } from './bots';
 import type { CloudKey, CloudLinks } from './cloud';
 import type { CodeConfig, CodeSessionSummary, CodeTask } from './code';
+import type { PlanLinks } from './plan';
 import type { Social } from './social';
 import type { ChatSummary, Provider, SessionConfig, Turn, User } from './types';
 
@@ -53,11 +54,12 @@ export const api = {
   logout: () => call('POST', '/auth/logout'),
   unlinkSocial: (p: Social) => call<UserRes>('DELETE', `/auth/oauth/${p}`),
   /** `keepalive`: arriva al server anche se la pagina si sta chiudendo. */
-  updateMe: (patch: Partial<Pick<User, 'demo' | 'onboarded' | 'showMetrics' | 'look'>>) =>
+  updateMe: (patch: Partial<Pick<User, 'demo' | 'onboarded' | 'showMetrics' | 'look' | 'source'>>) =>
     call<UserRes>('PATCH', '/me', patch, true),
   saveKey: (p: Provider, key: string) => call<UserRes>('PUT', `/keys/${p}`, { key }),
   checkKey: (p: Provider) => call('POST', `/keys/${p}`),
   removeKey: (p: Provider) => call<UserRes>('DELETE', `/keys/${p}`),
+  plan: () => call<{ links: PlanLinks }>('GET', '/plan'),
   createChat: (config: SessionConfig, question: string, files: string[]) =>
     call<{ chat: ChatSummary; turn: Turn }>('POST', '/chats', { config, question, files }),
   chat: (id: string) => call<{ chat: ChatSummary; turns: Turn[] }>('GET', `/chats/${id}`),

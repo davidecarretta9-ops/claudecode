@@ -8,7 +8,7 @@ import type { CloudKey } from '@/lib/cloud';
 import { closeTask, type CodeSession, type CodeTask } from '@/lib/code';
 import { DEFAULT_LOOK, parseLook } from '@/lib/look';
 import type { Social } from '@/lib/social';
-import type { ChatSummary, KeyInfo, Provider, SessionConfig, Turn, User } from '@/lib/types';
+import type { ChatSummary, KeyInfo, Provider, SessionConfig, Source, Turn, User } from '@/lib/types';
 
 export const dataDir = () => path.resolve(/* turbopackIgnore: true */ process.env.COUNCIL_DATA_DIR || 'data');
 
@@ -111,10 +111,9 @@ function db(): DatabaseSync {
     CREATE INDEX IF NOT EXISTS files_user ON files(user_id);
     CREATE INDEX IF NOT EXISTS files_owner ON files(owner);
   `);
-  // Colonna aggiunta dopo: chi aveva già Council la riceve al primo avvio.
-  if (!d.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'look')) {
-    d.exec('ALTER TABLE users ADD COLUMN look TEXT');
-  }
+  // Colonne aggiunte dopo: chi aveva già Council le riceve al primo avvio.
+  const columns = d.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  for (const name of ['look', 'source']) if (!columns.includes(name)) d.exec(`ALTER TABLE users ADD COLUMN ${name} TEXT`);
   g.__councilDb = d;
   return d;
 }
@@ -151,27 +150,40 @@ export function ownerId(): string | null {
   return r ? String(r.id) : null;
 }
 
+/** Il proprietario: il primo account, oppure quello indicato in COUNCIL_OWNER. */
+export function isOwner(userId: string): boolean {
+  const chosen = process.env.COUNCIL_OWNER?.trim().toLowerCase();
+  return (chosen ? findCredentials(chosen)?.id : ownerId()) === userId;
+}
+
+/** Gli abbonamenti valgono per chi li ha: gli altri account di Council usano le proprie chiavi. */
+const canPlan = (userId: string) => process.env.COUNCIL_PLAN?.trim().toLowerCase() !== 'off' && isOwner(userId);
+
 export function getUser(id: string): User | null {
   const r = one('SELECT * FROM users WHERE id = ?', id);
   if (!r) return null;
   const keys: Record<Provider, KeyInfo | null> = { openai: null, anthropic: null };
   for (const p of Object.keys(keys) as Provider[]) keys[p] = getKeyInfo(id, p);
+  const plan = canPlan(id);
   return {
     email: String(r.email),
     demo: !!r.demo,
     onboarded: !!r.onboarded,
     showMetrics: !!r.show_metrics,
     look: (r.look && parseLook(JSON.parse(String(r.look)))) || DEFAULT_LOOK,
+    source: plan && r.source !== 'api' ? 'plan' : 'api',
+    canPlan: plan,
     keys,
     hasPassword: r.password_hash !== '',
     socials: all('SELECT provider FROM identities WHERE user_id = ?', id).map((i) => i.provider as Social),
   };
 }
 
-export function updateUser(id: string, patch: Partial<Pick<User, 'demo' | 'onboarded' | 'showMetrics' | 'look'>>) {
+export function updateUser(id: string, patch: Partial<Pick<User, 'demo' | 'onboarded' | 'showMetrics' | 'look'>> & { source?: Source }) {
   if (patch.demo !== undefined) run('UPDATE users SET demo = ? WHERE id = ?', +patch.demo, id);
   if (patch.onboarded !== undefined) run('UPDATE users SET onboarded = ? WHERE id = ?', +patch.onboarded, id);
   if (patch.showMetrics !== undefined) run('UPDATE users SET show_metrics = ? WHERE id = ?', +patch.showMetrics, id);
+  if (patch.source) run('UPDATE users SET source = ? WHERE id = ?', patch.source, id);
   if (patch.look) run('UPDATE users SET look = ? WHERE id = ?', JSON.stringify(patch.look), id);
 }
 
@@ -390,6 +402,8 @@ export function markRead(botId: string) {
 /** Ciò che serve all'agente per riprendere il discorso. Non esce dal server. */
 export interface AgentMemory {
   id: string;
+  /** Nata con l'abbonamento: chi usa le chiavi API non può riprenderla, e viceversa. */
+  plan?: boolean;
   /** Token già conteggiati: Codex comunica sempre il totale della conversazione. */
   counted?: { input: number; cacheRead: number; cacheWrite: number; output: number };
 }

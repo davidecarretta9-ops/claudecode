@@ -104,6 +104,7 @@ export function ModelFields<E extends CodeEffort>({
   efforts,
   onChange,
   stacked,
+  prices = true,
 }: {
   provider: Provider;
   model: string;
@@ -112,15 +113,17 @@ export function ModelFields<E extends CodeEffort>({
   onChange: (patch: { model?: string; effort?: E }) => void;
   /** Uno sotto l'altro anche su schermi larghi. */
   stacked?: boolean;
+  /** Con gli abbonamenti non si paga a consumo: i prezzi non servono. */
+  prices?: boolean;
 }) {
   return (
     <div className={cx('grid gap-3', !stacked && 'sm:grid-cols-2')}>
       <label className="block space-y-1.5">
-        <span className="block text-sm text-muted">Modello (prezzo di entrata / uscita)</span>
+        <span className="block text-sm text-muted">{prices ? 'Modello (prezzo di entrata / uscita)' : 'Modello'}</span>
         <select value={model} onChange={(e) => onChange({ model: e.target.value })} className="field">
           {MODELS[provider].map((m) => (
             <option key={m.id} value={m.id}>
-              {m.name} ({m.price.input.toLocaleString('it-IT')} / {m.price.output.toLocaleString('it-IT')} $)
+              {m.name + (prices ? ` (${m.price.input.toLocaleString('it-IT')} / ${m.price.output.toLocaleString('it-IT')} $)` : '')}
             </option>
           ))}
         </select>

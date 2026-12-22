@@ -1,17 +1,14 @@
-import type { ThreadEvent } from '@openai/codex-sdk';
-import { execFile, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import path from 'node:path';
-import { createInterface } from 'node:readline';
-import { CODEX_LOGIN, type CloudLinks } from '@/lib/cloud';
+import type { CloudLinks } from '@/lib/cloud';
 import type { CodeItem } from '@/lib/code';
 import type { ErrorCode, Provider } from '@/lib/types';
-import { agentEnv, agentHome, codexItem } from './code-agents';
+import { agentHome } from './agent-env';
+import { codexItem } from './code-agents';
 import { getKeyInfo } from './db';
 import { sleep } from './demo';
 import { CouncilError } from './errors';
 import { branchHead, GithubError } from './github';
 import { HttpError } from './http';
+import { codexEvents, codexLogin, planError } from './plan-programs';
 
 // Le due strade ufficiali per usare gli abbonamenti da un'altra app:
 // - Claude: un'attività creata dall'utente su claude.ai, che si avvia con il suo token. Non restituisce
@@ -114,79 +111,25 @@ export async function claudeCloud(
 
 // ---------- Codex ----------
 
-const codexFile = () =>
-  process.env.COUNCIL_CODEX || path.join(/* turbopackIgnore: true */ process.cwd(), 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
-/** Senza chiavi API: vale solo l'accesso ChatGPT dell'utente, che resta nella cartella di Codex. */
-const codexEnv = () => agentEnv(process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {}) as NodeJS.ProcessEnv;
-
-export async function codexLogin(): Promise<CloudLinks['codex']> {
-  if (!existsSync(codexFile())) return 'missing';
-  return new Promise((resolve) => {
-    execFile(process.execPath, [codexFile(), 'login', 'status'], { env: codexEnv(), timeout: 15_000 }, (error, out, err) => {
-      const text = `${out}\n${err}`;
-      resolve(/logged in using chatgpt/i.test(text) ? 'chatgpt' : !error && /logged in/i.test(text) ? 'other' : 'none');
-    });
-  });
-}
-
 function codexProblem(message: string): CouncilError {
-  console.error(message);
-  if (/sign in|not logged in|log in|\b401\b|unauthorized/i.test(message)) {
-    return problem('openai', 'invalid_key', `Codex non è collegato a ChatGPT. Dalla cartella di Council esegui ${CODEX_LOGIN}, poi riprova.`);
-  }
-  if (/usage limit|rate.?limit|\b429\b|quota/i.test(message)) {
-    return problem('openai', 'rate_limit', 'Hai raggiunto il limite di utilizzo di Codex del tuo abbonamento ChatGPT.');
-  }
-  if (/environment/i.test(message)) {
+  if (/environment/i.test(message) && !/sign in|log in|limit/i.test(message)) {
     return problem('openai', 'bad_request', `Codex non trova l’ambiente cloud. Controlla il codice nelle opzioni della sessione. (${message.slice(0, 200)})`);
   }
-  if (/connect|network|timed? ?out|stream disconnected/i.test(message)) return problem('openai', 'network', 'Connessione con Codex non riuscita.');
-  return problem('openai', 'internal', `Codex si è fermato: ${message.slice(0, 300) || 'errore imprevisto'}`);
+  return planError('openai', message);
 }
 
 /** Avvia Codex nel cloud e ne segue il lavoro. Restituisce l'ultima risposta, con l'identificativo del passaggio che la contiene. */
 export async function codexCloud({ prompt, signal, show }: CloudCall, env?: string): Promise<{ id: string; text: string }> {
-  if (!existsSync(codexFile())) {
-    throw problem('openai', 'internal', 'Il programma di Codex non è installato. Esegui `npm install` nella cartella di Council e riavvia.');
-  }
   signal.throwIfAborted();
   show({ id: 'cloud', status: 'done', kind: 'look', text: 'Lavora nel cloud di Codex', url: 'https://chatgpt.com/codex' });
-  const args = [codexFile(), 'exec', '--cloud', ...(env ? ['--env', env] : []), '--skip-git-repo-check', '--json', '-'];
-  // In una cartella vuota: nel cloud i file arrivano da GitHub, non dal computer.
-  const child = spawn(process.execPath, args, { cwd: agentHome('cloud'), env: codexEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
-  let stderr = '';
+  const late = AbortSignal.timeout(MAX_WAIT());
   let failure = '';
   let last = { id: 'reply', text: '' };
   let finished = false;
-  let late = false;
-  child.stderr.on('data', (d) => (stderr = (stderr + d).slice(-2000)));
-  child.stdin.on('error', () => {}); // si è chiuso prima di leggere: il motivo arriva da stderr
-  const closed = new Promise<void>((resolve) => {
-    child.once('error', (e) => {
-      failure ||= e.message;
-      resolve();
-    });
-    child.once('close', () => resolve());
-  });
-  // Prima un invito a fermarsi, che dà a Codex il tempo di avvisare il cloud.
-  const stop = () => {
-    child.kill('SIGINT');
-    setTimeout(() => child.kill('SIGKILL'), 5000).unref();
-  };
-  signal.addEventListener('abort', stop, { once: true });
-  const timer = setTimeout(() => {
-    late = true;
-    stop();
-  }, MAX_WAIT());
   try {
-    child.stdin.end(prompt);
-    for await (const line of createInterface({ input: child.stdout })) {
-      let ev: ThreadEvent;
-      try {
-        ev = JSON.parse(line);
-      } catch {
-        continue; // un avviso, non un evento
-      }
+    const args = ['--cloud', ...(env ? ['--env', env] : []), '--skip-git-repo-check', '--json', '-'];
+    // In una cartella vuota: nel cloud i file arrivano da GitHub, non dal computer.
+    for await (const ev of codexEvents(args, prompt, agentHome('cloud'), AbortSignal.any([signal, late]))) {
       if (ev.type === 'item.started' || ev.type === 'item.updated' || ev.type === 'item.completed') {
         const item = codexItem('/', ev.item, ev.type === 'item.completed');
         if (item) show(item);
@@ -195,15 +138,16 @@ export async function codexCloud({ prompt, signal, show }: CloudCall, env?: stri
       else if (ev.type === 'turn.failed') failure = ev.error.message;
       else if (ev.type === 'error') failure = ev.message;
     }
-    await closed;
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener('abort', stop);
+  } catch (e) {
+    signal.throwIfAborted();
+    if (late.aborted) {
+      throw problem('openai', 'timeout', 'Codex non ha consegnato il lavoro in tempo. Aprilo su chatgpt.com/codex per vedere cosa è successo.');
+    }
+    if (e instanceof CouncilError) throw e;
+    failure ||= e instanceof Error ? e.message : '';
   }
-  signal.throwIfAborted();
-  if (late) throw problem('openai', 'timeout', 'Codex non ha consegnato il lavoro in tempo. Aprilo su chatgpt.com/codex per vedere cosa è successo.');
-  if (!finished) throw codexProblem(failure || stderr.trim());
-  return last;
+  if (finished) return last;
+  throw codexProblem(failure);
 }
 
 export async function cloudLinks(userId: string): Promise<CloudLinks> {

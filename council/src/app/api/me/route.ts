@@ -15,6 +15,11 @@ export const PATCH = authed(async (req, userId) => {
     look = parseLook(data.look) ?? undefined;
     if (!look) throw new HttpError(400, 'Aspetto non valido.');
   }
-  updateUser(userId, { ...patch, look });
+  const { source } = data;
+  if (source !== undefined && source !== 'api' && source !== 'plan') throw new HttpError(400, 'Richiesta non valida.');
+  if (source === 'plan' && !getUser(userId)?.canPlan) {
+    throw new HttpError(403, 'Su questo server gli abbonamenti li può usare solo il proprietario di Council.');
+  }
+  updateUser(userId, { ...patch, look, source });
   return Response.json({ user: getUser(userId) });
 });

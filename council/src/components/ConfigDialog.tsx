@@ -1,8 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { COMPANY_NAME, effortsFor, fitEffort, MODELS, MODES, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
+import { effortsFor, fitEffort, MODELS, MODES, PROVIDER_NAME } from '@/lib/catalog';
 import type { Effort, Provider, SessionConfig, User } from '@/lib/types';
+import { MissingNotice } from './Access';
 import { EffortSelect, Group, Option, Segmented } from './form';
 import { Button, Dialog, Mark } from './ui';
 
@@ -23,7 +24,7 @@ export function ConfigDialog({
 }) {
   const [config, setConfig] = useState(initial);
   const set = (patch: Partial<SessionConfig>) => setConfig((c) => ({ ...c, ...patch }));
-  const missing = user.demo ? [] : PROVIDERS.filter((p) => !user.keys[p]);
+  const plan = user.source === 'plan';
 
   return (
     <Dialog
@@ -42,16 +43,12 @@ export function ConfigDialog({
       }
     >
       {editing && <p className="mb-4 text-muted">Le modifiche valgono dalla prossima domanda.</p>}
-      {missing.length > 0 && (
-        <p className="mb-4 rounded-2xl bg-fill-strong px-4 py-3 text-[15px]">
-          Manca la chiave API di {missing.map((p) => COMPANY_NAME[p]).join(' e ')}: aggiungila dalle impostazioni prima
-          di inviare una domanda.
-        </p>
-      )}
+      <MissingNotice user={user} className="mb-4" />
 
       <div className="grid gap-x-8 gap-y-7 md:grid-cols-2">
         <ProviderColumn
           provider="openai"
+          prices={!plan}
           model={config.openaiModel}
           effort={config.openaiEffort}
           onModel={(openaiModel) =>
@@ -61,6 +58,7 @@ export function ConfigDialog({
         />
         <ProviderColumn
           provider="anthropic"
+          prices={!plan}
           model={config.anthropicModel}
           effort={config.anthropicEffort}
           onModel={(anthropicModel) =>
@@ -70,8 +68,9 @@ export function ConfigDialog({
         />
       </div>
       <p className="mt-3 text-sm text-faint">
-        Prezzi indicativi per milione di token, in ingresso e in uscita. Uno sforzo più alto migliora il ragionamento ma
-        aumenta tempi e costi.
+        {plan
+          ? 'I modelli più potenti e gli sforzi più alti ragionano meglio, ma sono più lenti e consumano prima il limite dei tuoi abbonamenti.'
+          : 'Prezzi indicativi per milione di token, in ingresso e in uscita. Uno sforzo più alto migliora il ragionamento ma aumenta tempi e costi.'}
       </p>
 
       <Group title="Come collaborano" className="mt-7">
@@ -115,12 +114,14 @@ function ProviderColumn({
   effort,
   onModel,
   onEffort,
+  prices,
 }: {
   provider: Provider;
   model: string;
   effort: Effort;
   onModel: (id: string) => void;
   onEffort: (e: Effort) => void;
+  prices: boolean;
 }) {
   return (
     <div className="space-y-4">
@@ -140,7 +141,7 @@ function ProviderColumn({
               onSelect={() => onModel(m.id)}
               title={m.name}
               hint={m.hint}
-              side={`${m.price.input.toLocaleString('it-IT')} / ${m.price.output.toLocaleString('it-IT')} $`}
+              side={prices ? `${m.price.input.toLocaleString('it-IT')} / ${m.price.output.toLocaleString('it-IT')} $` : undefined}
             />
           ))}
         </div>

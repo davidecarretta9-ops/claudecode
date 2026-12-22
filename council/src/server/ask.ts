@@ -8,6 +8,8 @@ import { demoCaller } from './demo';
 import { materials } from './files';
 import { HttpError } from './http';
 import { loadKey } from './keys';
+import { planCaller } from './plan-callers';
+import { assertPlan } from './plan-programs';
 import { liveCaller, type Caller } from './providers';
 import { liveTurn, startRun } from './runs';
 
@@ -19,9 +21,20 @@ export function parseQuestion(raw: unknown, files: Attachment[] = []): string {
   return q;
 }
 
-/** Sceglie tra modelli reali e demo. La demo non parte mai di nascosto: senza chiavi c'è un errore chiaro. */
-export function callerFor(userId: string): { call: Caller; demo: boolean } {
-  if (getUser(userId)?.demo) return { call: demoCaller, demo: true };
+interface Voice {
+  call: Caller;
+  demo: boolean;
+  plan?: boolean;
+}
+
+/** Sceglie tra abbonamenti, chiavi API e demo. Non passa mai di nascosto da uno all'altro: se manca qualcosa c'è un errore chiaro. */
+export async function callerFor(userId: string): Promise<Voice> {
+  const user = getUser(userId);
+  if (user?.demo) return { call: demoCaller, demo: true };
+  if (user?.source === 'plan') {
+    await assertPlan();
+    return { call: planCaller, demo: false, plan: true };
+  }
   const openai = loadKey(userId, 'openai');
   const anthropic = loadKey(userId, 'anthropic');
   if (!openai || !anthropic) {
@@ -32,7 +45,7 @@ export function callerFor(userId: string): { call: Caller; demo: boolean } {
 }
 
 /** Avvia la discussione su una domanda e restituisce subito: il seguito arriva dallo stream. */
-export function ask(chat: ChatSummary, question: string, attachments: Attachment[], { call, demo }: { call: Caller; demo: boolean }): Turn {
+export function ask(chat: ChatSummary, question: string, attachments: Attachment[], { call, demo, plan }: Voice): Turn {
   const past = listTurns(chat.id, liveTurn).flatMap((t) => {
     const answer = t.status === 'done' ? finalStep(t)?.text : undefined;
     // Le risposte demo non devono finire nel contesto dei modelli veri.
@@ -47,6 +60,7 @@ export function ask(chat: ChatSummary, question: string, attachments: Attachment
     ...(attachments.length && { attachments }),
     config: chat.config,
     demo,
+    ...(plan && { plan }),
     status: 'running',
     steps: [],
     notices: [],

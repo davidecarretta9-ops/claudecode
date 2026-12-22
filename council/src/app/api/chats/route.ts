@@ -11,7 +11,7 @@ export const POST = authed(async (req, userId) => {
   const data = await body(req);
   const config = parseConfig(data.config);
   if (!config) throw new HttpError(400, 'Configurazione non valida. Riapri la configurazione della sessione.');
-  const caller = callerFor(userId);
+  const caller = await callerFor(userId);
   const id = randomUUID();
   const files = claim(userId, id, data.files, caller.demo);
   const question = parseQuestion(data.question, files);

@@ -18,12 +18,14 @@ import {
   type BotSummary,
   type Schedule,
 } from '@/lib/bots';
-import { COMPANY_NAME, effortsFor, fitEffort, otherProvider, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
+import { effortsFor, fitEffort, otherProvider, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
 import { errorText } from '@/lib/api';
 import { formatCost } from '@/lib/format';
 import type { Effort, Provider, User } from '@/lib/types';
 import { BotFace } from './BotFace';
 import { EYES } from '@/lib/look';
+import { canPropose } from '@/lib/plan';
+import { MissingNotice } from './Access';
 import { Group, ModelFields, Segmented } from './form';
 import { ColorPicker, ScenePicker } from './look-fields';
 import { Button, cx, Dialog, ErrorText, IconButton, Mark, Switch } from './ui';
@@ -76,9 +78,9 @@ const newPartner = (writer: Provider): NonNullable<BotConfig['partner']> => ({
   effort: 'medium',
 });
 
-/** Se ci sono entrambe le chiavi si parte con ChatGPT e Claude insieme. */
+/** Se si possono usare entrambi si parte con ChatGPT e Claude insieme. */
 export function blankBot(user: User): BotConfig {
-  const provider = PROVIDERS.find((p) => user.keys[p]) ?? 'openai';
+  const provider = PROVIDERS.find((p) => canPropose(user, p)) ?? 'openai';
   return {
     name: '',
     shape: 'disco',
@@ -86,7 +88,7 @@ export function blankBot(user: User): BotConfig {
     provider,
     model: START_MODEL[provider],
     effort: 'medium',
-    partner: user.demo || PROVIDERS.every((p) => user.keys[p]) ? newPartner(provider) : undefined,
+    partner: PROVIDERS.every((p) => canPropose(user, p)) ? newPartner(provider) : undefined,
     web: true,
     schedule: { kind: 'daily', time: '08:10' },
     monthlyLimit: 5,
@@ -156,7 +158,7 @@ export function BotDialog({
   const area = useRef<HTMLTextAreaElement>(null);
 
   const team = botTeam(c);
-  const missing = user.demo ? [] : team.filter((p) => !user.keys[p]);
+  const plan = user.source === 'plan';
   const reminders = bot?.reminders.filter((r) => !gone.includes(r.id)) ?? [];
 
   function use(t: Template) {
@@ -414,7 +416,7 @@ export function BotDialog({
 
         <Switch
           label="Cerca sul web"
-          hint={`Per notizie, prezzi e tutto ciò che cambia. Ogni ricerca costa circa ${SEARCH_PRICE.toLocaleString('it-IT')} $, più il testo letto.`}
+          hint={`Per notizie, prezzi e tutto ciò che cambia.${plan ? '' : ` Ogni ricerca costa circa ${SEARCH_PRICE.toLocaleString('it-IT')} $, più il testo letto.`}`}
           checked={c.web}
           onChange={(web) => set({ web })}
         />
@@ -428,19 +430,13 @@ export function BotDialog({
           {c.partner && (
             <p className="mt-2.5 text-[15px] text-muted">
               ChatGPT e Claude preparano ognuno la sua risposta, uno scrive quella finale e l’altro la controlla. Sono da 2 a 5
-              interventi invece di uno, quindi costa di più.
+              interventi invece di uno, quindi {plan ? 'consuma prima il limite degli abbonamenti' : 'costa di più'}.
             </p>
           )}
-          {missing.length > 0 && (
-            <p className="mt-3 rounded-2xl bg-fill-strong px-4 py-3 text-[15px]">
-              {missing.length > 1
-                ? 'Mancano le chiavi API di OpenAI e Anthropic: aggiungile dalle impostazioni.'
-                : `Manca la chiave API di ${COMPANY_NAME[missing[0]]}: aggiungila dalle impostazioni.`}
-            </p>
-          )}
+          <MissingNotice user={user} team={team} className="mt-3" />
           {!c.partner && (
             <div className="mt-3">
-              <Fields provider={c.provider} config={c} onChange={tune} />
+              <Fields provider={c.provider} config={c} onChange={tune} prices={!plan} />
             </div>
           )}
         </Group>
@@ -463,30 +459,33 @@ export function BotDialog({
                   </span>
                 }
               >
-                <Fields provider={p} config={c} onChange={tune} />
+                <Fields provider={p} config={c} onChange={tune} prices={!plan} />
               </Group>
             ))}
           </>
         )}
 
-        <div>
-          <label className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-            <span className="text-[17px] font-semibold">Limite di spesa al mese</span>
-            <span className="flex items-center gap-2">
-              <input
-                inputMode="decimal"
-                value={limit}
-                onChange={(e) => setLimit(e.target.value)}
-                className="field w-28 text-right tabular-nums"
-              />
-              $
-            </span>
-          </label>
-          <p className="mt-1.5 text-sm text-muted">
-            {bot && `Questo mese ha speso circa ${formatCost(spentNow(bot))}. `}
-            Raggiunto il limite si ferma fino al mese dopo. È una stima: l’ultimo lavoro può superarlo di poco.
-          </p>
-        </div>
+        {/* Con gli abbonamenti non c'è una spesa da limitare. */}
+        {!plan && (
+          <div>
+            <label className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+              <span className="text-[17px] font-semibold">Limite di spesa al mese</span>
+              <span className="flex items-center gap-2">
+                <input
+                  inputMode="decimal"
+                  value={limit}
+                  onChange={(e) => setLimit(e.target.value)}
+                  className="field w-28 text-right tabular-nums"
+                />
+                $
+              </span>
+            </label>
+            <p className="mt-1.5 text-sm text-muted">
+              {bot && `Questo mese ha speso circa ${formatCost(spentNow(bot))}. `}
+              Raggiunto il limite si ferma fino al mese dopo. È una stima: l’ultimo lavoro può superarlo di poco.
+            </p>
+          </div>
+        )}
 
         {bot && (
           <>
@@ -541,10 +540,12 @@ function Fields({
   provider,
   config,
   onChange,
+  prices,
 }: {
   provider: Provider;
   config: BotConfig;
   onChange: (p: Provider, patch: { model?: string; effort?: Effort }) => void;
+  prices: boolean;
 }) {
   const { model, effort } = soloBot(config, provider);
   return (
@@ -554,6 +555,7 @@ function Fields({
       effort={effort}
       efforts={effortsFor(provider, model)}
       onChange={(patch) => onChange(provider, patch)}
+      prices={prices}
     />
   );
 }

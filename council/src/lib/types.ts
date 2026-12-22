@@ -96,6 +96,8 @@ export interface Turn {
   attachments?: Attachment[];
   config: SessionConfig;
   demo: boolean;
+  /** Svolta con gli abbonamenti: non ha un costo a consumo. */
+  plan?: boolean;
   status: 'running' | 'done' | 'error' | 'stopped';
   steps: Step[];
   /** Chi redige la risposta finale e perché. */
@@ -120,12 +122,18 @@ export interface KeyInfo {
   updatedAt: number;
 }
 
+/** Come si usano i modelli: con gli abbonamenti ChatGPT e Claude, oppure con le chiavi API. */
+export type Source = 'plan' | 'api';
+
 export interface User {
   email: string;
   demo: boolean;
   onboarded: boolean;
   showMetrics: boolean;
   look: Look;
+  source: Source;
+  /** Gli abbonamenti sono personali: può usarli solo il proprietario di Council. */
+  canPlan: boolean;
   keys: Record<Provider, KeyInfo | null>;
   /** Falso per chi si è registrato con Google o GitHub. */
   hasPassword: boolean;

@@ -1,47 +1,20 @@
 'use client';
 
 import { Check, Copy, ExternalLink } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { api, ApiError, errorText } from '@/lib/api';
-import { CLAUDE_TASK_PROMPT, CODEX_LOGIN, type CloudKey, type CloudLinks as Links } from '@/lib/cloud';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { api, errorText } from '@/lib/api';
+import { CLAUDE_TASK_PROMPT, type CloudKey, type CloudLinks as Links } from '@/lib/cloud';
+import { PLAN_LOGIN } from '@/lib/plan';
+import { shared } from './shared';
 import { SocialIcon } from './SocialIcon';
 import { Button, ErrorText, Mark } from './ui';
 
-// Le impostazioni e la pagina di Code mostrano gli stessi collegamenti: chi li cambia avvisa l'altra.
-let known: Links | null = null;
-const listeners = new Set<(l: Links) => void>();
-function publish(links: Links) {
-  known = links;
-  listeners.forEach((l) => l(links));
-}
+const cloud = shared(() => api.cloud().then((r) => r.links));
 
 /** Cosa è collegato per lavorare nel cloud. Null finché non si sa. */
-export function useCloudLinks(active = true) {
-  const [links, setLinks] = useState(known);
-  const [error, setError] = useState<ApiError | null>(null);
-  const refresh = useCallback(
-    () =>
-      api.cloud().then(
-        (r) => {
-          setError(null);
-          publish(r.links);
-        },
-        (e) => setError(e instanceof ApiError ? e : new ApiError(0, errorText(e))),
-      ),
-    [],
-  );
-  useEffect(() => {
-    if (!active) return;
-    listeners.add(setLinks);
-    void refresh();
-    // L'accesso a ChatGPT si fa nel terminale: tornando sulla pagina si vede subito.
-    window.addEventListener('focus', refresh);
-    return () => {
-      listeners.delete(setLinks);
-      window.removeEventListener('focus', refresh);
-    };
-  }, [active, refresh]);
-  return { links, error, refresh };
+export function useCloudLinks(active?: boolean) {
+  const { value: links, ...rest } = cloud.use(active);
+  return { links, ...rest };
 }
 
 const GITHUB_TOKEN =
@@ -104,8 +77,8 @@ export function CloudLinks() {
           </Paste>
 
           <div className="pane rounded-3xl p-5">
-            <Head icon={<Mark provider="openai" size={22} />} name="ChatGPT (Codex)" on={links.codex === 'chatgpt'} />
-            {links.codex === 'chatgpt' ? (
+            <LinkHead icon={<Mark provider="openai" size={22} />} name="ChatGPT (Codex)" on={links.codex === 'ready'} />
+            {links.codex === 'ready' ? (
               <p className="mt-2 text-[15px] text-muted">
                 Usa l’accesso fatto su questo computer. Per uscire: <code className="font-mono text-sm">npx codex logout</code>
               </p>
@@ -119,7 +92,7 @@ export function CloudLinks() {
                     Apri <Out href="https://chatgpt.com/codex">Codex</Out>, collega GitHub e prepara un ambiente per il tuo progetto.
                   </li>
                   <li>
-                    Nel terminale, dalla cartella di Council, esegui <CopyButton text={CODEX_LOGIN} label={CODEX_LOGIN} mono /> e accedi con
+                    Nel terminale, dalla cartella di Council, esegui <CopyButton text={PLAN_LOGIN.openai} label={PLAN_LOGIN.openai} mono /> e accedi con
                     ChatGPT.
                   </li>
                 </ol>
@@ -137,7 +110,7 @@ export function CloudLinks() {
   );
 }
 
-function Head({ icon, name, on }: { icon: ReactNode; name: string; on: boolean }) {
+export function LinkHead({ icon, name, on }: { icon: ReactNode; name: string; on: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
       {icon}
@@ -157,7 +130,7 @@ const Out = ({ href, children }: { href: string; children: ReactNode }) => (
   </a>
 );
 
-function CopyButton({ text, label, mono }: { text: string; label: string; mono?: boolean }) {
+export function CopyButton({ text, label, mono }: { text: string; label: string; mono?: boolean }) {
   const [done, setDone] = useState(false);
   return (
     <button
@@ -169,9 +142,9 @@ function CopyButton({ text, label, mono }: { text: string; label: string; mono?:
           setTimeout(() => setDone(false), 1800);
         });
       }}
-      className={`press chip inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-text ${mono ? 'font-mono text-sm' : ''}`}
+      className={`press chip inline-flex items-center gap-1.5 rounded-2xl px-3 py-0.5 text-left text-text ${mono ? 'font-mono text-sm' : ''}`}
     >
-      {done ? 'Copiato' : label} {done ? <Check size={13} /> : <Copy size={13} />}
+      {done ? 'Copiato' : label} {done ? <Check size={13} className="shrink-0" /> : <Copy size={13} className="shrink-0" />}
     </button>
   );
 }
@@ -202,7 +175,7 @@ function Paste({
     setBusy(true);
     setError('');
     try {
-      publish((await fn()).links);
+      cloud.publish((await fn()).links);
       setValues(fields.map(() => ''));
       setEditing(false);
     } catch (e) {
@@ -218,7 +191,7 @@ function Paste({
 
   return (
     <div className="pane rounded-3xl p-5">
-      <Head icon={icon} name={name} on={!!saved} />
+      <LinkHead icon={icon} name={name} on={!!saved} />
       {saved && !editing ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="mr-auto text-[15px] text-muted">

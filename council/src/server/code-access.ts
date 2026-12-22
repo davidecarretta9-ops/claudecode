@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { clip } from '@/lib/code';
-import { findCredentials, getUser, ownerId } from './db';
+import { getUser, isOwner, ownerId } from './db';
 import { HttpError } from './http';
 
 // La modalità Code fa lavorare un programma sul computer dove gira Council: chi la usa può
@@ -22,10 +22,9 @@ export function codeBlocked(userId: string, headers: Pick<Headers, 'get'>): stri
   if (setting !== 'on' && !(hosts.length && hosts.every((h) => LOCAL.test(h)))) {
     return 'Per sicurezza la modalità Code funziona solo sul computer dove gira Council, dall’indirizzo http://localhost.';
   }
-  const chosen = process.env.COUNCIL_OWNER?.trim().toLowerCase();
-  const owner = chosen ? findCredentials(chosen)?.id : ownerId();
-  if (owner !== userId) {
-    const email = chosen ?? (owner && getUser(owner)?.email) ?? '';
+  if (!isOwner(userId)) {
+    const first = ownerId();
+    const email = process.env.COUNCIL_OWNER?.trim().toLowerCase() || (first && getUser(first)?.email) || '';
     return `La modalità Code può modificare i file del computer, quindi è riservata al proprietario di Council: ${maskEmail(email)}. Accedi con quell’account, oppure indica il tuo in COUNCIL_OWNER (vedi il README).`;
   }
   return null;

@@ -43,6 +43,8 @@ export const CodeTaskView = memo(function CodeTaskView({
   busy: boolean;
 }) {
   const running = task.status === 'running';
+  /** I lavori nel cloud usano sempre gli abbonamenti, anche quelli fatti prima che si potesse scegliere. */
+  const onPlan = !task.demo && !!(task.plan || task.config.cloud);
   const { provider } = task.config;
   const brief = task.steps?.find((s) => s.kind === 'brief');
   const steps = task.steps?.filter((s) => s !== brief);
@@ -116,8 +118,8 @@ export const CodeTaskView = memo(function CodeTaskView({
             );
           })}
           {showMetrics && task.ms !== undefined && <span>{formatDuration(task.ms)}</span>}
-          {task.config.cloud && !task.demo && <span>con l’abbonamento</span>}
-          {showMetrics && !(task.config.cloud && !task.demo) && (task.demo || task.usage) && (
+          {onPlan && <span>{task.config.partner ? 'con gli abbonamenti' : 'con l’abbonamento'}</span>}
+          {showMetrics && !onPlan && (task.demo || task.usage) && (
             <span>{task.demo ? 'demo, nessun costo' : `circa ${formatCost(task.cost ?? 0)}`}</span>
           )}
         </p>

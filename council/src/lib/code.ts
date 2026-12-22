@@ -168,6 +168,8 @@ export interface CodeTask {
   attachments?: Attachment[];
   config: CodeConfig;
   demo: boolean;
+  /** Svolto con gli abbonamenti: non ha un costo a consumo. */
+  plan?: boolean;
   status: 'running' | 'done' | 'error' | 'stopped';
   items: CodeItem[];
   /** Manca nei lavori di un agente solo fatti prima che esistesse la preparazione del prompt. */

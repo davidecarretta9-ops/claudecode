@@ -196,7 +196,7 @@ async function idle(id: string) {
 }
 async function make(patch: Partial<BotConfig> = {}): Promise<Bot> {
   says('<messaggio>Ciao!</messaggio>');
-  const bot = bots.createBot(user, { ...CONFIG, ...patch }, ROME);
+  const bot = await bots.createBot(user, { ...CONFIG, ...patch }, ROME);
   await idle(bot.id);
   seen = [];
   return get(bot.id);
@@ -209,7 +209,7 @@ async function wake(id: string) {
 
 it('appena creato si presenta, senza cercare sul web', async () => {
   says('<messaggio>Ciao, ci penso io.</messaggio>');
-  const { id } = bots.createBot(user, CONFIG, ROME);
+  const { id } = await bots.createBot(user, CONFIG, ROME);
   expect(bots.summaryOf(get(id)).doing).toBe('Si prepara');
   await idle(id);
   expect(seen[0].body.tools).toBeUndefined();
@@ -267,7 +267,7 @@ it('risponde ai messaggi, anche a quelli arrivati mentre lavora', async () => {
   await expect.poll(() => waiting.length).toBe(1);
   bots.say(user, get(bot.id), 'secondo');
   bots.say(user, get(bot.id), 'terzo');
-  expect(() => bots.checkNow(user, get(bot.id))).toThrow(/già lavorando/);
+  await expect(bots.checkNow(user, get(bot.id))).rejects.toThrow(/già lavorando/);
   sse(waiting[0], claude('<messaggio>al primo</messaggio>'));
   await expect.poll(() => waiting.length).toBe(2);
   sse(waiting[1], claude('<messaggio>agli altri</messaggio>'));
@@ -307,7 +307,7 @@ it('con una chiave non valida si mette in pausa e lo dice, poi riparte', async (
   bots.tick(Date.now() + 1e12);
   expect(bots.summaryOf(get(bot.id)).doing).toBeNull();
   says('<messaggio>Rieccomi.</messaggio>');
-  bots.retryLast(user, get(bot.id));
+  await bots.retryLast(user, get(bot.id));
   await idle(bot.id);
   expect(get(bot.id)).toMatchObject({ active: true });
   expect(get(bot.id).problem).toBeUndefined();
@@ -337,7 +337,7 @@ it('raggiunto il limite di spesa si ferma e riparte il mese dopo', async () => {
   seen = [];
   await wake(bot.id);
   expect(seen).toHaveLength(0);
-  expect(() => bots.say(user, get(bot.id), 'ciao')).toThrow(/limite/);
+  await expect(bots.assertReady(user, get(bot.id))).rejects.toThrow(/limite/);
   db.patchBot(bot.id, { spentMonth: '2020-01' });
   await wake(bot.id);
   expect(seen).toHaveLength(1);
@@ -386,7 +386,7 @@ it('gli appunti corretti dall’utente mentre il bot lavora non vengono sovrascr
   const bot = await make();
   let release!: () => void;
   answer = (res) => (release = () => sse(res, claude('<messaggio>ok</messaggio><memoria>del bot</memoria>')));
-  bots.checkNow(user, bot);
+  await bots.checkNow(user, bot);
   await expect.poll(() => typeof release).toBe('function');
   db.patchBot(bot.id, { memory: 'dell’utente' });
   release();
@@ -397,11 +397,11 @@ it('gli appunti corretti dall’utente mentre il bot lavora non vengono sovrascr
 it('interruzione, eliminazione durante il lavoro e riavvio del server', async () => {
   const bot = await make();
   answer = () => {};
-  bots.checkNow(user, bot);
+  await bots.checkNow(user, bot);
   bots.stopWork(bot.id);
   await idle(bot.id);
   expect(bots.entriesOf(bot.id).at(-1)).toMatchObject({ status: 'stopped' });
-  bots.checkNow(user, get(bot.id));
+  await bots.checkNow(user, get(bot.id));
   bots.removeBot(bot.id);
   expect(db.getBot(user, bot.id)).toBeNull();
 
@@ -419,7 +419,7 @@ it('nessuno vede i bot degli altri', async () => {
 
 it('demo: funziona senza chiavi e senza costi, e non si mescola con i modelli veri', async () => {
   db.updateUser(user, { demo: true });
-  const { id } = bots.createBot(user, CONFIG, ROME);
+  const { id } = await bots.createBot(user, CONFIG, ROME);
   await idle(id);
   bots.say(user, get(id), 'ricordami tra 1 minuto di bere');
   await idle(id);
@@ -539,7 +539,7 @@ it('insieme: un guasto passeggero non ferma l’altro, una chiave rifiutata sì'
 it('insieme: interruzione, passaggio a un modello solo e configurazioni sbagliate', async () => {
   const bot = await make(PAIR);
   answer = () => {};
-  bots.checkNow(user, bot);
+  await bots.checkNow(user, bot);
   await expect.poll(() => seen.length).toBe(2);
   bots.stopWork(bot.id);
   await idle(bot.id);
@@ -559,7 +559,7 @@ it('insieme: interruzione, passaggio a un modello solo e configurazioni sbagliat
 
 it('insieme in demo: mostra tutti i passaggi', async () => {
   db.updateUser(user, { demo: true });
-  const bot = bots.createBot(user, { ...CONFIG, ...PAIR }, ROME);
+  const bot = await bots.createBot(user, { ...CONFIG, ...PAIR }, ROME);
   await idle(bot.id);
   bots.say(user, get(bot.id), 'Come funziona?');
   await idle(bot.id);

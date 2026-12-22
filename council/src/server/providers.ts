@@ -182,6 +182,14 @@ async function callAnthropic(apiKey: string, req: CallRequest, signal: AbortSign
   };
 }
 
+/** Come `openAIUsage`, per il programma di Codex. */
+export const codexUsage = (u: { input_tokens: number; cached_input_tokens: number; cache_write_input_tokens: number; output_tokens: number }): Usage => ({
+  input: Math.max(0, u.input_tokens - u.cached_input_tokens - u.cache_write_input_tokens),
+  cacheRead: u.cached_input_tokens,
+  cacheWrite: u.cache_write_input_tokens,
+  output: u.output_tokens,
+});
+
 /** Tempo massimo, interruzioni ed errori sono gestiti allo stesso modo per ogni chiamata ai modelli. */
 export async function guarded<T extends { text: string }>(
   { provider, effort }: { provider: Provider; effort: Effort },

@@ -5,8 +5,10 @@ import { useEffect, useState } from 'react';
 import { api, errorText, type FolderList } from '@/lib/api';
 import { CLOUD_ACCESS } from '@/lib/cloud';
 import { accessFor, AGENT_HINT, AGENT_MODEL, AGENT_NAME, codeEfforts, folderName, soloConfig, type Access, type CodeConfig } from '@/lib/code';
-import { COMPANY_NAME, fitEffort, MODELS, otherProvider } from '@/lib/catalog';
+import { fitEffort, MODELS, otherProvider, PROVIDERS } from '@/lib/catalog';
+import { canPropose } from '@/lib/plan';
 import type { CodeEffort, Provider, User } from '@/lib/types';
+import { MissingNotice } from './Access';
 import { Group, ModelFields, Option, Segmented } from './form';
 import { CloudPlace } from './CloudPlace';
 import { Button, cx, Dialog, ErrorText, Logo, Mark } from './ui';
@@ -14,9 +16,9 @@ import { Button, cx, Dialog, ErrorText, Logo, Mark } from './ui';
 /** Si riparte dall'ultima sessione. Se è la prima lavorano insieme, a meno che manchi la chiave di uno dei due. */
 export function suggestCode(user: User, last?: CodeConfig): CodeConfig {
   if (last && MODELS[last.provider].some((m) => m.id === last.model)) return last;
-  const provider = user.keys.anthropic || !user.keys.openai ? 'anthropic' : 'openai';
+  const provider = canPropose(user, 'anthropic') || !canPropose(user, 'openai') ? 'anthropic' : 'openai';
   const solo: CodeConfig = { provider, folder: '', model: AGENT_MODEL[provider], effort: 'medium', access: 'edit' };
-  return user.demo || (user.keys.anthropic && user.keys.openai) ? { ...solo, partner: newPartner(provider) } : solo;
+  return PROVIDERS.every((p) => canPropose(user, p)) ? { ...solo, partner: newPartner(provider) } : solo;
 }
 
 const newPartner = (lead: Provider): NonNullable<CodeConfig['partner']> => ({
@@ -88,8 +90,6 @@ export function CodeSetup({
   }
 
   const team: Provider[] = c.partner ? ['openai', 'anthropic'] : [c.provider];
-  // Nel cloud si usano gli abbonamenti, non le chiavi.
-  const missing = user.demo || c.cloud ? [] : team.filter((p) => !user.keys[p]);
 
   return (
     <div className="space-y-7">
@@ -120,13 +120,8 @@ export function CodeSetup({
                 );
               })}
             </div>
-            {missing.length > 0 && (
-              <p className="mt-3 rounded-2xl bg-fill-strong px-4 py-3 text-[15px]">
-                {missing.length > 1
-                  ? 'Mancano le chiavi API di OpenAI e Anthropic: aggiungile dalle impostazioni.'
-                  : `Manca la chiave API di ${COMPANY_NAME[missing[0]]}: aggiungila dalle impostazioni.`}
-              </p>
-            )}
+            {/* Per il cloud c'è un riquadro a parte: servono altri collegamenti. */}
+            {!c.cloud && <MissingNotice user={user} team={team} className="mt-3" />}
           </fieldset>
 
           <Group title="Dove si lavora">
@@ -238,6 +233,7 @@ export function CodeSetup({
             efforts={codeEfforts(p, model)}
             onChange={(patch) => tune(p, patch)}
             stacked={fixed}
+            prices={user.source !== 'plan'}
           />
         );
         return c.partner ? (

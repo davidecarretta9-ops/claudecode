@@ -44,6 +44,8 @@ import { NEEDS_USER, toAppError } from './errors';
 import { materials, removeFilesOf } from './files';
 import { HttpError } from './http';
 import { loadKey } from './keys';
+import { planBotCaller } from './plan-callers';
+import { assertPlan } from './plan-programs';
 
 // Il lavoro dei bot. Come le discussioni, gira sul server slegato dal browser:
 // a svegliarlo è un messaggio dell'utente, un controllo programmato o un promemoria.
@@ -103,9 +105,9 @@ export const summaries = (userId: string) => listBots(userId).map(summaryOf);
 
 // ---------- Azioni dell'utente ----------
 
-export function createBot(userId: string, config: BotConfig, timezone: string): Bot {
+export async function createBot(userId: string, config: BotConfig, timezone: string): Promise<Bot> {
+  await assertReady(userId, config);
   if (listBots(userId).length >= MAX_BOTS) throw new HttpError(409, `Puoi avere al massimo ${MAX_BOTS} bot.`);
-  assertReady(userId, config);
   const now = Date.now();
   const bot: Bot = {
     ...config,
@@ -150,8 +152,8 @@ export function configure(id: string, config: BotConfig, timezone: string) {
   });
 }
 
+/** Va chiamata dopo `assertReady`: gli allegati si assegnano al bot solo se può leggerli. */
 export function say(userId: string, bot: Bot, text: string, attachments: Attachment[] = []) {
-  assertReady(userId, bot);
   // Le trascrizioni sono già state pagate: contano nel limite di spesa del bot.
   const paid = attachments.reduce((sum, a) => sum + (a.cost ?? 0), 0);
   if (paid) patchBot(bot.id, (b) => ({ spent: spentNow(b, Date.now()) + paid, spentMonth: monthOf(Date.now(), b.timezone) }));
@@ -169,8 +171,8 @@ export function say(userId: string, bot: Bot, text: string, attachments: Attachm
   answerPending(bot.id); // se sta già lavorando, risponderà appena finisce
 }
 
-export function checkNow(userId: string, bot: Bot) {
-  assertReady(userId, bot);
+export async function checkNow(userId: string, bot: Bot) {
+  await assertReady(userId, bot);
   if (live.has(bot.id)) throw new HttpError(409, `${bot.name} sta già lavorando.`);
   void work(bot.id, 'check', { asked: true });
 }
@@ -179,8 +181,8 @@ export function stopWork(id: string) {
   live.get(id)?.abort.abort();
 }
 
-export function retryLast(userId: string, bot: Bot) {
-  assertReady(userId, bot);
+export async function retryLast(userId: string, bot: Bot) {
+  await assertReady(userId, bot);
   const last = entriesOf(bot.id).at(-1);
   const failed = last?.status === 'error' || last?.status === 'stopped';
   if (live.has(bot.id) || !failed || last.kind === 'reminder' || last.kind === 'user') {
@@ -192,8 +194,10 @@ export function retryLast(userId: string, bot: Bot) {
 }
 
 /** Avvisa subito se il bot non può lavorare, invece di farglielo scoprire a metà. */
-function assertReady(userId: string, bot: BotConfig | Bot) {
-  if (getUser(userId)?.demo) return;
+export async function assertReady(userId: string, bot: BotConfig | Bot): Promise<void> {
+  const user = getUser(userId);
+  if (user?.demo) return;
+  if (user?.source === 'plan') return assertPlan(botTeam(bot));
   const missing = botTeam(bot).find((p) => !loadKey(userId, p));
   if (missing) {
     throw new HttpError(409, `${missingKey(missing)} In alternativa attiva la modalità demo.`);
@@ -243,7 +247,11 @@ async function work(
   const found = findBot(id);
   if (!found || live.has(id)) return;
   const { bot, userId } = found;
-  const demo = !!getUser(userId)?.demo;
+  const user = getUser(userId);
+  const demo = !!user?.demo;
+  /** Con gli abbonamenti non c'è un costo a consumo: il limite di spesa non serve. */
+  const plan = !demo && user?.source === 'plan';
+  const paid = !demo && !plan;
   const before = entriesOf(id);
   const startedAt = Date.now();
   const job: Live = {
@@ -255,6 +263,7 @@ async function work(
       sources: [],
       searches: [],
       demo,
+      ...(plan && { plan }),
       model: bot.model,
       createdAt: startedAt,
     },
@@ -291,11 +300,11 @@ async function work(
     const callers: Partial<Record<Provider, BotCaller>> = {};
     const example = demo && demoBotCaller(bot, kind, message, opts.due ?? []);
     for (const p of botTeam(bot)) {
-      const key = !demo && loadKey(userId, p);
-      if (!demo && !key) throw new NotReady('missing_key', missingKey(p));
-      callers[p] = example || liveBotCaller(key as string);
+      const key = paid && loadKey(userId, p);
+      if (paid && !key) throw new NotReady('missing_key', missingKey(p));
+      callers[p] = example || (plan ? planBotCaller : liveBotCaller(key as string));
     }
-    if (!demo && limitReached(bot, startedAt)) throw new NotReady('stopped', LIMIT_TEXT);
+    if (paid && limitReached(bot, startedAt)) throw new NotReady('stopped', LIMIT_TEXT);
 
     const speak = async (
       stage: BotStep['kind'] | undefined,
@@ -319,7 +328,7 @@ async function work(
         },
       });
       for (const k of Object.keys(usage) as (keyof Usage)[]) usage[k] += r.usage[k];
-      if (!demo) cost += botCost(provider, solo.model, r.usage, r.paidSearches);
+      if (paid) cost += botCost(provider, solo.model, r.usage, r.paidSearches);
       return r;
     };
 
@@ -365,7 +374,7 @@ async function work(
       ...result.notices,
       missed > 0 && 'Un promemoria non è stato impostato: la data non era valida. Chiediglielo di nuovo.',
       result.truncated && 'Il messaggio ha raggiunto la lunghezza massima ed è incompleto.',
-      !demo && !limitReached(bot, now) && limitReached(after, now) && LIMIT_TEXT,
+      paid && !limitReached(bot, now) && limitReached(after, now) && LIMIT_TEXT,
     ].filter(Boolean);
     close(
       {
@@ -443,7 +452,8 @@ export function tick(now = Date.now()) {
     patchBot(id, {
       nextCheckAt: planned && planned > now ? planned : nextCheck(bot.schedule, bot.timezone, now),
     });
-    if (!limitReached(bot, now) || getUser(userId)?.demo) void work(id, 'check');
+    const user = getUser(userId);
+    if (!limitReached(bot, now) || user?.demo || user?.source === 'plan') void work(id, 'check');
   }
 }
 

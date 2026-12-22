@@ -2,16 +2,15 @@
 
 import { useState } from 'react';
 import { api, errorText } from '@/lib/api';
-import { PROVIDERS } from '@/lib/catalog';
 import type { User } from '@/lib/types';
-import { KeyField, KeysNotice } from './KeyField';
+import { Access, useMissing } from './Access';
 import { Lights } from './Lights';
 import { Button, ErrorText, Logo } from './ui';
 
 export function Onboarding({ user, onUser }: { user: User; onUser: (u: User) => void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const missing = PROVIDERS.filter((p) => !user.keys[p]).length;
+  const { missing, known } = useMissing(user);
 
   async function finish(demo: boolean) {
     setBusy(true);
@@ -29,21 +28,17 @@ export function Onboarding({ user, onUser }: { user: User; onUser: (u: User) => 
       <Logo size={44} animate />
       <h1 className="mt-6 text-[2.2rem] leading-tight font-semibold tracking-[-0.03em]">Collega i due modelli</h1>
       <p className="mt-3 max-w-prose text-lg text-muted">
-        Council fa discutere ChatGPT e Claude, quindi serve una chiave API per ciascuno.
+        {user.source === 'plan'
+          ? 'Council fa lavorare insieme ChatGPT e Claude con i tuoi abbonamenti. Serve un accesso per ciascuno, una volta sola.'
+          : 'Council fa lavorare insieme ChatGPT e Claude, quindi serve una chiave API per ciascuno.'}
       </p>
 
-      <div className="mt-9 grid gap-4 md:grid-cols-2">
-        {PROVIDERS.map((p) => (
-          <KeyField key={p} provider={p} user={user} onUser={onUser} />
-        ))}
-      </div>
-
-      <div className="mt-6 max-w-prose">
-        <KeysNotice />
+      <div className="mt-9">
+        <Access user={user} onUser={onUser} wide />
       </div>
 
       <div className="mt-8 flex flex-wrap items-center gap-3">
-        <Button variant="primary" disabled={busy || missing > 0} onClick={() => finish(false)}>
+        <Button variant="primary" disabled={busy || !known || missing.length > 0} onClick={() => finish(false)}>
           Inizia
         </Button>
         <Button disabled={busy} onClick={() => finish(true)}>
@@ -51,8 +46,7 @@ export function Onboarding({ user, onUser }: { user: User; onUser: (u: User) => 
         </Button>
       </div>
       <p className="mt-3 text-sm text-muted">
-        La demo mostra una discussione simulata, senza chiavi e senza costi. Puoi collegare le chiavi più tardi dalle
-        impostazioni.
+        La demo mostra una discussione simulata, senza costi. Puoi collegare i due modelli più tardi dalle impostazioni.
       </p>
       <div className="mt-3">
         <ErrorText>{error}</ErrorText>

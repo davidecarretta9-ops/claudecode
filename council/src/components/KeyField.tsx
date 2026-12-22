@@ -139,13 +139,13 @@ export function KeyField({ provider, user, onUser }: { provider: Provider; user:
   );
 }
 
-export function KeysNotice() {
+export function KeysNotice({ canPlan }: { canPlan: boolean }) {
   return (
     <div className="space-y-2 text-[15px] text-muted">
       <p>
-        <strong className="font-semibold text-text">Le chiavi API non sono incluse negli abbonamenti.</strong> ChatGPT
-        Plus e Claude Pro valgono solo per le rispettive app e per Code nel cloud: le API si pagano a parte, in base all’uso,
-        con un credito da caricare sui siti di OpenAI e Anthropic.
+        <strong className="font-semibold text-text">Le chiavi API non sono incluse negli abbonamenti.</strong> Si pagano
+        a parte, in base all’uso, con un credito da caricare sui siti di OpenAI e Anthropic.
+        {canPlan && ' Per usare ChatGPT Plus e Claude Pro senza altri costi scegli “Abbonamenti”.'}
       </p>
       <p>
         Council verifica ogni chiave senza consumare credito e la salva cifrata sul proprio server. Nel browser restano

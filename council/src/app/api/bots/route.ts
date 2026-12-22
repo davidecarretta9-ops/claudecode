@@ -9,5 +9,5 @@ export const POST = authed(async (req, userId) => {
   const config = parseBotConfig(data.config);
   if (typeof config === 'string') throw new HttpError(400, config);
   const timezone = isTimezone(data.timezone) ? data.timezone : 'Europe/Rome';
-  return Response.json({ bot: summaryOf(createBot(userId, config, timezone)) });
+  return Response.json({ bot: summaryOf(await createBot(userId, config, timezone)) });
 });

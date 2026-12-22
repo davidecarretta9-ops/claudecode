@@ -12,7 +12,10 @@ export async function transcribe(userId: string, wav: Buffer, signal: AbortSigna
   if (wav.length < 44 || wav.toString('latin1', 0, 4) !== 'RIFF' || wav.toString('latin1', 8, 12) !== 'WAVE') {
     throw new HttpError(400, 'Audio non valido.');
   }
-  if (getUser(userId)?.demo) return { text: DEMO_TEXT, cost: 0 };
+  const user = getUser(userId);
+  if (user?.demo) return { text: DEMO_TEXT, cost: 0 };
+  // I programmi degli abbonamenti non ascoltano l'audio. Una chiave salvata non si usa di nascosto.
+  if (user?.source === 'plan') throw new HttpError(409, 'Con gli abbonamenti Council non può trascrivere l’audio: serve una chiave API di OpenAI.');
   const apiKey = loadKey(userId, 'openai');
   if (!apiKey) throw new HttpError(409, 'Per capire l’audio serve la chiave API di OpenAI. Aggiungila dalle impostazioni.');
   try {

@@ -9,7 +9,8 @@ import { titleFrom } from '@/lib/turn';
 import type { AppError, Provider } from '@/lib/types';
 import { parseQuestion } from './ask';
 import { pendingChanges, workFolder } from './code-access';
-import { agentsDir, claudeAgent, codexAgent, type Agent, type AgentCall, type Answer } from './code-agents';
+import { agentsDir, planMemories } from './agent-env';
+import { claudeAgent, codexAgent, type Agent, type AgentCall, type Answer } from './code-agents';
 import { prepareBrief } from './code-brief';
 import { demoAgent } from './code-demo';
 import { cloudKeys, finalText, openCloud, type Cloud, type CloudKeys } from './code-cloud';
@@ -32,6 +33,7 @@ import { agentFiles, claim, removeFilesOf, type AgentFiles } from './files';
 import { compare, openPull } from './github';
 import { HttpError } from './http';
 import { loadKey } from './keys';
+import { assertPlan } from './plan-programs';
 
 // Come le discussioni, i lavori girano sul server: se chiudi la pagina vanno avanti.
 
@@ -67,14 +69,22 @@ const AGENTS: Record<Provider, Agent> = { openai: codexAgent, anthropic: claudeA
 
 interface Crew {
   demo: boolean;
+  /** Lavora con gli abbonamenti: succede sempre nel cloud, sul computer se l'utente l'ha scelto. */
+  plan?: boolean;
   keys: Partial<Record<Provider, string>> & { cloud?: CloudKeys };
 }
 
 async function crewFor(userId: string, { provider, partner, cloud }: CodeConfig): Promise<Crew> {
-  if (getUser(userId)?.demo) return { demo: true, keys: {} };
-  if (cloud) return { demo: false, keys: { cloud: await cloudKeys(userId, partner ? ['openai', 'anthropic'] : [provider]) } };
+  const user = getUser(userId);
+  const team = partner ? [provider, otherProvider(provider)] : [provider];
+  if (user?.demo) return { demo: true, keys: {} };
+  if (cloud) return { demo: false, plan: true, keys: { cloud: await cloudKeys(userId, team) } };
+  if (user?.source === 'plan') {
+    await assertPlan(team);
+    return { demo: false, plan: true, keys: {} };
+  }
   const keys: Crew['keys'] = {};
-  for (const p of partner ? [provider, otherProvider(provider)] : [provider]) {
+  for (const p of team) {
     const key = loadKey(userId, p);
     if (!key) {
       throw new HttpError(
@@ -137,7 +147,7 @@ export function configureSession(session: CodeSession, patch: { title?: string; 
   return summaryOf(next);
 }
 
-function start(session: CodeSession, prompt: string, attachments: Attachment[], { demo, keys, config }: Crew & { config: CodeConfig }): CodeTask {
+function start(session: CodeSession, prompt: string, attachments: Attachment[], { demo, plan, keys, config }: Crew & { config: CodeConfig }): CodeTask {
   const earlier = demo ? [] : listCodeTasks(session.id, liveTask).flatMap((t) => t.attachments ?? []);
   const task: CodeTask = {
     id: randomUUID(),
@@ -146,6 +156,7 @@ function start(session: CodeSession, prompt: string, attachments: Attachment[], 
     ...(attachments.length && { attachments }),
     config,
     demo,
+    ...(plan && { plan }),
     status: 'running',
     items: [],
     notices: [],
@@ -196,11 +207,17 @@ function start(session: CodeSession, prompt: string, attachments: Attachment[], 
   let cloud: Cloud | undefined;
   const runAgent = async (provider: Provider, call: Omit<AgentCall, 'apiKey' | 'memory' | 'remember'>) => {
     if (cloud) return cloud.run(provider, call);
+    let memory = demo ? null : (getAgentMemories(session.id)[provider] ?? null);
+    if (memory && !memory.plan !== !plan) {
+      // I ricordi stanno nell'account con cui l'agente ha lavorato.
+      memory = null;
+      emit({ type: 'notice', text: `${AGENT_NAME[provider]} riparte senza ricordare i lavori precedenti: è cambiato il modo in cui è collegato.` });
+    }
     await (demo ? demoAgent : AGENTS[provider])({
       ...call,
       files: files && { ...files, images: seen.has(provider) ? [] : files.images },
-      apiKey: keys[provider] ?? '',
-      memory: demo ? null : (getAgentMemories(session.id)[provider] ?? null),
+      apiKey: plan ? null : (keys[provider] ?? ''),
+      memory,
       remember: (memory) => setAgentMemory(session.id, provider, memory),
     });
     seen.add(provider);
@@ -300,8 +317,11 @@ export function removeSession(id: string) {
 async function forget(memoryIds: string[], done?: Promise<void>) {
   await done; // finché lavora, l'agente potrebbe riscriverli
   // Gli agenti tengono una copia della conversazione: i file portano il suo identificativo nel nome.
-  const files = await readdir(agentsDir(), { recursive: true, withFileTypes: true }).catch(() => []);
-  for (const f of files) {
-    if (memoryIds.some((id) => f.name.includes(id))) await rm(path.join(f.parentPath, f.name), { recursive: true, force: true });
+  // Con gli abbonamenti stanno nelle cartelle personali di Claude e Codex: si toccano solo quelli di Council.
+  for (const dir of [agentsDir(), ...planMemories()]) {
+    const files = await readdir(/* turbopackIgnore: true */ dir, { recursive: true, withFileTypes: true }).catch(() => []);
+    for (const f of files) {
+      if (memoryIds.some((id) => f.name.includes(id))) await rm(path.join(f.parentPath, f.name), { recursive: true, force: true });
+    }
   }
 }

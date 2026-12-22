@@ -117,6 +117,8 @@ export interface BotEntry {
   reminders?: Reminder[];
   notice?: string;
   demo?: boolean;
+  /** Svolto con gli abbonamenti: non ha un costo a consumo. */
+  plan?: boolean;
   model?: string;
   usage?: Usage;
   cost?: number;

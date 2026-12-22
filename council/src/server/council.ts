@@ -89,7 +89,7 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
         patch: {
           ...verdict,
           usage: res.usage,
-          cost: turn.demo ? 0 : estimateCost(provider, model, res.usage),
+          cost: turn.demo || turn.plan ? 0 : estimateCost(provider, model, res.usage),
           truncated: res.truncated || undefined,
           servedBy: res.servedBy,
           ms: Date.now() - startedAt,

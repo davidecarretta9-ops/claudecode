@@ -14,7 +14,7 @@ export const POST = authed<{ id: string }>(async (req, userId, { id }) => {
     throw new HttpError(409, 'Uno dei modelli di questa sessione non è più in elenco. Aggiorna la configurazione.');
   }
   const data = await body(req);
-  const caller = callerFor(userId);
+  const caller = await callerFor(userId);
   const last = listTurns(id, liveTurn).at(-1);
   if (last?.status === 'running') throw new HttpError(409, 'I modelli stanno ancora lavorando alla domanda precedente.');
 

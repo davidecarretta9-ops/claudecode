@@ -127,7 +127,7 @@ function Footer({ turn, answer, showMetrics }: { turn: Turn; answer: Step; showM
           >
             <span>{formatDuration(turn.ms)}</span>
             <span>{formatInt(inputTokens(usage) + usage.output)} token</span>
-            <span>{turn.demo ? 'demo, nessun costo' : `circa ${formatCost(cost)}`}</span>
+            <span>{turn.demo ? 'demo, nessun costo' : turn.plan ? 'con gli abbonamenti' : `circa ${formatCost(cost)}`}</span>
             <ChevronDown
               size={15}
               className={cx('my-auto transition-[rotate] duration-500 ease-spring', detail && 'rotate-180')}
@@ -146,7 +146,7 @@ function Footer({ turn, answer, showMetrics }: { turn: Turn; answer: Step; showM
                 <th className="text-right">Tempo</th>
                 <th className="text-right">Ingresso</th>
                 <th className="text-right">Uscita</th>
-                <th className="text-right">Costo</th>
+                {!turn.plan && <th className="text-right">Costo</th>}
               </tr>
             </thead>
             <tbody>
@@ -157,9 +157,9 @@ function Footer({ turn, answer, showMetrics }: { turn: Turn; answer: Step; showM
                     {modelName(s.provider, s.servedBy ?? s.model)} ({effortText(s.effort)})
                   </td>
                   <td className="text-right">{s.ms === undefined ? '' : formatDuration(s.ms)}</td>
-                  <td className="text-right">{s.usage ? formatInt(inputTokens(s.usage)) : ''}</td>
+                  <td className="text-right">{s.usage ? formatInt(inputTokens(s.usage)) : turn.plan ? 'non riuscito' : ''}</td>
                   <td className="text-right">{s.usage ? formatInt(s.usage.output) : ''}</td>
-                  <td className="text-right">{s.usage ? formatCost(s.cost ?? 0) : 'non riuscito'}</td>
+                  {!turn.plan && <td className="text-right">{s.usage ? formatCost(s.cost ?? 0) : 'non riuscito'}</td>}
                 </tr>
               ))}
             </tbody>
@@ -167,7 +167,9 @@ function Footer({ turn, answer, showMetrics }: { turn: Turn; answer: Step; showM
           <p className="mt-2 text-faint">
             {turn.demo
               ? 'In modalità demo i token sono simulati.'
-              : 'Stima in base ai prezzi di listino. L’uscita comprende i token di ragionamento.'}
+              : turn.plan
+                ? 'Compresi negli abbonamenti ChatGPT e Claude. L’uscita comprende i token di ragionamento.'
+                : 'Stima in base ai prezzi di listino. L’uscita comprende i token di ragionamento.'}
           </p>
         </div>
       )}

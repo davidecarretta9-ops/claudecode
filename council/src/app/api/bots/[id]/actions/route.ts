@@ -6,8 +6,8 @@ export const POST = authed<{ id: string }>(async (req, userId, { id }) => {
   const bot = getBot(userId, id);
   if (!bot) throw new HttpError(404, 'Bot non trovato.');
   const { action } = await body(req);
-  if (action === 'check') checkNow(userId, bot);
-  else if (action === 'retry') retryLast(userId, bot);
+  if (action === 'check') await checkNow(userId, bot);
+  else if (action === 'retry') await retryLast(userId, bot);
   else if (action === 'stop') stopWork(id);
   else if (action === 'read') markRead(id);
   else throw new HttpError(400, 'Richiesta non valida.');

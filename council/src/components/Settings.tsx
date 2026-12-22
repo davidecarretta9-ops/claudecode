@@ -3,11 +3,10 @@
 import { LogOut } from 'lucide-react';
 import { useState } from 'react';
 import { api, errorText } from '@/lib/api';
-import { PROVIDERS } from '@/lib/catalog';
 import { SOCIAL_NAME, SOCIAL_NOTICE, SOCIALS, type NoticeCode, type Social } from '@/lib/social';
 import type { User } from '@/lib/types';
+import { Access } from './Access';
 import { CloudLinks } from './CloudLinks';
-import { KeyField, KeysNotice } from './KeyField';
 import { SocialIcon } from './SocialIcon';
 import { Button, Dialog, ErrorText, Switch } from './ui';
 
@@ -91,11 +90,8 @@ export function Settings({
         </section>
 
         <section className="space-y-3">
-          <h3 className="text-[17px] font-semibold">Chiavi API</h3>
-          {PROVIDERS.map((p) => (
-            <KeyField key={p} provider={p} user={user} onUser={onUser} />
-          ))}
-          <KeysNotice />
+          <h3 className="text-[17px] font-semibold">{user.canPlan ? 'Come usare ChatGPT e Claude' : 'Chiavi API'}</h3>
+          <Access user={user} onUser={onUser} />
         </section>
 
         <CloudLinks />
@@ -104,13 +100,13 @@ export function Settings({
           <h3 className="mb-1 text-[17px] font-semibold">Preferenze</h3>
           <Switch
             label="Modalità demo"
-            hint="Risposte simulate, senza usare le chiavi e senza costi."
+            hint="Risposte simulate, senza usare i modelli veri e senza costi."
             checked={user.demo}
             onChange={(demo) => update({ demo })}
           />
           <Switch
-            label="Mostra tempo, token e costi"
-            hint="Una riga sotto ogni risposta. I costi sono una stima."
+            label={user.source === 'plan' ? 'Mostra tempo e token' : 'Mostra tempo, token e costi'}
+            hint={user.source === 'plan' ? 'Una riga sotto ogni risposta. Con gli abbonamenti non c’è un costo a consumo.' : 'Una riga sotto ogni risposta. I costi sono una stima.'}
             checked={user.showMetrics}
             onChange={(showMetrics) => update({ showMetrics })}
           />

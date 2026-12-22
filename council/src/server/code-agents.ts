@@ -1,17 +1,19 @@
-import type { CanUseTool, EffortLevel, HookCallback, PermissionUpdate, SDKAssistantMessageError } from '@anthropic-ai/claude-agent-sdk';
-import type { ModelReasoningEffort, ThreadItem } from '@openai/codex-sdk';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import type { CanUseTool, EffortLevel, HookCallback, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
+import type { ModelReasoningEffort, ThreadEvent, ThreadItem } from '@openai/codex-sdk';
+import { writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import path from 'node:path';
 import { estimateCost } from '@/lib/catalog';
 import { SEARCH_PRICE } from '@/lib/bots';
 import { clip, type Ask, type CodeConfig, type CodeEvent, type CodeItem, type CodeStep, type FileChange } from '@/lib/code';
 import { covers } from '@/lib/split';
 import type { ErrorCode, Provider, Usage } from '@/lib/types';
+import { agentEnv, agentHome, loginFiles, secretPlaces } from './agent-env';
 import { dataDir, type AgentMemory } from './db';
 import type { AgentFiles } from './files';
 import { appError, CouncilError } from './errors';
+import { assertPlanSession, CLAUDE_ERROR, claudePlanOptions, codeFrom, codexEvents, planError, setting, without } from './plan-programs';
+import { codexUsage } from './providers';
 
 export interface Answer {
   allow: boolean;
@@ -28,7 +30,8 @@ export interface AgentCall {
   stage?: CodeStep['kind'];
   /** File affidati all'altro agente, che ci sta lavorando adesso. Per Claude il divieto è tecnico, Codex riceve solo l'istruzione. */
   avoid?: string[];
-  apiKey: string;
+  /** Null: lavora con l'abbonamento dell'utente. */
+  apiKey: string | null;
   memory: AgentMemory | null;
   signal: AbortSignal;
   emit: (ev: Exclude<CodeEvent, { type: 'end' | 'ask' }>) => void;
@@ -42,32 +45,7 @@ export type Agent = (call: AgentCall) => Promise<void>;
 
 // ---------- In comune ----------
 
-// L'agente riceve solo le variabili che servono: i segreti di Council non devono arrivare
-// ai comandi che esegue. Le impostazioni personali di Claude Code e Codex restano fuori.
-const PASS =
-  /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_\w+|TZ|TERM|TMPDIR|TEMP|TMP|(HTTPS?|NO|ALL)_PROXY|NODE_EXTRA_CA_CERTS|SSL_CERT_(FILE|DIR)|SystemRoot|SystemDrive|ComSpec|PATHEXT|USERPROFILE|APPDATA|LOCALAPPDATA|ProgramFiles.*|ProgramData|windir|NVM_DIR|VOLTA_HOME|PNPM_HOME|JAVA_HOME|GOPATH|CARGO_HOME|RUSTUP_HOME)$/i;
-
-export function agentEnv(extra: Record<string, string>): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && PASS.test(k)) env[k] = v;
-  return { ...env, ...extra };
-}
-
-export const agentsDir = () => path.join(dataDir(), 'agents');
-
-export function agentHome(name: string): string {
-  const dir = path.join(agentsDir(), name);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  return dir;
-}
-
 const NOTE = `Rispondi nella lingua dell'utente. Chi ti scrive può non essere uno sviluppatore: alla fine riassumi in poche righe e con parole semplici cosa hai fatto e cosa resta da fare.`;
-
-/** Chiavi e conversazioni di Council, più i posti dove di solito stanno le password: i comandi non le devono leggere. */
-const secretPlaces = () => [
-  dataDir(),
-  ...['.ssh', '.aws', '.gnupg', '.config/gcloud', '.netrc', '.npmrc', '.docker', '.kube'].map((d) => path.join(/* turbopackIgnore: true */ homedir(), d)),
-];
 
 /** Percorso breve per i file della cartella, completo per gli altri. */
 const shorten = (folder: string, file: string) => {
@@ -79,7 +57,7 @@ const shorten = (folder: string, file: string) => {
  * I programmi degli agenti sono facoltativi. `turbopackIgnore` li cerca solo quando servono:
  * se mancano, il resto dell'app funziona e qui si spiega come installarli.
  */
-async function load<T>(fn: () => Promise<T>, provider: Provider): Promise<T> {
+export async function load<T>(fn: () => Promise<T>, provider: Provider): Promise<T> {
   try {
     return await fn();
   } catch (e) {
@@ -92,36 +70,14 @@ async function load<T>(fn: () => Promise<T>, provider: Provider): Promise<T> {
   }
 }
 
-/** Il programma riporta l'errore del provider come testo. */
-function codeFrom(message: string): ErrorCode {
-  const m = message.toLowerCase();
-  if (/quota|credit balance|billing/.test(m)) return 'no_credit';
-  if (/\b401\b|invalid.{0,3}api.key|incorrect api key|authentication/.test(m)) return 'invalid_key';
-  if (/\b403\b|permission_error/.test(m)) return 'forbidden';
-  if (/\b404\b|model.{0,20}not.{0,3}(found|exist)|does not have access to model/.test(m)) return 'model_unavailable';
-  if (/\b429\b|rate.limit/.test(m)) return 'rate_limit';
-  if (/context.{0,10}(window|length)|prompt is too long/.test(m)) return 'too_long';
-  if (/stream disconnected|error sending request|connection|network|econn|enotfound/.test(m)) return 'network';
-  if (/\b5\d\d\b|overloaded/.test(m)) return 'overloaded';
-  return 'internal';
-}
-
-function agentError(provider: Provider, message: string, code = codeFrom(message)): CouncilError {
+function agentError(provider: Provider, message: string, plan: boolean, code = codeFrom(message)): CouncilError {
+  if (plan) return planError(provider, message, code);
   if (code !== 'internal') return new CouncilError(appError(code, provider, message));
   console.error(message);
   return new CouncilError({ code, provider, message: `L’agente si è fermato: ${message.slice(0, 300) || 'errore imprevisto'}` });
 }
 
 // ---------- Claude Agent ----------
-
-const CLAUDE_ERROR: Partial<Record<SDKAssistantMessageError, ErrorCode>> = {
-  authentication_failed: 'invalid_key',
-  billing_error: 'no_credit',
-  rate_limit: 'rate_limit',
-  overloaded: 'overloaded',
-  server_error: 'overloaded',
-  model_not_found: 'model_unavailable',
-};
 
 const DENIED = 'L’utente non ha dato il permesso.';
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
@@ -223,6 +179,7 @@ async function projectNotes(folder: string): Promise<string> {
 export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], apiKey, memory, signal, emit, ask, remember }) => {
   const { query } = await load(() => import(/* turbopackIgnore: true */ '@anthropic-ai/claude-agent-sdk'), 'anthropic');
   const { folder } = config;
+  const plan = apiKey === null;
   const abort = new AbortController();
   const stop = () => abort.abort();
   signal.addEventListener('abort', stop, { once: true });
@@ -288,17 +245,23 @@ export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], ap
           credentials: { envVars: [{ name: 'ANTHROPIC_API_KEY', mode: 'deny' }] },
         },
         // Le chiavi e le conversazioni di Council restano fuori portata anche se la cartella scelta le contiene.
-        settings: { permissions: { deny: ['Read', 'Edit'].map((t) => `${t}(/${dataDir()}/**)`) } },
+        settings: {
+          permissions: { deny: ['Read', 'Edit'].flatMap((t) => [`${dataDir()}/**`, ...loginFiles()].map((p) => `${t}(/${p})`)) },
+        },
         settingSources: [],
         strictMcpConfig: true,
         skills: [],
         systemPrompt: { type: 'preset', preset: 'claude_code', append: NOTE + (await projectNotes(folder)) },
-        env: agentEnv({
-          ANTHROPIC_API_KEY: apiKey,
-          ...(process.env.ANTHROPIC_BASE_URL && { ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL }),
-          CLAUDE_CONFIG_DIR: agentHome('claude'),
-          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-        }),
+        ...(plan
+          ? claudePlanOptions()
+          : {
+              env: agentEnv({
+                ANTHROPIC_API_KEY: apiKey,
+                ...(process.env.ANTHROPIC_BASE_URL && { ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL }),
+                CLAUDE_CONFIG_DIR: agentHome('claude'),
+                CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+              }),
+            }),
         stderr: (d) => {
           stderr = (stderr + d).slice(-2000);
         },
@@ -306,8 +269,10 @@ export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], ap
     });
 
     for await (const m of stream) {
-      if (m.type === 'system' && m.subtype === 'init') remember({ id: m.session_id });
-      else if (m.type === 'system' && m.subtype === 'model_refusal_fallback') {
+      if (m.type === 'system' && m.subtype === 'init') {
+        if (plan) assertPlanSession(m.apiKeySource);
+        remember({ id: m.session_id, plan });
+      } else if (m.type === 'system' && m.subtype === 'model_refusal_fallback') {
         emit({ type: 'notice', text: 'I filtri di sicurezza hanno bloccato il modello scelto: ha proseguito un altro modello Claude.' });
       } else if (m.type === 'stream_event' && !m.parent_tool_use_id) {
         const ev = m.event;
@@ -348,7 +313,7 @@ export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], ap
           usage.cacheWrite += u.cacheCreationInputTokens;
           usage.output += u.outputTokens;
         }
-        emit({ type: 'usage', usage, cost: m.total_cost_usd });
+        emit({ type: 'usage', usage, cost: plan ? 0 : m.total_cost_usd });
         if (m.subtype !== 'success') failure ??= { text: m.errors.join('\n') };
         else if (m.is_error) failure ??= { text: m.result };
         else failure = null; // un errore passeggero, poi superato
@@ -356,6 +321,7 @@ export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], ap
     }
   } catch (e) {
     if (signal.aborted) return;
+    if (e instanceof CouncilError) throw e;
     failure ??= { text: `${e instanceof Error ? e.message : ''} ${stderr}`.trim() };
   } finally {
     signal.removeEventListener('abort', stop);
@@ -369,7 +335,7 @@ export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], ap
       message: 'La memoria di questa sessione non c’è più. Riprova: l’agente ripartirà senza ricordare i lavori precedenti.',
     });
   }
-  throw agentError('anthropic', failure.text, failure.code);
+  throw agentError('anthropic', failure.text, plan, failure.code);
 };
 
 // ---------- Codex ----------
@@ -422,17 +388,50 @@ export function codexItem(folder: string, i: ThreadItem, finished: boolean): Cod
 }
 
 /** I permessi di serie di Codex, ma senza accesso ai posti dove stanno chiavi e password. */
+function codexPermissions(): string {
+  // Nel formato di Codex le stringhe si scrivono come in JSON.
+  const denied = secretPlaces().map((p) => `${JSON.stringify(p)}="deny"`).join(',');
+  const profile = (name: string, base: string) => `council-${name}={extends="${base}",filesystem={${denied}}}`;
+  return `{${profile('read', ':read-only')},${profile('edit', ':workspace')}}`;
+}
+/** Con le chiavi API Codex usa una cartella di Council, separata da quella personale dell'utente. */
 function codexHome(): string {
   const dir = agentHome('codex');
-  // Nel formato di Codex le stringhe si scrivono come in JSON.
-  const denied = secretPlaces().map((p) => `${JSON.stringify(p)} = "deny"\n`).join('');
-  const profile = (name: string, base: string) =>
-    `[permissions.council-${name}]\nextends = "${base}"\n[permissions.council-${name}.filesystem]\n${denied}\n`;
-  writeFileSync(path.join(dir, 'config.toml'), profile('read', ':read-only') + profile('edit', ':workspace'));
+  writeFileSync(path.join(dir, 'config.toml'), `permissions = ${codexPermissions()}\n`);
   return dir;
 }
 
-export const codexAgent: Agent = async ({ config, prompt, files, apiKey, memory, signal, emit, remember }) => {
+/** Con l'abbonamento Codex usa l'accesso dell'utente, ma non le sue impostazioni e le app collegate a ChatGPT. */
+function codexPlanEvents({ config, files, memory, signal, prompt }: Pick<AgentCall, 'config' | 'files' | 'memory' | 'signal' | 'prompt'>) {
+  const args = [
+    '--json',
+    '--ignore-user-config',
+    '--ignore-rules',
+    '--skip-git-repo-check',
+    ...['--cd', config.folder],
+    ...['--model', config.model],
+    ...setting('model_reasoning_effort', config.effort),
+    ...setting('developer_instructions', NOTE),
+    ...['-c', `permissions=${codexPermissions()}`],
+    ...setting('default_permissions', codexAccess(config)),
+    ...setting('approval_policy', 'never'),
+    ...setting('web_search', 'cached'),
+    ...setting('analytics.enabled', false),
+    ...setting('skills.include_instructions', false),
+    ...without('apps', 'plugins', 'memories', 'browser_use', 'computer_use', 'in_app_browser', 'tool_suggest', 'skill_mcp_dependency_install'),
+    ...(memory ? ['resume'] : []),
+    ...(files?.images ?? []).map((p) => `--image=${p}`),
+    '--',
+    ...(memory ? [memory.id] : []),
+    '-',
+  ];
+  return codexEvents(args, prompt, config.folder, signal);
+}
+
+const codexAccess = (c: CodeConfig) => `council-${c.access === 'read' ? 'read' : 'edit'}`;
+
+/** Con le chiavi API si passa dalla libreria ufficiale. */
+async function codexKeyEvents(apiKey: string, { config, files, memory, signal, prompt }: AgentCall): Promise<AsyncIterable<ThreadEvent>> {
   const { Codex } = await load(() => import(/* turbopackIgnore: true */ '@openai/codex-sdk'), 'openai');
   const codex = new Codex({
     apiKey,
@@ -442,7 +441,7 @@ export const codexAgent: Agent = async ({ config, prompt, files, apiKey, memory,
       // Niente statistiche d'uso a OpenAI.
       analytics: { enabled: false },
       developer_instructions: NOTE,
-      default_permissions: `council-${config.access === 'read' ? 'read' : 'edit'}`,
+      default_permissions: codexAccess(config),
       shell_environment_policy: { exclude: ['CODEX_API_KEY', 'OPENAI_API_KEY'] },
     },
   });
@@ -459,16 +458,20 @@ export const codexAgent: Agent = async ({ config, prompt, files, apiKey, memory,
 
   const images = files?.images ?? [];
   const input = [{ type: 'text' as const, text: prompt }, ...images.map((p) => ({ type: 'local_image' as const, path: p }))];
+  return (await thread.runStreamed(images.length ? input : prompt, { signal })).events;
+}
 
+export const codexAgent: Agent = async (call) => {
+  const { config, apiKey, memory, signal, emit, remember } = call;
+  const plan = apiKey === null;
   let known = memory;
   let searches = 0;
   let failure = '';
   let finished = false;
   try {
-    const { events } = await thread.runStreamed(images.length ? input : prompt, { signal });
-    for await (const ev of events) {
+    for await (const ev of plan ? codexPlanEvents(call) : await codexKeyEvents(apiKey, call)) {
       if (ev.type === 'thread.started') {
-        known = { id: ev.thread_id, counted: known?.id === ev.thread_id ? known.counted : undefined };
+        known = { id: ev.thread_id, plan, counted: known?.id === ev.thread_id ? known.counted : undefined };
         remember(known);
       } else if (ev.type === 'item.started' || ev.type === 'item.updated' || ev.type === 'item.completed') {
         if (ev.type === 'item.completed' && ev.item.type === 'web_search') searches++;
@@ -478,13 +481,7 @@ export const codexAgent: Agent = async ({ config, prompt, files, apiKey, memory,
       } else if (ev.type === 'turn.completed') {
         finished = true;
         // Codex dà il totale della conversazione: il lavoro di adesso è la differenza.
-        const u = ev.usage;
-        const total: Usage = {
-          input: Math.max(0, u.input_tokens - u.cached_input_tokens - u.cache_write_input_tokens),
-          cacheRead: u.cached_input_tokens,
-          cacheWrite: u.cache_write_input_tokens,
-          output: u.output_tokens,
-        };
+        const total = codexUsage(ev.usage);
         const before = known?.counted;
         const minus = (k: keyof Usage) => Math.max(0, total[k] - (before?.[k] ?? 0));
         const usage: Usage = {
@@ -493,13 +490,14 @@ export const codexAgent: Agent = async ({ config, prompt, files, apiKey, memory,
           cacheWrite: minus('cacheWrite'),
           output: minus('output'),
         };
-        emit({ type: 'usage', usage, cost: estimateCost('openai', config.model, usage) + searches * SEARCH_PRICE });
+        emit({ type: 'usage', usage, cost: plan ? 0 : estimateCost('openai', config.model, usage) + searches * SEARCH_PRICE });
         if (known) remember({ ...known, counted: total });
       } else if (ev.type === 'turn.failed') failure = ev.error.message;
       else if (ev.type === 'error') failure = ev.message; // spesso è solo un nuovo tentativo di connessione
     }
   } catch (e) {
     if (signal.aborted) return;
+    if (e instanceof CouncilError) throw e;
     // Se il programma si chiude male, il motivo utile è l'ultimo errore comunicato.
     failure ||= e instanceof Error ? e.message : 'errore imprevisto';
     finished = false;
@@ -513,5 +511,5 @@ export const codexAgent: Agent = async ({ config, prompt, files, apiKey, memory,
       message: 'La memoria di questa sessione non c’è più. Riprova: l’agente ripartirà senza ricordare i lavori precedenti.',
     });
   }
-  throw agentError('openai', failure || 'risposta incompleta');
+  throw agentError('openai', failure || 'risposta incompleta', plan);
 };
