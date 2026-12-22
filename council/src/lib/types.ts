@@ -134,6 +134,8 @@ export interface User {
   source: Source;
   /** Gli abbonamenti sono personali: può usarli solo il proprietario di Council. */
   canPlan: boolean;
+  /** Gli abbonamenti sono accesi, ma per un altro account: va spiegato, altrimenti sembra che manchino. */
+  planElsewhere: boolean;
   keys: Record<Provider, KeyInfo | null>;
   /** Falso per chi si è registrato con Google o GitHub. */
   hasPassword: boolean;

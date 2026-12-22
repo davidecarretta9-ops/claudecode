@@ -64,6 +64,18 @@ export function Access({ user, onUser, wide }: { user: User; onUser: (u: User) =
           ]}
         />
       )}
+      {user.planElsewhere && (
+        <div className="space-y-2 rounded-2xl bg-fill-strong px-4 py-3 text-[15px]">
+          <p>
+            <strong className="font-semibold">Vuoi usare i tuoi abbonamenti?</strong> Su questo Council può farlo solo il proprietario, di
+            solito il primo account creato. Tu sei in un altro account.
+          </p>
+          <p>
+            Esci ed entra con quello. Se Council è tuo, puoi anche aggiungere <code>COUNCIL_OWNER=</code> seguito dall’email di questo
+            account al file <code>.env.local</code>, nella cartella di Council, e riavviare.
+          </p>
+        </div>
+      )}
       <ErrorText>{error}</ErrorText>
       {user.source === 'plan' ? (
         <PlanCards className={cards} />

@@ -157,14 +157,14 @@ export function isOwner(userId: string): boolean {
 }
 
 /** Gli abbonamenti valgono per chi li ha: gli altri account di Council usano le proprie chiavi. */
-const canPlan = (userId: string) => process.env.COUNCIL_PLAN?.trim().toLowerCase() !== 'off' && isOwner(userId);
+const planOn = () => process.env.COUNCIL_PLAN?.trim().toLowerCase() !== 'off';
 
 export function getUser(id: string): User | null {
   const r = one('SELECT * FROM users WHERE id = ?', id);
   if (!r) return null;
   const keys: Record<Provider, KeyInfo | null> = { openai: null, anthropic: null };
   for (const p of Object.keys(keys) as Provider[]) keys[p] = getKeyInfo(id, p);
-  const plan = canPlan(id);
+  const plan = planOn() && isOwner(id);
   return {
     email: String(r.email),
     demo: !!r.demo,
@@ -173,6 +173,7 @@ export function getUser(id: string): User | null {
     look: (r.look && parseLook(JSON.parse(String(r.look)))) || DEFAULT_LOOK,
     source: plan && r.source !== 'api' ? 'plan' : 'api',
     canPlan: plan,
+    planElsewhere: planOn() && !plan,
     keys,
     hasPassword: r.password_hash !== '',
     socials: all('SELECT provider FROM identities WHERE user_id = ?', id).map((i) => i.provider as Social),

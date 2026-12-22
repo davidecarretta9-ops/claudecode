@@ -63,8 +63,8 @@ describe('chi può usare gli abbonamenti', () => {
   it('solo il proprietario, che li trova già scelti', () => {
     db.createUser('primo', 'primo@esempio.it', 'x');
     db.createUser('secondo', 'secondo@esempio.it', 'x');
-    expect(db.getUser('primo')).toMatchObject({ source: 'plan', canPlan: true });
-    expect(db.getUser('secondo')).toMatchObject({ source: 'api', canPlan: false });
+    expect(db.getUser('primo')).toMatchObject({ source: 'plan', canPlan: true, planElsewhere: false });
+    expect(db.getUser('secondo')).toMatchObject({ source: 'api', canPlan: false, planElsewhere: true });
     // Nemmeno se la scelta è stata salvata.
     db.updateUser('secondo', { source: 'plan' });
     expect(db.getUser('secondo')?.source).toBe('api');
@@ -78,7 +78,7 @@ describe('chi può usare gli abbonamenti', () => {
     expect(db.getUser('secondo')?.source).toBe('plan');
     vi.stubEnv('COUNCIL_OWNER', '');
     vi.stubEnv('COUNCIL_PLAN', 'off');
-    expect(db.getUser('primo')).toMatchObject({ source: 'api', canPlan: false });
+    expect(db.getUser('primo')).toMatchObject({ source: 'api', canPlan: false, planElsewhere: false });
   });
 
   it('chat, bot e Code non usano le chiavi salvate se manca un accesso', async () => {
