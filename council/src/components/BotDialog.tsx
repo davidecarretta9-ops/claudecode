@@ -429,8 +429,8 @@ export function BotDialog({
           />
           {c.partner && (
             <p className="mt-2.5 text-[15px] text-muted">
-              ChatGPT e Claude preparano ognuno la sua risposta, uno scrive quella finale e l’altro la controlla. Sono da 2 a 5
-              interventi invece di uno, quindi {plan ? 'consuma prima il limite degli abbonamenti' : 'costa di più'}.
+              Uno prepara la risposta e l’altro la controlla. Ai messaggi semplici risponde uno solo, per{' '}
+              {plan ? 'non consumare gli abbonamenti' : 'spendere meno'}.
             </p>
           )}
           <MissingNotice user={user} team={team} className="mt-3" />
@@ -443,7 +443,7 @@ export function BotDialog({
 
         {c.partner && (
           <>
-            <Group title="Chi scrive la risposta finale">
+            <Group title="Chi scrive la risposta">
               <Segmented
                 value={c.provider}
                 onChange={setWriter}

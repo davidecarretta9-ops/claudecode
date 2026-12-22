@@ -37,6 +37,8 @@ describe('configurazione', () => {
     const codex = { ...CONFIG, provider: 'openai', model: 'gpt-6.2-sol' };
     expect(parseCodeConfig(codex)).toMatch(/permesso/);
     expect(parseCodeConfig({ ...codex, access: 'edit' })).toMatchObject({ provider: 'openai', access: 'edit' });
+    expect(parseCodeConfig({ ...codex, access: 'auto' })).toMatchObject({ access: 'auto' });
+    expect(parseCodeConfig({ ...CONFIG, access: 'auto', cloud: { base: 'main' } })).toMatch(/cloud/);
   });
 });
 
@@ -198,6 +200,16 @@ describe('server', () => {
     expect(saved.items.some((i) => i.kind === 'edit')).toBe(false);
   }, 20_000);
 
+  it('non chiede nulla se fa tutto da solo', async () => {
+    const folder = path.join(root, 'sito');
+    const alone = await code.startSession(first, { ...CONFIG, access: 'auto', folder }, 'Cambia il saluto');
+    let asked = 0;
+    code.followTask(alone.task.id, (ev) => void (asked += Number(ev.type === 'ask')));
+    await vi.waitFor(() => expect(code.liveTask(alone.task.id)).toBeUndefined(), 15_000);
+    expect(asked).toBe(0);
+    expect(db.listCodeTasks(alone.session.id, code.liveTask)[0].items.some((i) => i.kind === 'edit')).toBe(true);
+  }, 20_000);
+
   it('si interrompe anche mentre aspetta un permesso', async () => {
     const { session, task } = await code.startSession(first, { ...CONFIG, folder: path.join(root, 'sito') }, 'Ancora');
     await vi.waitFor(() => expect(code.liveTask(task.id)?.ask).toBeDefined(), 8000);
@@ -225,8 +237,9 @@ describe('server', () => {
     await vi.waitFor(() => expect(code.liveTask(task.id)).toBeUndefined(), 25_000);
     const [saved] = db.listCodeTasks(session.id, code.liveTask);
     expect(saved).toMatchObject({ status: 'done', notices: [] });
-    expect(saved.steps!.map((s) => s.kind)).toEqual(['brief', 'plan', 'plan', 'split', 'agree', 'work', 'work', 'join', 'review']);
+    expect(saved.steps!.map((s) => s.kind)).toEqual(['brief', 'agree', 'work', 'work', 'join', 'review']);
     expect(saved.steps!.at(-1)).toMatchObject({ provider: 'openai', agrees: true });
+    expect(saved.steps![0].split?.parts).toHaveLength(2);
     const swapped: CodeConfig = { ...config, provider: 'openai', model: 'gpt-6.2-sol', partner: { model: 'claude-sonnet-5-6', effort: 'low' } };
     expect(code.configureSession(session, { config: swapped }).config.provider).toBe('openai');
     expect(() => code.configureSession(session, { config: { ...config, partner: undefined } })).toThrow(/nuova sessione/);

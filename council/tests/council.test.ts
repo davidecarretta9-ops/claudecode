@@ -199,11 +199,29 @@ describe('lavoro diviso', () => {
     expect(calls[3].instruction).toContain('openai:part');
   });
 
-  it('una domanda semplice la risolve uno e la controlla l’altro', async () => {
-    const one = await run(mode, replies({ split: block({ parti: [{ chi: 'ChatGPT', cosa: 'tutto' }] }) }));
-    expect(one.order).toEqual(['anthropic:split', 'openai:part', 'anthropic:check', 'anthropic:synthesis']);
-    const unreadable = await run(mode, replies({ split: 'Nessun blocco.' }));
-    expect(unreadable.order).toEqual(['anthropic:split', 'anthropic:part', 'openai:check', 'anthropic:synthesis']);
+  it('a una domanda semplice risponde uno solo, con una chiamata', async () => {
+    const { order, turn } = await run(mode, replies({ split: 'Ciao!\n<divisione>\n{"parti": [], "pronta": true}\n</divisione>' }));
+    expect(order).toEqual(['anthropic:split']);
+    expect(turn.status).toBe('done');
+    expect(finalStep(turn)).toMatchObject({ text: 'Ciao!', provider: 'anthropic', phase: 3 });
+  });
+
+  it('se non si divide, la risposta di uno va bene così quando l’altro la approva', async () => {
+    const solo = block({ parti: [{ chi: 'ChatGPT', cosa: 'tutto' }] });
+    const good = await run(mode, replies({ split: solo, check: YES }));
+    expect(good.order).toEqual(['anthropic:split', 'openai:part', 'anthropic:check']);
+    expect(finalStep(good.turn)).toMatchObject({ text: 'openai:part', provider: 'openai' });
+    expect(good.turn.writer?.provider).toBe('openai');
+    const bad = await run(mode, replies({ split: solo, check: 'Manca un caso.\nVERDETTO: NON CONCORDO' }));
+    expect(bad.order).toEqual(['anthropic:split', 'openai:part', 'anthropic:check', 'openai:synthesis']);
+    expect(bad.calls[3].instruction).toContain('Manca un caso.');
+    const unreadable = await run(mode, replies({ split: 'Nessun blocco.', check: YES }));
+    expect(unreadable.order).toEqual(['anthropic:split', 'anthropic:part', 'openai:check']);
+  });
+
+  it('lo sforzo alto serve a chi risolve e a chi scrive, non a chi organizza', async () => {
+    const { calls } = await run({ ...mode, openaiEffort: 'max', anthropicEffort: 'high' }, replies());
+    expect(calls.map((c) => `${c.role}:${c.effort}`)).toEqual(['split:medium', 'agree:medium', 'part:high', 'part:max', 'check:medium', 'synthesis:high']);
   });
 
   it('se uno dei due non finisce, la sua parte la fa l’altro', async () => {

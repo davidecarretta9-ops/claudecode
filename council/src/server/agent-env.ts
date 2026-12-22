@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { dataDir } from './db';
@@ -37,6 +37,10 @@ export const planMemories = () => [
   path.join(/* turbopackIgnore: true */ claudeHome(), 'projects'),
   path.join(/* turbopackIgnore: true */ codexHome(), 'sessions'),
 ];
+
+/** Dove i programmi di installazione tengono ciò che scaricano. Solo quelle che esistono già. */
+export const packageCaches = () =>
+  ['.npm', '.cache', '.yarn', '.bun', '.cargo/registry', 'go/pkg', 'Library/Caches', 'Library/pnpm'].map((d) => home(d)).filter((d) => existsSync(d));
 
 /** Chiavi e conversazioni di Council, più i posti dove di solito stanno le password: i comandi non le devono leggere. */
 export const secretPlaces = () => [

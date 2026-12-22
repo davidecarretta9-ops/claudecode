@@ -28,7 +28,7 @@ const newPartner = (lead: Provider): NonNullable<CodeConfig['partner']> => ({
 
 const crewOf = (c: CodeConfig) => (c.partner ? 'both' : c.provider);
 const CREW = [
-  { id: 'both', name: 'Insieme', hint: 'Si dividono il lavoro' },
+  { id: 'both', name: 'Insieme', hint: 'Si organizzano per spendere meno' },
   { id: 'anthropic', name: 'Solo Claude Agent', hint: AGENT_HINT.anthropic },
   { id: 'openai', name: 'Solo Codex', hint: AGENT_HINT.openai },
 ] as const;
@@ -191,15 +191,14 @@ export function CodeSetup({
             options={(['openai', 'anthropic'] as const).map((p) => ({ id: p, label: AGENT_NAME[p] }))}
           />
           <p className="mt-2.5 text-[15px] text-muted">
-            Ognuno studia la richiesta, poi decidono insieme il piano e si dividono il lavoro. {AGENT_NAME[c.provider]} propone le
-            parti e alla fine le unisce, {AGENT_NAME[otherProvider(c.provider)]} controlla il risultato. Un lavoro piccolo lo fa uno
-            solo. Costa di più di un agente solo.
+            {AGENT_NAME[c.provider]} prepara il lavoro e propone chi lo fa. Di norma lo fa uno solo e l’altro lo controlla, per non
+            consumare il doppio. Si dividono i compiti solo se il lavoro è grande.
           </p>
         </Group>
       )}
 
       <Group title={c.partner ? 'Cosa possono fare' : 'Cosa può fare'}>
-        <div className={cx('grid gap-2', !fixed && (c.provider === 'anthropic' && !c.cloud ? 'lg:grid-cols-3' : 'lg:grid-cols-2'))}>
+        <div className={cx('grid gap-2', !fixed && (c.provider === 'openai' && !c.cloud ? 'lg:grid-cols-3' : 'lg:grid-cols-2'))}>
           {(c.cloud ? CLOUD_ACCESS : []).map((a) => (
             <Option key={a.id} name="access" checked={c.access === a.id} onSelect={() => set({ access: a.id })} title={a.label} hint={a.hint} />
           ))}
@@ -218,7 +217,7 @@ export function CodeSetup({
 
       {c.cloud && (
         <p className="text-[15px] text-muted">
-          {c.partner && 'Decidono insieme il piano, si dividono il lavoro e si controllano. Claude unisce le parti. '}
+          {c.partner && 'Di norma il lavoro lo fa uno solo e l’altro lo controlla. Se è grande si dividono i compiti e Claude unisce le parti. '}
           Nel cloud modello e sforzo si scelgono altrove: per Claude nella sua attività su claude.ai, per Codex su chatgpt.com/codex.
         </p>
       )}

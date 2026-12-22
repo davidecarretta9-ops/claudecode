@@ -13,6 +13,10 @@ export interface Split {
   parts: Part[];
   /** Chi deve finire prima che l'altro cominci. Assente se possono lavorare nello stesso momento. */
   first?: Provider;
+  /** Falso se la modifica è così piccola che un controllo costerebbe più di quanto serve. */
+  check?: false;
+  /** Solo in Chat: la domanda era semplice e il testo è già la risposta. */
+  ready?: true;
 }
 
 const MAX_PARTS = 12;
@@ -37,7 +41,7 @@ export function parseSplit(text: string): Split | null {
   if (start < 0) return null;
   const body = text.slice(start);
   const json = body.slice(body.indexOf('{'), body.lastIndexOf('}') + 1);
-  let raw: { parti?: unknown; prima?: unknown };
+  let raw: { parti?: unknown; prima?: unknown; controllo?: unknown; pronta?: unknown };
   try {
     raw = JSON.parse(json);
   } catch {
@@ -54,7 +58,7 @@ export function parseSplit(text: string): Split | null {
   }
   if (parts.length > MAX_PARTS) return null;
   const first = who(raw.prima);
-  return { parts, ...(first && { first }) };
+  return { parts, ...(first && { first }), ...(raw.controllo === false && { check: false as const }), ...(raw.pronta === true && { ready: true as const }) };
 }
 
 export const partsOf = (split: Split, provider: Provider) => split.parts.filter((p) => p.provider === provider);

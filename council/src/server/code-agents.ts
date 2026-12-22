@@ -5,11 +5,11 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { estimateCost } from '@/lib/catalog';
 import { SEARCH_PRICE } from '@/lib/bots';
-import { clip, type Ask, type CodeConfig, type CodeEvent, type CodeItem, type CodeStep, type FileChange } from '@/lib/code';
+import { clip, type Access, type Ask, type CodeConfig, type CodeEvent, type CodeItem, type CodeStep, type FileChange } from '@/lib/code';
 import { covers } from '@/lib/split';
 import type { ErrorCode, Provider, Usage } from '@/lib/types';
 import { NO_USE, subtractUsage } from '@/lib/tokens';
-import { agentEnv, agentHome, loginFiles, planMemories, secretPlaces } from './agent-env';
+import { agentEnv, agentHome, loginFiles, packageCaches, planMemories, secretPlaces } from './agent-env';
 import { dataDir, type AgentMemory } from './db';
 import type { AgentFiles } from './files';
 import { appError, CouncilError } from './errors';
@@ -20,10 +20,14 @@ export interface Answer {
   allow: boolean;
   /** Vale per tutto il lavoro in corso. */
   always?: boolean;
+  /** Da adesso, in questo lavoro, non chiedere più nulla. */
+  auto?: boolean;
 }
 
 export interface AgentCall {
   config: CodeConfig;
+  /** Il permesso dato dall'utente a tutto il lavoro. `config.access` è quello della fase in corso, che può essere più stretto. */
+  granted: Access;
   prompt: string;
   /** Copie degli allegati: Claude deve avere accesso alla loro cartella, Codex riceve subito le immagini. */
   files?: Pick<AgentFiles, 'dir' | 'images'>;
@@ -43,12 +47,23 @@ export interface AgentCall {
   onUsage?: (usage: Usage) => void;
 }
 
+/** Ciò che decide chi conduce il lavoro. Il resto (accesso, memoria, conteggi) lo aggiunge `runAgent`. */
+export type StageCall = Omit<AgentCall, 'apiKey' | 'memory' | 'remember' | 'granted' | 'onUsage'>;
+
 /** Svolge un lavoro. Termina quando ha finito, lancia un errore se qualcosa va storto. */
 export type Agent = (call: AgentCall) => Promise<void>;
 
 // ---------- In comune ----------
 
-const NOTE = `Rispondi nella lingua dell'utente. Chi ti scrive può non essere uno sviluppatore: alla fine riassumi in poche righe e con parole semplici cosa hai fatto e cosa resta da fare.`;
+const NOTE = `Rispondi nella lingua dell'utente e con parole semplici: chi legge può non essere uno sviluppatore.
+Scrivi poco. Mentre lavori non commentare i singoli passaggi. Il resoconto finale va da 1 a 4 frasi brevi: cosa è cambiato, se l'hai provato, cosa resta da fare. Niente elenchi di file, codice, titoli o ripetizioni della richiesta. Se è una domanda, rispondi in modo diretto e breve. Scrivi di più solo se l'utente lo chiede.
+Risparmia: cerca prima di aprire, leggi solo le parti dei file che servono, non rileggere ciò che conosci già e non ripetere una prova se nulla è cambiato.`;
+
+const ALONE = `
+Lavori da solo: nessuno può risponderti. Non fare domande e non chiedere conferme: se qualcosa non è chiaro scegli la strada più prudente e dillo alla fine. Ogni comando è già approvato, ma usa solo quelli che servono alla richiesta. Se l'utente non l'ha chiesto, non pubblicare o inviare nulla all'esterno, non cancellare dati e non cambiare altro sul computer.`;
+
+/** Uguale in ogni fase del lavoro: se cambiasse, il modello dovrebbe rileggere tutto da capo, a prezzo pieno. */
+const notes = (granted: Access) => NOTE + (granted === 'auto' ? ALONE : '');
 
 /** Percorso breve per i file della cartella, completo per gli altri. */
 const shorten = (folder: string, file: string) => {
@@ -140,7 +155,8 @@ function finishItem(item: CodeItem, output: string, failed: boolean, raw: unknow
 
 function claudeQuestion(folder: string, tool: string, input: Input): Omit<Ask, 'id'> {
   const file = shorten(folder, str(input.file_path) || str(input.path));
-  const outside = path.isAbsolute(file) ? ', fuori dalla cartella' : '';
+  const away = path.isAbsolute(file);
+  const outside = away ? ', fuori dalla cartella' : '';
   switch (tool) {
     case 'Bash':
       return {
@@ -151,7 +167,7 @@ function claudeQuestion(folder: string, tool: string, input: Input): Omit<Ask, '
       };
     case 'Edit':
     case 'Write':
-      return { title: `Posso modificare questo file${outside}?`, detail: file, diff: clip(proposedDiff(tool, input)) };
+      return { title: `Posso modificare questo file${outside}?`, detail: file, diff: clip(proposedDiff(tool, input)), outside: away };
     case 'Read':
     case 'Glob':
     case 'Grep':
@@ -179,7 +195,7 @@ async function projectNotes(folder: string): Promise<string> {
   return text.trim() ? `\n\n# Istruzioni del progetto (CLAUDE.md)\n\n${clip(text, 40_000)}` : '';
 }
 
-export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], apiKey, memory, signal, emit, ask, remember, onUsage }) => {
+export const claudeAgent: Agent = async ({ config, granted, prompt, files, avoid = [], apiKey, memory, signal, emit, ask, remember, onUsage }) => {
   const { query } = await load(() => import(/* turbopackIgnore: true */ '@anthropic-ai/claude-agent-sdk'), 'anthropic');
   const { folder } = config;
   const plan = apiKey === null;
@@ -196,6 +212,21 @@ export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], ap
     }
     return { behavior: 'allow', updatedInput: input, ...(answer.always && { updatedPermissions: always }) };
   };
+
+  // Una fase di sola lettura dentro un lavoro che poi modifica: gli strumenti restano gli stessi, così Claude
+  // riusa ciò che ha già letto invece di ripagarlo, ma quelli che non leggono vengono rifiutati.
+  const writes = granted !== 'read';
+  const looking = writes && config.access === 'read';
+  const onlyLook: HookCallback = async (input) =>
+    input.hook_event_name !== 'PreToolUse' || READ_TOOLS.includes(input.tool_name)
+      ? {}
+      : {
+          hookSpecificOutput: {
+            hookEventName: 'PreToolUse',
+            permissionDecision: 'deny',
+            permissionDecisionReason: 'In questa fase puoi solo leggere i file.',
+          },
+        };
 
   /** Vale anche quando le modifiche sono già permesse e `canUseTool` non viene interpellato. */
   const notMine: HookCallback = async (input) => {
@@ -226,26 +257,28 @@ export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], ap
 
   try {
     const stream = query({
-      prompt,
+      prompt: looking ? `${prompt}\n\n(In questa fase funzionano solo ${READ_TOOLS.join(', ')}.)` : prompt,
       options: {
         cwd: folder,
         additionalDirectories: files && [files.dir],
         abortController: abort,
         canUseTool,
-        ...(avoid.length && { hooks: { PreToolUse: [{ matcher: 'Edit|Write', hooks: [notMine] }] } }),
+        ...(looking
+          ? { hooks: { PreToolUse: [{ hooks: [onlyLook] }] } }
+          : avoid.length && { hooks: { PreToolUse: [{ matcher: 'Edit|Write', hooks: [notMine] }] } }),
         verbatimPrompts: true,
         model: config.model,
         effort: config.effort as EffortLevel, // `codeEfforts` propone solo quelli di Claude
         resume: memory?.id,
         includePartialMessages: true,
-        tools: config.access === 'read' ? READ_TOOLS : ALL_TOOLS,
+        tools: writes ? ALL_TOOLS : READ_TOOLS,
         // 'dontAsk' nega in silenzio ciò che non è già permesso, cioè leggere dentro la cartella.
-        permissionMode: ({ read: 'dontAsk', ask: 'default', edit: 'acceptEdits' } as const)[config.access],
+        permissionMode: ({ read: 'dontAsk', ask: 'default', edit: 'acceptEdits', auto: 'acceptEdits' } as const)[config.access],
         sandbox: {
-          enabled: config.access !== 'read',
+          enabled: writes,
           // Senza isolamento (es. su Linux senza bubblewrap) ogni comando passa da una richiesta di permesso.
           failIfUnavailable: false,
-          autoAllowBashIfSandboxed: config.access === 'edit',
+          autoAllowBashIfSandboxed: granted === 'edit' || granted === 'auto',
           filesystem: { denyRead: secretPlaces() },
           credentials: { envVars: [{ name: 'ANTHROPIC_API_KEY', mode: 'deny' }] },
         },
@@ -256,7 +289,7 @@ export const claudeAgent: Agent = async ({ config, prompt, files, avoid = [], ap
         settingSources: [],
         strictMcpConfig: true,
         skills: [],
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: NOTE + (await projectNotes(folder)) },
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: notes(granted) + (await projectNotes(folder)) },
         ...(plan
           ? claudePlanOptions()
           : {
@@ -414,8 +447,11 @@ export function codexItem(folder: string, i: ThreadItem, finished: boolean): Cod
 function codexPermissions(): string {
   // Nel formato di Codex le stringhe si scrivono come in JSON.
   const denied = secretPlaces().map((p) => `${JSON.stringify(p)}="deny"`).join(',');
-  const profile = (name: string, base: string) => `council-${name}={extends="${base}",filesystem={${denied}}}`;
-  return `{${profile('read', ':read-only')},${profile('edit', ':workspace')}}`;
+  const profile = (name: string, base: string, files = '', more = '') => `council-${name}={extends="${base}",filesystem={${denied}${files}}${more}}`;
+  // Da solo deve poter installare pacchetti e salvare con Git: servono internet, `.git` e le cartelle dove si tengono i pacchetti scaricati.
+  const caches = packageCaches().map((p) => `,${JSON.stringify(p)}="write"`).join('');
+  const auto = profile('auto', ':workspace', `${caches},":workspace_roots"={".git"="write"}`, ',network={enabled=true}');
+  return `{${profile('read', ':read-only')},${profile('edit', ':workspace')},${auto}}`;
 }
 /** Con le chiavi API Codex usa una cartella di Council, separata da quella personale dell'utente. */
 function codexHome(): string {
@@ -425,7 +461,7 @@ function codexHome(): string {
 }
 
 /** Con l'abbonamento Codex usa l'accesso dell'utente, ma non le sue impostazioni e le app collegate a ChatGPT. */
-function codexPlanEvents({ config, files, memory, signal, prompt }: Pick<AgentCall, 'config' | 'files' | 'memory' | 'signal' | 'prompt'>) {
+function codexPlanEvents({ config, granted, files, memory, signal, prompt }: Pick<AgentCall, 'config' | 'granted' | 'files' | 'memory' | 'signal' | 'prompt'>) {
   const args = [
     '--json',
     '--ignore-user-config',
@@ -434,7 +470,7 @@ function codexPlanEvents({ config, files, memory, signal, prompt }: Pick<AgentCa
     ...['--cd', config.folder],
     ...['--model', config.model],
     ...setting('model_reasoning_effort', config.effort),
-    ...setting('developer_instructions', NOTE),
+    ...setting('developer_instructions', notes(granted)),
     ...['-c', `permissions=${codexPermissions()}`],
     ...setting('default_permissions', codexAccess(config)),
     ...setting('approval_policy', 'never'),
@@ -451,10 +487,10 @@ function codexPlanEvents({ config, files, memory, signal, prompt }: Pick<AgentCa
   return codexEvents(args, prompt, config.folder, signal);
 }
 
-const codexAccess = (c: CodeConfig) => `council-${c.access === 'read' ? 'read' : 'edit'}`;
+const codexAccess = (c: CodeConfig) => `council-${c.access === 'ask' ? 'edit' : c.access}`;
 
 /** Con le chiavi API si passa dalla libreria ufficiale. */
-async function codexKeyEvents(apiKey: string, { config, files, memory, signal, prompt }: AgentCall): Promise<AsyncIterable<ThreadEvent>> {
+async function codexKeyEvents(apiKey: string, { config, granted, files, memory, signal, prompt }: AgentCall): Promise<AsyncIterable<ThreadEvent>> {
   const { Codex } = await load(() => import(/* turbopackIgnore: true */ '@openai/codex-sdk'), 'openai');
   const codex = new Codex({
     apiKey,
@@ -463,7 +499,7 @@ async function codexKeyEvents(apiKey: string, { config, files, memory, signal, p
     config: {
       // Niente statistiche d'uso a OpenAI.
       analytics: { enabled: false },
-      developer_instructions: NOTE,
+      developer_instructions: notes(granted),
       default_permissions: codexAccess(config),
       shell_environment_policy: { exclude: ['CODEX_API_KEY', 'OPENAI_API_KEY'] },
     },
@@ -472,7 +508,7 @@ async function codexKeyEvents(apiKey: string, { config, files, memory, signal, p
     workingDirectory: config.folder,
     model: config.model,
     modelReasoningEffort: config.effort as ModelReasoningEffort,
-    // Senza `sandboxMode`: valgono i permessi scritti da `codexHome`, che tengono spenta anche la rete.
+    // Senza `sandboxMode`: valgono i permessi scritti da `codexHome`, che decidono anche se c'è internet.
     approvalPolicy: 'never',
     webSearchMode: 'cached',
     skipGitRepoCheck: true,

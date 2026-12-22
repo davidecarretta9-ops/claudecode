@@ -104,7 +104,7 @@ export const api = {
   /** Apre la richiesta di modifica su GitHub. */
   pullCode: (id: string) => call<{ task: CodeTask }>('POST', `/code/${id}/pull`),
   stopCode: (taskId: string) => call('POST', `/code/tasks/${taskId}/stop`),
-  answerCode: (taskId: string, ask: string, answer: { allow: boolean; always?: boolean }) =>
+  answerCode: (taskId: string, ask: string, answer: { allow: boolean; always?: boolean; auto?: boolean }) =>
     call('POST', `/code/tasks/${taskId}/answer`, { ask, ...answer }),
   folders: (path?: string) => call<FolderList>('GET', `/code/folders${path ? `?path=${encodeURIComponent(path)}` : ''}`),
 };

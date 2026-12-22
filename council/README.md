@@ -1,6 +1,6 @@
 # Council
 
-Fai una domanda difficile: ChatGPT e Claude decidono insieme un piano, si dividono il lavoro e ricevi una risposta sola. In più: bot che lavorano da soli e una modalità Code, con Claude Agent e Codex che lavorano, insieme o da soli, sui file del tuo computer o su un progetto GitHub.
+Fai una domanda: ChatGPT e Claude decidono insieme come rispondere, si dividono il lavoro se serve e ricevi una risposta sola. In più: bot che lavorano da soli e una modalità Code, con Claude Agent e Codex che lavorano, insieme o da soli, sui file del tuo computer o su un progetto GitHub.
 
 ## Avvio in locale
 
@@ -38,7 +38,7 @@ Come funziona: Council avvia sul tuo computer i programmi ufficiali Claude Code 
 
 Da sapere:
 
-- **Limiti:** valgono quelli dei tuoi abbonamenti. Una domanda fa lavorare i modelli da 4 a 8 volte, quindi il limite arriva prima che in una chat normale. Se lo raggiungi, Council te lo dice e non passa mai da solo alle chiavi API. Se sui siti di Claude o ChatGPT hai attivato l'uso extra a pagamento, oltre il limite paghi quello.
+- **Limiti:** valgono quelli dei tuoi abbonamenti. Una domanda semplice fa lavorare un modello solo, una difficile fino a 8 volte: il limite può arrivare prima che in una chat normale. Se lo raggiungi, Council te lo dice e non passa mai da solo alle chiavi API. Se sui siti di Claude o ChatGPT hai attivato l'uso extra a pagamento, oltre il limite paghi quello.
 - **ChatGPT** consegna ogni risposta tutta insieme, non parola per parola.
 - **Audio e video:** la voce non si può trascrivere, serve la chiave API di OpenAI. Di un video restano i fotogrammi.
 - **PDF:** Claude vede il documento intero, ChatGPT solo il testo.
@@ -129,11 +129,10 @@ Un bot è un assistente che lavora in background e ti scrive per primo. Premi **
 
 **Insieme** funziona così:
 
-1. ChatGPT e Claude preparano ognuno la propria risposta, cercando sul web se serve.
-2. Quello che scegli le confronta e scrive la risposta finale.
-3. L'altro la controlla. Se trova problemi, il primo la corregge una volta.
+1. Quello che scegli prepara la risposta, cercando sul web se serve.
+2. L'altro la controlla. Se trova problemi, il primo la corregge una volta.
 
-Sotto il messaggio puoi aprire i passaggi. Per risparmiare si fermano dopo il primo passo se il messaggio è semplice (un grazie, un promemoria) o se in un controllo nessuno dei due trova novità. Se uno dei due ha un problema temporaneo risponde l'altro da solo e te lo dice. Gli interventi vanno da 2 a 5, invece di uno.
+Sotto il messaggio puoi aprire i passaggi. Per risparmiare ci si ferma al primo se il messaggio è semplice (un grazie, un promemoria) o se in un controllo non ci sono novità. Se uno dei due ha un problema temporaneo basta l'altro, e te lo dice. Gli interventi vanno da 1 a 3.
 
 Da **Personalizza**, nella finestra del bot, scegli occhi, colore e ambiente della sua chat.
 
@@ -158,36 +157,40 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 | Solo lettura | legge e basta | legge, può eseguire comandi che non modificano nulla |
 | Chiede prima | chiede prima di ogni modifica o comando | non disponibile |
 | Modifica da solo | modifica i file della cartella ed esegue comandi isolati, chiede per il resto | uguale, ma ciò che non è permesso gli è vietato |
+| **Fa tutto da solo** | non chiede mai: ogni comando è già approvato, anche con internet e fuori dalla cartella | non chiede mai: usa anche internet e Git, ma scrive solo nella cartella |
 
-**Prima di ogni lavoro** la tua richiesta diventa un prompt completo. L'agente guarda il progetto senza modificarlo e scrive obiettivo, contesto, requisiti, limiti e modo di verificare. Se sono in due lo scrive chi coordina e lo ricevono entrambi. Da sapere:
+**Fa tutto da solo** si sceglie all'inizio, oppure dopo: premi il nome in alto, o **Consenti tutto e non chiedere più** quando arriva una richiesta. Attenzione: con questo permesso nessuno ti avvisa prima di un comando sbagliato, e Claude Agent può toccare anche file fuori dalla cartella. Usalo su progetti di cui ti fidi, salvati con Git. Nel cloud non serve: lì non chiedono mai.
+
+**Prima di ogni lavoro** la tua richiesta diventa un prompt completo. L'agente guarda il progetto senza modificarlo e scrive obiettivo, contesto, requisiti, limiti e modo di verificare. Se sono in due lo scrive chi coordina, che decide anche chi fa cosa. Da sapere:
 
 - Il prompt è nel riquadro **Prompt preparato**: aprilo per leggerlo. Il lavoro parte da solo, senza aspettare una conferma.
 - Gli agenti ricevono anche le tue parole esatte. Se non coincidono con il prompt, valgono le tue.
-- È un passaggio in più, quindi aumenta un po' tempi e costi. Usa lo sforzo che hai scelto, al massimo Alto.
+- È un passaggio breve: usa al massimo lo sforzo Medio, e chi l'ha scritto non deve rileggere il progetto.
 - Se non riesce per un problema passeggero, si lavora con la tua richiesta e un avviso te lo dice.
 
 **Insieme** funziona così:
 
-1. Entrambi studiano la richiesta, ognuno per conto suo e senza modificare nulla.
-2. **Decidono il piano.** Chi coordina, e lo scegli tu, propone un piano comune e chi fa cosa. L'altro lo approva o chiede modifiche.
-3. **Si dividono il lavoro.** Ognuno fa la sua parte. Se i file sono diversi lavorano nello stesso momento, altrimenti a turno.
-4. Chi coordina unisce le due parti e prova l'insieme.
-5. L'altro controlla. Se trova problemi, il primo li corregge e c'è un secondo controllo. Dopo due controlli ci si ferma: se restano osservazioni, un avviso te lo dice.
+1. **Uno prepara**, e lo scegli tu: scrive il prompt e propone il modo più economico di lavorare. Se gli abbonamenti di uno dei due hanno più margine, ne tiene conto.
+2. **Uno lavora**, quello più adatto.
+3. **L'altro controlla** le modifiche. Se trova problemi, il primo li corregge una volta.
 
-- **Un lavoro piccolo** lo fa uno solo, e l'altro lo controlla.
+**Se il lavoro è grande** e ha due parti indipendenti, se lo dividono: l'altro approva il piano, ognuno fa la sua parte (nello stesso momento se i file sono diversi, altrimenti a turno), chi coordina unisce e l'altro controlla.
+
+- **Costi:** di solito 3 interventi, o 4 se c'è da correggere. Un lavoro diviso ne chiede da 6 a 8. Una modifica di poche righe può saltare il controllo, e un avviso te lo dice.
+- **Resoconto:** alla fine ricevi poche frasi. Il resto si apre premendo i riquadri.
 - **Stessi file:** mentre lavorano insieme, Claude Agent non può modificare i file di Codex. Codex riceve solo l'istruzione di non toccare quelli di Claude: se lo fa, chi coordina lo sa e ricontrolla.
 - **Chiede prima:** Codex non sa chiedere permessi mentre lavora, quindi te ne chiede uno solo, per tutta la sua parte. Se rifiuti, fa tutto Claude Agent.
 - **Se uno dei due si ferma**, ad esempio perché il credito è finito, l'altro completa la sua parte.
-- **In sola lettura** si fermano a una risposta comune.
-- **Costi:** gli interventi vanno da 4 a 13, invece di 2. Di solito sono 9.
+- **In sola lettura** risponde uno solo, e chiede il parere dell'altro se la domanda è difficile.
 
 Da sapere:
 
+- **Per spendere meno** apri una nuova sessione quando cambi argomento: in una sessione lunga gli agenti si portano dietro tutto ciò che è successo prima.
 - **Usa Git nella cartella**, oppure fanne una copia: senza, le modifiche non si possono annullare. Con Git, il pulsante in alto a destra mostra tutto ciò che è cambiato.
 - **Consumi:** un lavoro lungo fa molti passaggi e consuma il limite degli abbonamenti più di una domanda. Con le chiavi API si paga a consumo, e in Council non c'è un limite di spesa: impostalo sui siti di OpenAI e Anthropic.
 - **Chi può usarla:** solo il primo account creato e solo da `http://localhost`. Si cambia con `COUNCIL_OWNER` e `COUNCIL_CODE` (vedi `.env.example`).
-- **Protezioni:** i comandi non possono scrivere fuori dalla cartella (tranne nelle cartelle temporanee) e non vedono le chiavi API, i tuoi accessi a Claude e ChatGPT, i dati di Council e le cartelle più comuni con password (`.ssh`, `.aws`…). Possono però leggere altri file del computer. È una protezione in più, non una garanzia: non usarla su progetti di cui non ti fidi.
-- **Su Linux** Claude Agent può isolare i comandi solo se installi `bubblewrap` e `socat`. Senza, chiede il permesso per ognuno. Su macOS non serve nulla.
+- **Protezioni** (tranne Claude Agent con **Fa tutto da solo**): i comandi non possono scrivere fuori dalla cartella (tranne nelle cartelle temporanee) e non vedono le chiavi API, i tuoi accessi a Claude e ChatGPT, i dati di Council e le cartelle più comuni con password (`.ssh`, `.aws`…). Possono però leggere altri file del computer. È una protezione in più, non una garanzia: non usarla su progetti di cui non ti fidi.
+- **Su Linux** Claude Agent può isolare i comandi solo se installi `bubblewrap` e `socat`. Senza, chiede il permesso per ognuno, tranne con **Fa tutto da solo**. Su macOS non serve nulla.
 - Legge `CLAUDE.md` (Claude) e `AGENTS.md` (Codex) della cartella. Non usa le tue impostazioni personali di Claude Code o Codex, né le loro estensioni.
 - Fino a 3 lavori insieme, mai due nella stessa cartella. Se chiudi la pagina continuano; se spegni il server si fermano.
 - In modalità demo il lavoro è simulato e non tocca i file.
@@ -206,9 +209,9 @@ Scegli **Nel cloud**, il repository e il ramo da cui partire, poi scrivi la rich
 
 Da sapere:
 
-- Insieme funziona come sul computer: piano comune, lavoro diviso, controllo. Coordina sempre Claude, e le parti passano dall'uno all'altro con rami temporanei che Council poi elimina.
+- Insieme funziona come sul computer: uno prepara, uno lavora, l'altro controlla. Coordina sempre Claude, e il lavoro passa dall'uno all'altro con rami temporanei che Council poi elimina.
 - **Il computer deve restare acceso** con Council avviato: il lavoro è nel cloud, ma è Council che passa le parti dall'uno all'altro.
-- **Limiti:** valgono quelli dei tuoi abbonamenti. Claude accetta 30 avvii all'ora per ogni attività, e un lavoro insieme ne usa di solito 4.
+- **Limiti:** valgono quelli dei tuoi abbonamenti. Claude accetta 30 avvii all'ora per ogni attività, e un lavoro insieme ne usa di solito 1 o 2.
 - **Modello e sforzo** si scelgono sui loro siti: per Claude nell'attività, per Codex su chatgpt.com/codex.
 - **Interrompi** ferma Council. Claude però può continuare nel cloud: per fermarlo apri la sua sessione dal link **Apri**.
 - Codex deve riuscire a pubblicare il lavoro su GitHub. Se non ci riesce e lavorano insieme, la sua parte la completa Claude.
@@ -259,12 +262,12 @@ Il browser non chiama mai i provider: lo fa il server. Così non ci sono problem
 
 | Fase | Lavoro diviso | Dibattito e sintesi | Avvocato del diavolo |
 |---|---|---|---|
-| 1. Inizio | Uno propone un piano comune e chi fa cosa, l'altro lo approva o chiede modifiche | Entrambi scrivono una proposta, in parallelo | Uno propone, l'altro prepara i criteri di verifica senza vedere la proposta |
-| 2. Lavoro | Ognuno fa la sua parte nello stesso momento, poi c'è un controllo | Ognuno critica la proposta dell'altro | Critica e correzione, finché il critico concorda (massimo 3 giri) |
-| 3. Sintesi | Chi ha proposto il piano unisce le parti | Uno scrive la risposta finale | Chi ha proposto scrive la risposta finale |
-| Chiamate | da 4 a 7 | 5 | da 4 a 8 |
+| 1. Inizio | Uno decide come procedere; se la domanda è semplice risponde subito e basta. Se conviene dividere, l'altro approva il piano o chiede modifiche | Entrambi scrivono una proposta, in parallelo | Uno propone, l'altro prepara i criteri di verifica senza vedere la proposta |
+| 2. Lavoro | Uno risponde, oppure ognuno fa la sua parte nello stesso momento; poi c'è un controllo | Ognuno critica la proposta dell'altro | Critica e correzione, finché il critico concorda (massimo 3 giri) |
+| 3. Sintesi | Solo se serve: si uniscono le parti o si corregge la risposta | Uno scrive la risposta finale | Chi ha proposto scrive la risposta finale |
+| Chiamate | 1 se è semplice, 3 o 4 di norma, 6 o 7 se si divide | 5 | da 4 a 8 |
 
-**Lavoro diviso** è la scelta di partenza. Se una parte ha bisogno dell'altra, lavorano a turno. Se la domanda è semplice, la risolve uno solo e l'altro controlla.
+**Lavoro diviso** è la scelta di partenza. Se una parte ha bisogno dell'altra, lavorano a turno. Chi organizza e chi controlla usa al massimo lo sforzo Medio: quello che scegli tu vale per chi risolve e per chi scrive.
 
 La discussione gira sul server: se chiudi la pagina continua, e quando torni la ritrovi.
 

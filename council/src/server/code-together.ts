@@ -1,25 +1,28 @@
-import { AGENT_NAME, clip, soloConfig, type CodeConfig, type CodeItem, type CodeStep } from '@/lib/code';
-import { otherProvider } from '@/lib/catalog';
+import { AGENT_NAME, clip, countLines, soloConfig, type CodeConfig, type CodeItem, type CodeStep } from '@/lib/code';
+import { lightEffort, otherProvider } from '@/lib/catalog';
 import { covers, filesOf, isShared, parseSplit, partsOf, turnOrder, withoutSplit, type Split } from '@/lib/split';
 import { parseVerdict } from '@/lib/turn';
 import type { AppError, Provider, Usage } from '@/lib/types';
-import type { Agent, AgentCall } from './code-agents';
+import type { Agent, StageCall } from './code-agents';
+import type { Brief } from './code-brief';
 import * as prompts from './code-prompts';
 import { addUsage } from '@/lib/tokens';
-import { recordStep } from './code-step';
+import { inside, recordStep } from './code-step';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
 
-/** Dopo il secondo controllo chi scrive corregge ancora, poi ci si ferma: costi e tempi restano prevedibili. */
-export const MAX_REVIEWS = 2;
+/** Una modifica entro questo numero di righe può restare senza controllo, se chi l'ha organizzata pensa che non serva. */
+const TINY = 20;
+/** Righe di modifiche date a chi controlla, in caratteri: il resto lo trova nei file. */
+const SHOWN = 30_000;
 
 interface Deps {
   config: CodeConfig;
-  prompt: string;
+  brief: Pick<Brief, 'prompt' | 'by' | 'split'>;
   signal: AbortSignal;
   /** Avvia l'agente giusto, con la sua chiave e la sua memoria. */
-  run: (provider: Provider, call: Omit<AgentCall, 'apiKey' | 'memory' | 'remember'>) => ReturnType<Agent>;
-  emit: AgentCall['emit'];
-  ask: AgentCall['ask'];
+  run: (provider: Provider, call: StageCall) => ReturnType<Agent>;
+  emit: StageCall['emit'];
+  ask: StageCall['ask'];
   /** Le modifiche presenti nella cartella secondo Git, oppure null se non lo usa. */
   changes: () => Promise<string | null>;
 }
@@ -34,17 +37,16 @@ interface Outcome {
 }
 
 /**
- * Claude Agent e Codex insieme.
+ * Claude Agent e Codex insieme, spendendo il meno possibile. Chi ha preparato il prompt ha già
+ * deciso come organizzarsi:
  *
- *   1. entrambi studiano la richiesta e preparano un piano, in parallelo e senza modificare nulla
- *   2. chi coordina propone un piano comune e divide il lavoro; l'altro approva o chiede modifiche
- *   3. ognuno fa la sua parte, nello stesso momento se i file sono diversi, altrimenti a turno
- *   4. chi coordina unisce le parti e prova l'insieme
- *   5. l'altro controlla e, se serve, il primo corregge
- *
- * Se il lavoro è piccolo o non si può dividere, lo realizza uno solo e l'altro controlla.
+ *   un lavoro normale   lo fa uno solo, l'altro lo controlla e, se serve, il primo corregge
+ *   un ritocco          lo fa uno solo, senza controllo
+ *   un lavoro grande    l'altro approva la divisione, ognuno fa la sua parte (nello stesso momento se
+ *                       i file sono diversi), chi coordina le unisce e l'altro controlla
+ *   una domanda         risponde uno solo, sentendo l'altro se il dubbio è serio
  */
-export async function workTogether({ config, prompt, signal, run, emit, ask, changes }: Deps): Promise<void> {
+export async function workTogether({ config, brief, signal, run, emit, ask, changes }: Deps): Promise<void> {
   const writer = config.provider;
   const partner = otherProvider(writer);
   const readOnly = config.access === 'read';
@@ -57,6 +59,10 @@ export async function workTogether({ config, prompt, signal, run, emit, ask, cha
 
   const WRITES = new Set<CodeStep['kind']>(['work', 'join', 'fix']);
 
+  /** Chi ha già la richiesta nella sua memoria. Nel cloud ogni intervento riparte da zero. */
+  const knows = new Set<Provider>(brief.by && [brief.by]);
+  const requestFor = (p: Provider) => (knows.has(p) && !config.cloud ? prompts.KNOWN : brief.prompt);
+
   /** Un intervento. Restituisce null se l'agente non ce l'ha fatta ma si può proseguire. */
   async function act(
     kind: CodeStep['kind'],
@@ -65,7 +71,9 @@ export async function workTogether({ config, prompt, signal, run, emit, ask, cha
     { tolerant = false, avoid, part }: { tolerant?: boolean; avoid?: string[]; part?: Split } = {},
   ): Promise<Outcome | null> {
     const id = `p${++counter}`;
-    const solo = soloConfig(config, provider);
+    const chosen = soloConfig(config, provider);
+    // Lo sforzo scelto serve a chi scrive il codice e la risposta: organizzare e controllare costano meno.
+    const solo = WRITES.has(kind) || kind === 'answer' ? chosen : { ...chosen, effort: lightEffort(chosen.effort) };
     const step: CodeStep = { id, kind, provider, model: solo.model, effort: solo.effort, status: 'running', split: part, startedAt: Date.now() };
     const finish = (patch: Partial<CodeStep>) => emit({ type: 'step', step: { ...step, ...patch, ms: Date.now() - step.startedAt } });
     emit({ type: 'step', step });
@@ -78,8 +86,7 @@ export async function workTogether({ config, prompt, signal, run, emit, ask, cha
     try {
       linked.throwIfAborted();
       await run(provider, {
-        // Codex non conosce "chiede prima": quando arriva qui l'utente ha già dato il permesso (`mayWrite`).
-        config: { ...solo, access: !WRITES.has(kind) ? 'read' : provider === 'openai' && !readOnly ? 'edit' : config.access },
+        config: { ...solo, access: WRITES.has(kind) ? config.access : 'read' },
         prompt: instruction,
         stage: kind,
         signal: linked,
@@ -89,6 +96,7 @@ export async function workTogether({ config, prompt, signal, run, emit, ask, cha
       });
       linked.throwIfAborted();
       const last = record.result();
+      knows.add(provider);
       let text = last?.text ?? '';
       if (!text) throw new CouncilError({ code: 'internal', provider, message: `${AGENT_NAME[provider]} ha finito senza scrivere nulla.` });
       let agrees: boolean | undefined;
@@ -127,25 +135,6 @@ export async function workTogether({ config, prompt, signal, run, emit, ask, cha
     return [ra.value, rb.value];
   }
 
-  /** Il piano comune: chi coordina lo propone, l'altro lo approva o lo fa cambiare. Null se non si riesce a dividere. */
-  async function decide(otherPlan: string): Promise<{ text: string; split: Split } | null> {
-    const draft = await act('split', writer, prompts.split(prompt, otherPlan, partner), { tolerant: true });
-    if (!draft?.split) {
-      emit({ type: 'notice', text: `Non è stato possibile dividere il lavoro: lo fa tutto ${AGENT_NAME[writer]}.` });
-      return null;
-    }
-    const plan = { text: draft.text, split: draft.split };
-    if (!isShared(plan.split)) return plan; // tutto a uno solo: non c'è nulla su cui accordarsi
-    const opinion = await act('agree', partner, prompts.agree(prompt, plan.text, plan.split, writer), { tolerant: true });
-    if (!opinion) {
-      emit({ type: 'notice', text: `${lastError!.message} ${AGENT_NAME[partner]} non ha potuto dire la sua sul piano.` });
-      return plan;
-    }
-    if (opinion.agrees) return plan;
-    const final = await act('split', writer, prompts.resplit(opinion.text, partner), { tolerant: true });
-    return final?.split ? { text: final.text, split: final.split } : plan;
-  }
-
   /** Codex non può chiedere permessi mentre lavora: se l'utente vuole essere interpellato, si chiede prima per tutta la sua parte. */
   async function mayWrite(provider: Provider, parts: string[]): Promise<boolean> {
     if (config.access !== 'ask' || provider !== 'openai') return true;
@@ -160,21 +149,28 @@ export async function workTogether({ config, prompt, signal, run, emit, ask, cha
   const describeParts = (split: Split, p: Provider) =>
     partsOf(split, p).map((x) => (x.files ? `${x.title}\n  ${x.files.join(', ')}` : x.title));
 
-  const [own, others] = await both(
-    act('plan', writer, prompts.plan(prompt, partner)),
-    act('plan', partner, prompts.plan(prompt, writer)),
-  );
-  if (!own && !others) throw new CouncilError(lastError!);
-  if (!own || !others) {
-    emit({ type: 'notice', text: `${lastError!.message} Manca il piano di ${AGENT_NAME[own ? partner : writer]}.` });
-  }
-
   if (readOnly) {
-    if (!(await act('answer', writer, prompts.answer(prompt, others?.text, partner)))) throw new CouncilError(lastError!);
+    const points = brief.split ? partsOf(brief.split, partner).map((p) => p.title) : [];
+    const opinion = points.length ? await act('plan', partner, prompts.opinion(requestFor(partner), points, writer), { tolerant: true }) : null;
+    if (points.length && !opinion) emit({ type: 'notice', text: `${lastError!.message} Manca il parere di ${AGENT_NAME[partner]}.` });
+    if (!(await act('answer', writer, prompts.answer(requestFor(writer), opinion?.text, partner, !!points.length)))) throw new CouncilError(lastError!);
     return;
   }
 
-  const plan = own && others ? await decide(others.text) : null;
+  /** Come si dividono il lavoro. Se non si è capito, lo fa tutto chi coordina: un altro giro costerebbe di più. */
+  let split = brief.split;
+  /** Cosa è cambiato rispetto al prompt preparato, dopo le osservazioni dell'altro. */
+  let changed = '';
+  if (isShared(split ?? null)) {
+    const proposer = brief.by!;
+    const judge = otherProvider(proposer);
+    const opinion = await act('agree', judge, prompts.agree(requestFor(judge), split!, proposer), { tolerant: true });
+    if (!opinion) emit({ type: 'notice', text: `${lastError!.message} ${AGENT_NAME[judge]} non ha potuto dire la sua sul piano.` });
+    else if (!opinion.agrees) {
+      const final = await act('split', proposer, prompts.resplit(opinion.text, judge), { tolerant: true });
+      if (final?.split) ({ split, text: changed } = { split: final.split, text: final.text });
+    }
+  }
   const before = await changes();
   /** Chi porta a termine il lavoro: l'altro lo controlla. */
   let lead = writer;
@@ -183,24 +179,23 @@ export async function workTogether({ config, prompt, signal, run, emit, ask, cha
 
   /** Fa tutto uno solo. */
   async function alone(): Promise<Outcome> {
-    // Il piano può affidare tutto all'altro.
-    const only = plan?.split.parts[0]?.provider;
-    if (only === partner && !isShared(plan!.split) && (await mayWrite(partner, describeParts(plan!.split, partner)))) lead = partner;
-    const otherPlan = lead === writer ? others : plan;
-    const done = await act('work', lead, prompts.work(prompt, otherPlan?.text, otherProvider(lead)));
+    // Chi ha preparato il prompt può affidare tutto all'altro.
+    if (split?.parts[0]?.provider === partner && !isShared(split) && (await mayWrite(partner, describeParts(split, partner)))) lead = partner;
+    const request = [requestFor(lead), changed].filter(Boolean).join('\n\n');
+    const done = await act('work', lead, prompts.work(request));
     if (!done) throw new CouncilError(lastError!);
     return done;
   }
 
   /** Ognuno fa la sua parte, poi chi coordina le unisce. */
-  async function divided({ text, split }: NonNullable<typeof plan>): Promise<Outcome> {
+  async function divided(split: Split): Promise<Outcome> {
     const first = turnOrder(split, writer);
     const doPart = (p: Provider, turn: 'together' | 'first' | 'second', summary?: string) => {
       const q = otherProvider(p);
       const mine = filesOf(split, p);
       // Se lavorano a turno un file può passare di mano.
       const avoid = turn === 'together' ? filesOf(split, q).filter((f) => !covers(mine, f)) : [];
-      return act('work', p, prompts.part(prompt, text, split, p, q, { turn, summary }), { tolerant: true, avoid, part: split });
+      return act('work', p, prompts.part(requestFor(p), changed, split, p, q, { turn, summary }), { tolerant: true, avoid, part: split });
     };
     const done: Partial<Record<Provider, Outcome | null>> = {};
     if (first) {
@@ -218,23 +213,19 @@ export async function workTogether({ config, prompt, signal, run, emit, ask, cha
       if (!(await mayWrite(lead, missing))) throw new CouncilError(lastError!);
     }
     const made = [...(done[lead]?.items ?? []), ...(done[helper]?.items ?? [])];
-    const strays = first ? [] : editedFiles(done[helper]?.items ?? []).filter((f) => covers(filesOf(split, lead), f));
+    const files = editedFiles(done[helper]?.items ?? []);
+    const strays = first ? [] : files.filter((f) => covers(filesOf(split, lead), f));
     const joined = await act(
       'join',
       lead,
-      prompts.join(prompt, helper, {
-        summary: done[helper]?.text,
-        missing,
-        strays,
-        changes: describe(made, await changes(), !!before),
-      }),
+      prompts.join(requestFor(lead), helper, { summary: done[helper]?.text, missing, strays, files }),
     );
     if (!joined) throw new CouncilError(lastError!);
     return { ...joined, items: [...made, ...joined.items] };
   }
 
-  if (isShared(plan?.split ?? null)) {
-    if (await mayWrite(partner, describeParts(plan!.split, partner))) ({ items, text: summary } = await divided(plan!));
+  if (split && isShared(split)) {
+    if (await mayWrite(partner, describeParts(split, partner))) ({ items, text: summary } = await divided(split));
     else {
       emit({ type: 'notice', text: `${AGENT_NAME[partner]} non ha il permesso di modificare i file: fa tutto ${AGENT_NAME[writer]}.` });
       ({ items, text: summary } = await alone());
@@ -242,48 +233,46 @@ export async function workTogether({ config, prompt, signal, run, emit, ask, cha
   } else ({ items, text: summary } = await alone());
   const reviewer = otherProvider(lead);
 
-  for (let n = 1; n <= MAX_REVIEWS; n++) {
-    const now = await changes();
-    const edited = items.some((i) => i.kind === 'edit' && i.status === 'done');
-    // Senza Git non si può sapere se un comando ha cambiato dei file: nel dubbio si controlla.
-    const touched = edited || now !== before || (now === null && items.some((i) => i.kind === 'command'));
-    if (!touched) return; // era una domanda: non c'è nulla da controllare
+  const now = await changes();
+  const edited = items.some((i) => i.kind === 'edit' && i.status === 'done');
+  // Senza Git non si può sapere se un comando ha cambiato dei file: nel dubbio si controlla.
+  const touched = edited || now !== before || (now === null && items.some((i) => i.kind === 'command'));
+  if (!touched) return; // era una domanda: non c'è nulla da controllare
 
-    const review = await act(
-      'review',
-      reviewer,
-      prompts.review(prompt, lead, { summary, changes: describe(items, now, !!before), again: n > 1, last: n === MAX_REVIEWS }),
-      { tolerant: true },
-    );
-    if (!review) {
-      emit({ type: 'notice', text: `${lastError!.message} Il lavoro è fatto, ma ${AGENT_NAME[reviewer]} non l’ha controllato${n > 1 ? ' dopo le correzioni' : ''}.` });
-      return;
-    }
-    if (review.agrees) return;
-
-    const fixed = await act('fix', lead, prompts.fix(review.text, reviewer), { tolerant: true });
-    if (!fixed) {
-      emit({ type: 'notice', text: `${lastError!.message} Restano i problemi indicati nel controllo di ${AGENT_NAME[reviewer]}.` });
-      return;
-    }
-    items.push(...fixed.items);
-    summary = fixed.text;
+  const lines = size(items, before === '' ? now : null);
+  if (split?.check === false && !isShared(split) && lines !== null && lines <= TINY) {
+    emit({ type: 'notice', text: `È una modifica piccola: per risparmiare, ${AGENT_NAME[reviewer]} non l’ha controllata.` });
+    return;
   }
-  emit({
-    type: 'notice',
-    text: `Dopo ${MAX_REVIEWS} controlli c’erano ancora osservazioni. ${AGENT_NAME[lead]} le ha esaminate, ma senza un altro controllo: dai un’occhiata alle modifiche.`,
-  });
-}
 
-/** Gli agenti a volte scrivono i percorsi per intero. */
-function inside(folder: string, split: Split | null): Split | undefined {
-  if (!split) return undefined;
-  const short = (f: string) => (f.startsWith(folder) && /[\\/]/.test(f[folder.length] ?? '/') ? f.slice(folder.length + 1) || '.' : f);
-  return { ...split, parts: split.parts.map((p) => (p.files ? { ...p, files: p.files.map(short) } : p)) };
+  const review = await act(
+    'review',
+    reviewer,
+    prompts.review(requestFor(reviewer), lead, { summary, changes: describe(items, now, !!before) }),
+    { tolerant: true },
+  );
+  if (!review) {
+    emit({ type: 'notice', text: `${lastError!.message} Il lavoro è fatto, ma ${AGENT_NAME[reviewer]} non l’ha controllato.` });
+    return;
+  }
+  // Una correzione sola, provata da chi la fa: un altro giro di controlli costerebbe quasi quanto il lavoro.
+  if (!review.agrees && !(await act('fix', lead, prompts.fix(review.text, reviewer), { tolerant: true }))) {
+    emit({ type: 'notice', text: `${lastError!.message} Restano i problemi indicati nel controllo di ${AGENT_NAME[reviewer]}.` });
+  }
 }
 
 const changesIn = (items: CodeItem[]) => items.flatMap((i) => (i.kind === 'edit' && i.status === 'done' ? i.files : []));
 const editedFiles = (items: CodeItem[]) => [...new Set(changesIn(items).map((f) => f.path))];
+
+/** Quante righe sono cambiate, oppure null se non si sa. */
+function size(items: CodeItem[], git: string | null): number | null {
+  const files = changesIn(items);
+  // Le righe di intestazione di Git (+++ e ---) non sono modifiche.
+  const diff = git ? git.replace(/^(\+\+\+|---) .*$/gm, '') : files.every((f) => f.diff) ? files.map((f) => f.diff).join('\n') : null;
+  if (!diff) return null;
+  const { added, removed } = countLines(diff);
+  return added + removed;
+}
 
 /** Cosa è cambiato, per chi controlla: con Git le righe esatte, altrimenti ciò che si sa dei file toccati. */
 function describe(items: CodeItem[], git: string | null, dirty: boolean): string {
@@ -292,8 +281,8 @@ function describe(items: CodeItem[], git: string | null, dirty: boolean): string
   const list = names.length ? `File modificati: ${names.join(', ')}` : 'File modificati: non indicati.';
   if (git) {
     const note = dirty ? '\nQui sotto ci sono anche modifiche che esistevano già prima di questo lavoro.' : '';
-    return `${list}${note}\n\n${clip(git, 60_000)}`;
+    return `${list}${note}\n\n${clip(git, SHOWN)}`;
   }
   const diffs = files.filter((f) => f.diff).map((f) => `${f.path}\n${f.diff}`);
-  return `${list}${diffs.length ? `\n\n${clip(diffs.join('\n\n'), 60_000)}` : ''}`;
+  return `${list}${diffs.length ? `\n\n${clip(diffs.join('\n\n'), SHOWN)}` : ''}`;
 }

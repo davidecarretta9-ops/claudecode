@@ -405,7 +405,7 @@ function Steps({ steps, onOpen }: { steps: BotStep[]; onOpen: () => void }) {
 }
 
 function stepTitle(s: BotStep): string {
-  if (s.kind === 'draft') return 'propone';
+  if (s.kind === 'draft') return 'prepara la risposta';
   if (s.kind === 'final') return 'confronta e scrive la risposta';
   if (s.kind === 'fix') return s.failed ? 'non è riuscito a correggere' : 'corregge la risposta';
   return s.failed ? 'non è riuscito a controllare' : s.agrees ? 'controlla: va bene' : 'controlla: c’è da correggere';

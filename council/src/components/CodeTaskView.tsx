@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, Check, ChevronDown, Circle, ExternalLink, Eye, FilePen, GitPullRequest, Info, RotateCcw, ShieldQuestion, Terminal } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Circle, ExternalLink, Eye, FilePen, GitPullRequest, Info, ShieldQuestion, Terminal } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
 import { AGENT_NAME, countLines, crewName, soloConfig, type Ask, type CodeItem, type CodeResult, type CodeStep, type CodeTask, type FileChange } from '@/lib/code';
 import { effortText, modelName, otherProvider } from '@/lib/catalog';
@@ -32,7 +32,7 @@ export const CodeTaskView = memo(function CodeTaskView({
   task: CodeTask;
   isLast: boolean;
   showMetrics: boolean;
-  onAnswer: (taskId: string, ask: Ask, answer: { allow: boolean; always?: boolean }) => void;
+  onAnswer: (taskId: string, ask: Ask, answer: { allow: boolean; always?: boolean; auto?: boolean }) => void;
   onRetry: (task: CodeTask) => void;
   onSettings: () => void;
   onConfig: () => void;
@@ -188,12 +188,13 @@ function Items({ items, onOpen }: { items: CodeItem[]; onOpen: () => void }) {
 
 /** Il prompt preparato prima del lavoro: chiuso, ma sempre consultabile. */
 function Brief({ step, items, onOpen }: { step: CodeStep; items: CodeItem[]; onOpen: () => void }) {
+  const { split } = step;
   return (
     <Card
       provider={step.provider}
       title={step.status === 'running' ? 'Prepara il prompt' : 'Prompt preparato'}
       step={step}
-      items={items}
+      items={items.map(withoutBlock)}
       now={useNow(step.status === 'running')}
       onOpen={onOpen}
       idle={{
@@ -201,14 +202,16 @@ function Brief({ step, items, onOpen }: { step: CodeStep; items: CodeItem[]; onO
         done: 'Apri per leggere le istruzioni usate per il lavoro',
         error: 'Non riuscito, si usa la tua richiesta',
       }}
-    />
+    >
+      {isShared(split ?? null) && <PartList split={split!} names={AGENT_NAME} className="border-t border-line px-4 py-3" />}
+    </Card>
   );
 }
 
 const STEP_TITLE: Record<CodeStep['kind'], string> = {
   brief: 'Prepara il prompt',
-  plan: 'Piano',
-  split: 'Divide il lavoro',
+  plan: 'Dà il suo parere',
+  split: 'Aggiorna il piano',
   agree: 'Valuta il piano',
   work: 'Fa il lavoro',
   join: 'Unisce le due parti',
@@ -216,22 +219,39 @@ const STEP_TITLE: Record<CodeStep['kind'], string> = {
   review: 'Controlla',
   fix: 'Rivede il lavoro',
 };
+/** Come si riassume un intervento finito e chiuso. */
+const DONE: Partial<Record<CodeStep['kind'], string>> = {
+  plan: 'Ha dato il suo parere',
+  split: 'Ha aggiornato il piano',
+  work: 'Lavoro fatto, poi rivisto',
+  join: 'Parti unite, poi riviste',
+};
 const VERDICT: Partial<Record<CodeStep['kind'], [yes: string, no: string]>> = {
   agree: ['Il piano va bene', 'Chiede di cambiare il piano'],
   review: ['Il lavoro va bene', 'Ci sono cose da rivedere'],
 };
 
-/** Il lavoro a due: prima le idee di ognuno e il piano comune, poi le due parti affiancate, poi un intervento alla volta. */
+/** Interventi che finiscono con il resoconto per l'utente. */
+const REPORTS = new Set<CodeStep['kind']>(['work', 'join', 'answer', 'fix']);
+
+/**
+ * Il lavoro a due, un intervento alla volta, con le due parti affiancate. Resta aperto solo ciò che serve
+ * leggere: l'intervento in corso e l'ultimo resoconto. Gli altri si chiudono in una riga.
+ */
 function Steps({ task, steps, onOpen }: { task: CodeTask; steps: CodeStep[]; onOpen: () => void }) {
   const live = task.status === 'running';
   const now = useNow(live);
   const itemsOf = (s: CodeStep) => task.items.filter((i) => i.step === s.id);
-  const plans = steps.filter((s) => s.kind === 'plan').toSorted((a) => (a.provider === 'openai' ? -1 : 1));
+  const all = steps.filter((s) => s.kind === 'plan').toSorted((a) => (a.provider === 'openai' ? -1 : 1));
+  // I lavori più vecchi cominciavano con un piano di ognuno.
+  const plans = all.length > 1 ? all : [];
   const planning = steps.length === plans.length;
   const parts = steps.filter((s) => s.kind === 'work' && s.split);
+  const report = steps.findLast((s) => REPORTS.has(s.kind) && !s.split && s.status === 'done');
   return (
     <>
-      <section aria-label="Piani" className="space-y-2.5">
+      {plans.length > 0 && (
+        <section aria-label="Piani" className="space-y-2.5">
         <p className="flex items-center gap-2.5 px-1 text-[15px] text-muted" role="status">
           <Logo size={16} working={planning && live} />
           {planning && live
@@ -253,13 +273,29 @@ function Steps({ task, steps, onOpen }: { task: CodeTask; steps: CodeStep[]; onO
             />
           ))}
         </div>
-      </section>
+        </section>
+      )}
       {steps
-        .filter((s) => s.kind !== 'plan')
+        .filter((s) => !plans.includes(s))
         .map((s) => {
           if (parts.includes(s)) return s === parts[0] && <Parts key={s.id} task={task} split={s.split!} works={parts} now={now} onOpen={onOpen} />;
           const verdict = VERDICT[s.kind];
           const items = itemsOf(s).map(verdict ? withoutVerdict : s.kind === 'split' ? withoutBlock : (i) => i);
+          if (s.status === 'done' && s !== report) {
+            return (
+              <Card
+                key={s.id}
+                provider={s.provider}
+                step={s}
+                items={items}
+                now={now}
+                onOpen={onOpen}
+                idle={{ running: '', done: verdict ? verdict[s.agrees ? 0 : 1] : DONE[s.kind], error: '' }}
+              >
+                {isShared(s.split ?? null) && <PartList split={s.split!} names={AGENT_NAME} className="border-t border-line px-4 py-3" />}
+              </Card>
+            );
+          }
           return (
             <section key={s.id} aria-label={`${AGENT_NAME[s.provider]}: ${STEP_TITLE[s.kind]}`} className="space-y-4 border-t border-line pt-5">
               <h3 className="flex items-center gap-2.5 px-1">
@@ -269,16 +305,9 @@ function Steps({ task, steps, onOpen }: { task: CodeTask; steps: CodeStep[]; onO
                 <span className="ml-auto text-sm text-faint tabular-nums">{formatDuration(s.ms ?? now - s.startedAt)}</span>
               </h3>
               <Items items={items} onOpen={onOpen} />
-              {isShared(s.split ?? null) && <PartList split={s.split!} names={AGENT_NAME} className="px-1" />}
               {s.status === 'running' && !task.ask && isThinking(items) && (
                 <p className="animate-think px-1 text-muted" role="status">
                   Lavora
-                </p>
-              )}
-              {verdict && s.status === 'done' && (
-                <p className="flex items-center gap-2 px-1 font-medium">
-                  {s.agrees ? <Check size={17} /> : <RotateCcw size={17} />}
-                  {verdict[s.agrees ? 0 : 1]}
                 </p>
               )}
             </section>
@@ -354,7 +383,7 @@ function Card({
   step?: CodeStep;
   items: CodeItem[];
   now: number;
-  idle: Record<CodeStep['status'], string> & { waiting?: string };
+  idle: Record<CodeStep['status'], string | undefined> & { waiting?: string };
   onOpen: () => void;
   children?: ReactNode;
 }) {
@@ -557,10 +586,10 @@ function AskBox({
 }: {
   ask: Ask;
   name: string;
-  onAnswer: (a: { allow: boolean; always?: boolean }) => void;
+  onAnswer: (a: { allow: boolean; always?: boolean; auto?: boolean }) => void;
 }) {
   const [sent, setSent] = useState(false);
-  const answer = (a: { allow: boolean; always?: boolean }) => {
+  const answer = (a: { allow: boolean; always?: boolean; auto?: boolean }) => {
     setSent(true);
     onAnswer(a);
     // Se la risposta non arriva al server il riquadro resta: i pulsanti devono tornare utilizzabili.
@@ -588,6 +617,9 @@ function AskBox({
             {ask.diff ? 'Consenti tutte le modifiche di questo lavoro' : 'Consenti sempre in questo lavoro'}
           </Button>
         )}
+        <Button disabled={sent} onClick={() => answer({ allow: true, auto: true })}>
+          Consenti tutto e non chiedere più
+        </Button>
         <Button variant="ghost" disabled={sent} onClick={() => answer({ allow: false })}>
           Rifiuta
         </Button>

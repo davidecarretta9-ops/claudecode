@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { compareLimits, limitOf, type PlanLimit } from '@/lib/limits';
+import { compareLimits, limitOf, roomier, SHORT, WEEK, type PlanLimit } from '@/lib/limits';
 import { claudeLimits, codexLimits, planUses, planWork } from '@/server/plan-limits';
 
 const T = Date.now() + 3 * 3_600_000;
@@ -30,6 +30,18 @@ describe('parte di Council', () => {
 });
 
 describe('risposte dei programmi', () => {
+  it('dice chi ha più margine, se la differenza conta', () => {
+    const uses = (o: number[], a: number[]) => {
+      const use = (all: number[]) => ({ at: 1, failed: false, limits: all.map((used, i) => ({ id: i ? WEEK : SHORT, label: '', used, council: 0, resetsAt: null })) });
+      return { openai: use(o), anthropic: use(a) };
+    };
+    expect(roomier(uses([10, 20], [5, 70]))).toBe('openai');
+    expect(roomier(uses([90, 20], [5, 70]))).toBe('anthropic');
+    expect(roomier(uses([10, 60], [5, 70]))).toBeNull();
+    expect(roomier(uses([], [5, 70]))).toBeNull();
+    expect(roomier(uses([], []))).toBeNull();
+  });
+
   it('dà un nome ai limiti', () => {
     expect(limitOf(300, 'x')).toEqual({ id: 'short', label: '5 ore' });
     expect(limitOf(10_080, 'x')).toEqual({ id: 'week', label: 'Settimana' });

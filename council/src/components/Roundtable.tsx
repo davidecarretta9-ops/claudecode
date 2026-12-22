@@ -31,7 +31,7 @@ const DISCUSSION = {
 };
 const DIVIDED = {
   titles: ['Piano comune', 'Lavoro diviso', 'Sintesi'],
-  status: ['I modelli decidono insieme il piano', 'Ognuno fa la sua parte', 'Le parti diventano una risposta sola'],
+  status: ['I modelli decidono come rispondere', 'Rispondono e si controllano', 'Le parti diventano una risposta sola'],
 };
 
 /** Interventi in cui un modello risponde all'altro con un verdetto. */
@@ -64,6 +64,9 @@ export function Roundtable({ turn, onInspect }: { turn: Turn; onInspect: () => v
   const answering = !!finalStep(turn)?.text;
   const open = choice ?? !answering;
   const now = useNow(running);
+
+  // Ha risposto uno solo: non c'è nessuna discussione da mostrare.
+  if (!running && turn.steps.length === 1 && turn.steps[0].role === 'synthesis') return null;
 
   const words = turn.config.mode === 'split' ? DIVIDED : DISCUSSION;
   const phase = turn.steps.at(-1)?.phase ?? 1;
@@ -260,7 +263,7 @@ function Panel({ step, now, className, row }: { step: Step; now: number; classNa
           )}
           style={expanded ? undefined : { maxHeight: COLLAPSED }}
         >
-          <Markdown text={verdict ? step.text.replace(/\n+[*_`]*VERDETTO.*$/i, '') : step.role === 'split' ? withoutSplit(step.text) : step.text} />
+          <Markdown text={verdict || step.role === 'check' ? step.text.replace(/\n+[*_`]*VERDETTO.*$/i, '') : step.role === 'split' ? withoutSplit(step.text) : step.text} />
         </div>
       ) : (
         step.status === 'running' && <Waiting />

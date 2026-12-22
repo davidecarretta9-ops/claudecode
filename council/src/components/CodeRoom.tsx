@@ -89,8 +89,13 @@ export function CodeRoom({
     });
   }
   const answer = useCallback(
-    (taskId: string, ask: Ask, a: { allow: boolean; always?: boolean }) => void attempt(() => api.answerCode(taskId, ask.id, a)),
-    [attempt],
+    (taskId: string, ask: Ask, a: { allow: boolean; always?: boolean; auto?: boolean }) =>
+      void attempt(async () => {
+        await api.answerCode(taskId, ask.id, a);
+        // “Non chiedere più” vale anche per le prossime richieste della sessione.
+        if (a.auto && session) await onUpdate(session.id, { config: { ...session.config, access: 'auto' } });
+      }),
+    [attempt, onUpdate, session],
   );
   const retry = useCallback(
     (t: CodeTask) => id && void attempt(() => onSend(id, t.prompt, (t.attachments ?? []).map((a) => a.id))),

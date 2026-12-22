@@ -38,12 +38,11 @@ const isFatal = (e: AppError) => NEEDS_USER.has(e.code) && e.code !== 'too_long'
 /**
  * ChatGPT e Claude insieme, per un bot.
  *
- *   1. entrambi preparano una risposta completa, in parallelo
- *   2. uno le confronta e scrive quella finale
- *   3. l'altro la controlla e, se serve, il primo la corregge una volta
+ *   1. uno prepara la risposta
+ *   2. l'altro la controlla e, se serve, il primo la corregge una volta
  *
- * I bot lavorano spesso, quindi ci si ferma alla prima fase quando basta: messaggi semplici
- * e controlli in cui nessuno dei due ha trovato novità.
+ * I bot lavorano spesso, quindi ci si ferma al primo passo quando basta: messaggi semplici
+ * e controlli senza novità.
  */
 export async function answerTogether({ bot, kind, history, task, parts, signal, speak, onStage }: Deps): Promise<Outcome> {
   const writer = bot.provider;
@@ -56,103 +55,64 @@ export async function answerTogether({ bot, kind, history, task, parts, signal, 
   const halt = () => {
     if (signal.aborted) throw new CouncilError({ code: 'stopped', message: 'Interrotto.' });
   };
-  const inner = new AbortController();
-  const linked = AbortSignal.any([signal, inner.signal]);
-  let fatal: AppError | undefined;
-  const draft = async (provider: Provider): Promise<BotCallResult | AppError> => {
-    const ask = prompts.draftTask(task, PROVIDER_NAME[otherProvider(provider)]);
-    try {
-      return await speak('draft', provider, [...history, { role: 'user', content: ask, parts }], linked);
-    } catch (e) {
-      halt();
-      if (inner.signal.aborted) return fatal!;
-      const error = toAppError(e, provider);
-      if (isFatal(error)) {
-        fatal = error;
-        inner.abort(); // inutile pagare l'altro per una risposta che non si userà
-      }
-      return error;
-    }
-  };
-  const [own, others] = await Promise.all([draft(writer), draft(partner)]);
-  halt();
-  if (fatal) throw new CouncilError(fatal);
-
-  const usable = (r: BotCallResult | AppError): r is BotCallResult => 'usage' in r;
-  /** Si ferma alla prima fase, con la risposta già pronta di uno dei due. */
-  const settle = (r: BotCallResult): Outcome => ({ text: r.text, truncated: r.truncated, sources: r.sources, steps, notices });
-
-  if (!usable(own) || !usable(others)) {
-    const alone = usable(own) ? own : usable(others) ? others : null;
-    if (!alone) throw new CouncilError(own as AppError);
-    const failed = (usable(own) ? others : own) as AppError;
-    notices.push(`${failed.message} Questa risposta è solo di ${PROVIDER_NAME[usable(own) ? writer : partner]}.`);
-    return settle(alone);
-  }
-
-  if (SIMPLE.test(own.text)) return settle(own);
-  const read = [parseReply(own.text), parseReply(others.text)];
-  if (kind === 'check' && read.every((r) => !r.message)) return settle(own);
-  log('draft', writer, { text: read[0].message || read[0].quiet || '' });
-  log('draft', partner, { text: read[1].message || read[1].quiet || '' });
-
-  onStage(`${PROVIDER_NAME[writer]} confronta le due risposte`);
-  const talk: Messages = [
-    ...history,
-    { role: 'user', content: prompts.draftTask(task, PROVIDER_NAME[partner]), parts },
-    { role: 'assistant', content: own.text },
-    { role: 'user', content: prompts.mergeTask(others.text, others.sources, PROVIDER_NAME[partner]) },
-  ];
-  const attempt = async (stage: BotStep['kind'], provider: Provider, messages: Messages) => {
+  const attempt = async (stage: BotStep['kind'], provider: Provider, messages: Messages): Promise<BotCallResult | AppError> => {
     try {
       const r = await speak(stage, provider, messages, signal);
-      return r.text.trim() ? r : null;
+      return r.text.trim() ? r : { code: 'internal', provider, message: `${PROVIDER_NAME[provider]} non ha scritto nulla.` };
     } catch (e) {
       halt();
-      toAppError(e, provider); // registra gli errori imprevisti
-      return null;
+      return toAppError(e, provider);
     }
   };
+  const usable = (r: BotCallResult | AppError): r is BotCallResult => 'usage' in r;
+  const draftFor = (p: Provider): Messages => [...history, { role: 'user', content: prompts.draftTask(task, PROVIDER_NAME[otherProvider(p)]), parts }];
+  /** Si ferma qui, con la risposta già pronta. */
+  const settle = (r: BotCallResult): Outcome => ({ text: r.text, truncated: r.truncated, sources: r.sources, steps, notices });
 
-  let final = await attempt('final', writer, talk);
-  if (!final) {
-    notices.push(`Il confronto non è riuscito: questa risposta è solo di ${PROVIDER_NAME[writer]}.`);
-    return settle(own);
+  const own = await attempt('draft', writer, draftFor(writer));
+  if (!usable(own)) {
+    if (isFatal(own)) throw new CouncilError(own);
+    const rescue = await attempt('draft', partner, draftFor(partner));
+    if (!usable(rescue)) throw new CouncilError(isFatal(rescue) ? rescue : own);
+    notices.push(`${own.message} Questa risposta è solo di ${PROVIDER_NAME[partner]}.`);
+    return settle(rescue);
   }
-  log('final', writer);
+  const read = parseReply(own.text);
+  if (SIMPLE.test(own.text) || (kind === 'check' && !read.message)) return settle(own);
 
   onStage(`${PROVIDER_NAME[partner]} controlla la risposta`);
   const checked = await attempt('review', partner, [
     ...history,
-    { role: 'user', content: prompts.draftTask(task, PROVIDER_NAME[writer]), parts },
-    { role: 'assistant', content: others.text },
-    { role: 'user', content: prompts.reviewTask(final.text, final.sources, PROVIDER_NAME[writer]) },
+    { role: 'user', content: prompts.reviewTask(task, own.text, own.sources, PROVIDER_NAME[writer]), parts },
   ]);
-  const found = [final];
-  if (!checked) {
-    log('review', partner, { failed: true });
-    notices.push(`${PROVIDER_NAME[partner]} non ha potuto controllare questa risposta.`);
-  } else {
-    const verdict = parseVerdict(checked.text);
+  if (!usable(checked)) {
+    notices.push(`${checked.message} ${PROVIDER_NAME[partner]} non ha potuto controllare questa risposta.`);
+    return settle(own);
+  }
+  const verdict = parseVerdict(checked.text);
+  if (verdict.agrees) {
+    log('draft', writer);
     log('review', partner, verdict);
-    if (!verdict.agrees) {
-      onStage(`${PROVIDER_NAME[writer]} rivede la risposta`);
-      const fixed = await attempt('fix', writer, [
-        ...talk,
-        { role: 'assistant', content: final.text },
-        { role: 'user', content: prompts.fixTask(verdict.text, checked.sources, PROVIDER_NAME[partner]) },
-      ]);
-      log('fix', writer, fixed ? {} : { failed: true });
-      if (fixed) {
-        found.push(fixed, checked);
-        final = fixed;
-      } else notices.push(`${PROVIDER_NAME[partner]} aveva delle osservazioni, ma la correzione non è riuscita.`);
-    }
+    return settle(own);
+  }
+  log('draft', writer, { text: read.message || read.quiet || '' });
+  log('review', partner, verdict);
+
+  onStage(`${PROVIDER_NAME[writer]} rivede la risposta`);
+  const fixed = await attempt('fix', writer, [
+    ...draftFor(writer),
+    { role: 'assistant', content: own.text },
+    { role: 'user', content: prompts.fixTask(verdict.text, checked.sources, PROVIDER_NAME[partner]) },
+  ]);
+  log('fix', writer, usable(fixed) ? {} : { failed: true });
+  if (!usable(fixed)) {
+    notices.push(`${PROVIDER_NAME[partner]} aveva delle osservazioni, ma la correzione non è riuscita.`);
+    return settle(own);
   }
 
   // Tra le fonti trovate dai due si mostrano quelle che la risposta finale usa davvero.
-  const all = new Map([...final.sources, ...found.flatMap((r) => r.sources), ...own.sources, ...others.sources].map((s) => [s.url, s]));
-  const cited = new Set(final.sources.map((s) => s.url));
-  const { text, truncated } = final;
+  const all = new Map([...fixed.sources, ...checked.sources, ...own.sources].map((s) => [s.url, s]));
+  const cited = new Set(fixed.sources.map((s) => s.url));
+  const { text, truncated } = fixed;
   return { text, truncated, sources: [...all.values()].filter((s) => cited.has(s.url) || text.includes(s.url)), steps, notices };
 }

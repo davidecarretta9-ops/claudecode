@@ -3,7 +3,7 @@ import { missingLinks } from '@/lib/cloud';
 import { AGENT_NAME, clip, type CodeConfig, type CodeEvent, type CodeItem, type CodeStep, type CodeTask } from '@/lib/code';
 import type { Provider } from '@/lib/types';
 import { claudeCloud, cloudLinks, codexCloud, parseClaudeTask, type ClaudeTask } from './cloud-agents';
-import type { AgentCall } from './code-agents';
+import type { StageCall } from './code-agents';
 import * as prompts from './code-prompts';
 import { CouncilError } from './errors';
 import { branchHead, compare, dropBranch, findPull, isBranch, isRepo, moveBranch } from './github';
@@ -34,7 +34,7 @@ interface Point {
 
 export interface Cloud {
   /** Fa lavorare un agente nel cloud. Prende il posto degli agenti sul computer. */
-  run: (provider: Provider, call: Omit<AgentCall, 'apiKey' | 'memory' | 'remember'>) => Promise<void>;
+  run: (provider: Provider, call: StageCall) => Promise<void>;
   /** Le righe cambiate finora. */
   changes: () => Promise<string>;
   /** Raccoglie il lavoro su un ramo solo e toglie quelli di passaggio. */

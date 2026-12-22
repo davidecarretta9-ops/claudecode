@@ -36,6 +36,13 @@ export function limitOf(minutes: number | null, fallback: string): Pick<PlanLimi
   return { id: `${minutes}m`, label: `${Math.round(minutes / 1440)} giorni` };
 }
 
+/** Chi dei due ha più margine nell'abbonamento. Null se non si sa o se la differenza è piccola. */
+export function roomier(uses: PlanUses): Provider | null {
+  const used = (p: Provider) => Math.max(...uses[p].limits.filter((l) => l.id === SHORT || l.id === WEEK).map((l) => l.used));
+  const gap = used('openai') - used('anthropic'); // senza letture è -Infinity: la differenza non è un numero finito
+  return !Number.isFinite(gap) || Math.abs(gap) < 15 ? null : gap > 0 ? 'anthropic' : 'openai';
+}
+
 const points = (n: number) => Math.round(n * 10) / 10;
 
 /** Confronta due letture. `ours`: tra l'una e l'altra Council stava lavorando. */

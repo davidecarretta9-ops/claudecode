@@ -591,8 +591,8 @@ function Welcome({ onExample }: { onExample: (t: string) => void }) {
         Quale problema mettiamo sul tavolo?
       </h1>
       <p className="mt-4 max-w-prose text-lg leading-relaxed text-muted">
-        ChatGPT e Claude decidono insieme come risolverlo, si dividono il lavoro e ti danno una risposta sola.
-        Servono da uno a diversi minuti: tienilo per le domande difficili.
+        A una domanda semplice risponde uno solo, in pochi secondi. Per quelle difficili ChatGPT e Claude si dividono il lavoro e
+        ti danno una risposta sola: può volerci qualche minuto.
       </p>
       <h2 className="mt-10 mb-2.5 px-5 text-[15px] font-medium text-muted">Esempi</h2>
       <ul className="pane divide-y divide-line overflow-hidden rounded-[26px]">

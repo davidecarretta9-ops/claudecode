@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { applyCodeEvent, type CodeConfig, type CodeEvent, type CodeTask } from '@/lib/code';
-import type { AgentCall } from '@/server/code-agents';
+import type { StageCall } from '@/server/code-agents';
 import { prepareBrief } from '@/server/code-brief';
 import { appError, CouncilError } from '@/server/errors';
 
 const CONFIG: CodeConfig = { provider: 'openai', folder: '/x', model: 'gpt-6.2-sol', effort: 'ultra', access: 'edit' };
 
 async function play(reply: string | Error, config = CONFIG, abort = new AbortController()) {
-  let call: Omit<AgentCall, 'apiKey' | 'memory' | 'remember'> | undefined;
+  let call: StageCall | undefined;
   let task: CodeTask = { id: 't', sessionId: 's', prompt: 'p', config, demo: false, status: 'running', items: [], notices: [], createdAt: 0 };
   const done = prepareBrief({
     config,
@@ -29,11 +29,13 @@ async function play(reply: string | Error, config = CONFIG, abort = new AbortCon
 describe('preparazione del prompt', () => {
   it('guarda senza modificare e consegna il prompt insieme alle parole dell’utente', async () => {
     const { brief, call, task } = await play('**Obiettivo:** login funzionante');
-    expect(call).toMatchObject({ stage: 'brief', config: { access: 'read', effort: 'high' } });
+    expect(call).toMatchObject({ stage: 'brief', config: { access: 'read', effort: 'medium' } });
     expect(call.prompt).toContain('Sistema il login');
     expect(brief.prompt).toMatch(/^\*\*Obiettivo:\*\* login funzionante[\s\S]*Sistema il login[\s\S]*valgono le parole dell’utente/);
     expect(brief.cost).toBe(0.5);
-    expect(task.steps).toMatchObject([{ kind: 'brief', status: 'done', effort: 'high' }]);
+    expect(task.steps).toMatchObject([{ kind: 'brief', status: 'done', effort: 'medium' }]);
+    expect(brief.by).toBe('openai');
+    expect(call.prompt).not.toContain('<divisione>');
     expect(task.items[0]).toMatchObject({ id: 'brief/1', step: 'brief' });
     expect(task.cost).toBe(0.5);
   });
@@ -42,6 +44,18 @@ describe('preparazione del prompt', () => {
     const { call } = await play('ok', { ...CONFIG, effort: 'low', access: 'read' });
     expect(call.config.effort).toBe('low');
     expect(call.prompt).toContain('potrà solo leggere');
+  });
+
+  it('se sono in due decide anche chi fa cosa, senza un altro giro', async () => {
+    const both: CodeConfig = { ...CONFIG, partner: { model: 'claude-sonnet-5-6', effort: 'low' } };
+    const block = '<divisione>\n{"parti":[{"chi":"Claude","cosa":"tutto","file":["/x/a.ts"]}],"prima":null,"controllo":false}\n</divisione>';
+    const { brief, call, task } = await play(`Il prompt.\n\n${block}`, both);
+    expect(call.prompt).toContain('decidi chi fa il lavoro');
+    expect(brief.split).toEqual({ parts: [{ provider: 'anthropic', title: 'tutto', files: ['a.ts'] }], check: false });
+    expect(brief.prompt).not.toContain('divisione');
+    expect(task.items[0]).toMatchObject({ text: 'Il prompt.' });
+    expect(task.steps![0].split).toEqual(brief.split);
+    expect((await play('ok', { ...both, access: 'read' })).call.prompt).toContain('il parere di Claude Agent');
   });
 
   it('se non riesce usa la richiesta originale, ma conta la spesa', async () => {

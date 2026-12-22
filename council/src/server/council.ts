@@ -1,5 +1,5 @@
 import { ONLY_FILES } from '@/lib/attachments';
-import { estimateCost, modelOf, PROVIDER_NAME } from '@/lib/catalog';
+import { estimateCost, lightEffort, modelOf, PROVIDER_NAME } from '@/lib/catalog';
 import { isShared, parseSplit, partsOf, withoutSplit, type Split } from '@/lib/split';
 import { chooseWriter } from '@/lib/task';
 import { parseVerdict } from '@/lib/turn';
@@ -11,6 +11,9 @@ import type { Caller, Exchange } from './providers';
 
 /** Giri massimi dell'avvocato del diavolo: senza un limite due modelli testardi non smetterebbero mai. */
 export const MAX_ROUNDS = 3;
+
+/** Interventi brevi: lo sforzo scelto dall'utente serve a chi risolve e a chi scrive. */
+const LIGHT = new Set<StepRole>(['split', 'agree', 'check', 'criteria']);
 
 const other = (p: Provider): Provider => (p === 'openai' ? 'anthropic' : 'openai');
 
@@ -51,8 +54,9 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
     provider: Provider,
     instruction: string,
     opts: { round?: number; tolerant?: boolean; split?: Split } = {},
-  ): Promise<{ text: string; agrees?: boolean; split?: Split } | null> {
-    const { model, effort } = modelOf(config, provider);
+  ): Promise<{ id: string; text: string; agrees?: boolean; split?: Split } | null> {
+    const { model, effort: chosen } = modelOf(config, provider);
+    const effort = LIGHT.has(role) ? lightEffort(chosen) : chosen;
     const id = `s${++counter}`;
     const startedAt = Date.now();
     emit({
@@ -78,7 +82,7 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
         },
       });
       const verdict: { text: string; agrees?: boolean; split?: Split } =
-        role === 'review' || role === 'agree'
+        role === 'review' || role === 'agree' || role === 'check'
           ? parseVerdict(res.text)
           : role === 'split'
             ? { text: withoutSplit(res.text), split: parseSplit(res.text) ?? undefined }
@@ -95,7 +99,7 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
           ms: Date.now() - startedAt,
         },
       });
-      return verdict;
+      return { id, ...verdict };
     } catch (e) {
       const error: AppError = linked.aborted
         ? { code: 'stopped', message: 'Intervento interrotto.' }
@@ -119,6 +123,9 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
     if (ra.status === 'rejected' || rb.status === 'rejected') throw first;
     return [ra.value, rb.value];
   }
+
+  /** Un testo già scritto diventa la risposta finale: non serve pagare qualcuno per riscriverlo. */
+  const promote = (id: string) => emit({ type: 'step_done', id, patch: { role: 'synthesis', phase: 3 } });
 
   /** Fase 3. Se chi deve scrivere non risponde, prova l'altro. */
   async function write(
@@ -183,6 +190,7 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
       if (!rescue) throw new CouncilError(lastError!);
       return alone(helper, rescue.text);
     }
+    if (draft.split?.ready && draft.text) return promote(draft.id);
     let plan = draft.split && { text: draft.text, split: draft.split };
     if (isShared(plan?.split ?? null)) {
       const opinion = await speak(1, 'agree', helper, prompts.agree(plan!.text, plan!.split, helper, coordinator), { tolerant: true });
@@ -204,7 +212,8 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
         if (!solved) throw new CouncilError(lastError!);
         emit({ type: 'notice', text: `${PROVIDER_NAME[chosen]} non ha risposto: ha risolto la domanda ${PROVIDER_NAME[solver]}.` });
       }
-      return finish(solver, [{ tag: 'proposta', text: solved.text }], prompts.check(solved.text));
+      if (solver !== coordinator) emit({ type: 'writer', writer: { provider: solver, reason: 'ha risolto la domanda' } });
+      return finish(solver, [{ tag: 'proposta', text: solved.text }], prompts.check(solved.text), solved.id);
     }
 
     const { text, split } = plan;
@@ -241,10 +250,12 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
       prompts.check(mine!.text, theirs!.text),
     );
 
-    async function finish(author: Provider, material: prompts.Material[], instruction: string) {
+    /** `ready`: la risposta di uno solo, che va bene così se il controllo non trova nulla. */
+    async function finish(author: Provider, material: prompts.Material[], instruction: string, ready?: string) {
       const check = await speak(2, 'check', other(author), instruction, { tolerant: true });
       if (!check) emit({ type: 'notice', text: `${PROVIDER_NAME[other(author)]} non ha fatto il controllo.` });
-      await write(coordinator, helper, [...material, ...(check ? [{ tag: 'critica' as const, text: check.text }] : [])]);
+      if (ready && (!check || check.agrees)) return promote(ready);
+      await write(author, other(author), [...material, ...(check ? [{ tag: 'critica' as const, text: check.text }] : [])]);
     }
   }
 

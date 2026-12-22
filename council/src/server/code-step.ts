@@ -1,4 +1,5 @@
 import { applyCodeEvent, type CodeItem, type CodeTask } from '@/lib/code';
+import type { Split } from '@/lib/split';
 import type { Usage } from '@/lib/types';
 import type { AgentCall } from './code-agents';
 
@@ -28,3 +29,10 @@ export function recordStep(id: string, signal: AbortSignal, emit: Emit, onUsage:
   };
 }
 
+
+/** Gli agenti a volte scrivono i percorsi per intero. */
+export function inside(folder: string, split: Split | null): Split | undefined {
+  if (!split) return undefined;
+  const short = (f: string) => (f.startsWith(folder) && /[\\/]/.test(f[folder.length] ?? '/') ? f.slice(folder.length + 1) || '.' : f);
+  return { ...split, parts: split.parts.map((p) => (p.files ? { ...p, files: p.files.map(short) } : p)) };
+}

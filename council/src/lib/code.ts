@@ -15,7 +15,7 @@ export const AGENT_HINT: Record<Provider, string> = {
 export const AGENT_MODEL: Record<Provider, string> = { openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-6' };
 
 /** Cosa può fare l'agente nella cartella. */
-export type Access = 'read' | 'ask' | 'edit';
+export type Access = 'read' | 'ask' | 'edit' | 'auto';
 export const ACCESS: { id: Access; label: string; hint: Record<Provider, string>; /** Se lavorano in due. */ together: string }[] = [
   {
     id: 'read',
@@ -40,6 +40,15 @@ export const ACCESS: { id: Access; label: string; hint: Record<Provider, string>
       openai: 'Modifica i file della cartella ed esegue comandi isolati e senza internet. Il resto gli è vietato.',
     },
     together: 'Modificano i file della cartella ed eseguono comandi isolati. Per il resto Claude Agent chiede, a Codex è vietato.',
+  },
+  {
+    id: 'auto',
+    label: 'Fa tutto da solo',
+    hint: {
+      anthropic: 'Non ti chiede mai il permesso. Ogni comando è già approvato, anche con internet o fuori dalla cartella.',
+      openai: 'Non ti chiede mai il permesso. Ogni comando è già approvato, anche con internet. Scrive solo in questa cartella.',
+    },
+    together: 'Non ti chiedono mai il permesso. Ogni comando è già approvato, anche con internet e, per Claude Agent, fuori dalla cartella.',
   },
 ];
 /** Codex, usato da un'altra app, non può fermarsi a chiedere: o può fare una cosa, o gli è vietata. */
@@ -119,8 +128,8 @@ export interface CodeStep {
   id: string;
   kind:
     | 'brief' // prepara il prompt a partire dalla richiesta, anche se l'agente è uno solo
-    | 'plan' // idee di ognuno, senza vedere quelle dell'altro
-    | 'split' // piano comune, con le parti di ognuno
+    | 'plan' // parere dell'altro su una domanda (nei lavori più vecchi, il piano di ognuno)
+    | 'split' // nuova divisione, se l'altro ha chiesto modifiche
     | 'agree' // l'altro lo approva o chiede modifiche
     | 'work'
     | 'join' // unisce le due parti
@@ -131,7 +140,7 @@ export interface CodeStep {
   model: string;
   effort: CodeEffort;
   status: ItemStatus;
-  /** Il piano comune: su 'split' e sulle parti che ne nascono. */
+  /** Come si dividono il lavoro: su 'brief', su 'split' e sulle parti che ne nascono. */
   split?: Split;
   /** Solo per 'agree' e 'review': va bene così. */
   agrees?: boolean;
@@ -150,6 +159,8 @@ export interface Ask {
   diff?: string;
   /** Si può concedere una volta per tutto il lavoro. */
   always?: boolean;
+  /** Modifica un file che non è nella cartella. */
+  outside?: boolean;
 }
 
 export interface CodeResult {
@@ -283,7 +294,7 @@ export function parseCodeConfig(raw: unknown): CodeConfig | string {
   if (c.cloud !== undefined) {
     const { base, env } = (c.cloud ?? {}) as Record<string, unknown>;
     if (typeof base !== 'string' || !base) return 'Scegli il ramo da cui partire.';
-    if (access === 'ask') return 'Nel cloud gli agenti non possono chiedere il permesso: scegli un’altra opzione.';
+    if (access !== 'read' && access !== 'edit') return 'Questo permesso non esiste nel cloud: scegli “Modifica” o “Solo risposta”.';
     const id = typeof env === 'string' ? env.trim() : '';
     if (id && !/^[\w-]{1,100}$/.test(id)) return 'Il codice dell’ambiente di Codex contiene solo lettere, numeri e trattini.';
     config.cloud = { base, ...(id && { env: id }) };

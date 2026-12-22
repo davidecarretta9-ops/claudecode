@@ -10,11 +10,14 @@ import type { AppError, Provider } from '@/lib/types';
 import { parseQuestion } from './ask';
 import { pendingChanges, workFolder } from './code-access';
 import { agentsDir, planMemories } from './agent-env';
-import { claudeAgent, codexAgent, type Agent, type AgentCall, type Answer } from './code-agents';
+import { claudeAgent, codexAgent, type Agent, type Answer, type StageCall } from './code-agents';
 import { prepareBrief } from './code-brief';
+import { go } from './code-prompts';
 import { demoAgent } from './code-demo';
 import { cloudKeys, finalText, openCloud, type Cloud, type CloudKeys } from './code-cloud';
 import { addUsage } from '@/lib/tokens';
+import { roomier } from '@/lib/limits';
+import { planUses } from './plan-limits';
 import { workTogether } from './code-together';
 import {
   deleteCodeSession,
@@ -191,9 +194,12 @@ function start(
 
   // Le richieste si mostrano una alla volta, anche se l'agente ne fa più d'una insieme.
   let queue: Promise<unknown> = Promise.resolve();
+  /** L'utente non vuole richieste: tutto è già approvato, tranne modificare file fuori dalla cartella. */
+  let auto = config.access === 'auto';
   const ask = (question: Omit<Ask, 'id'>): Promise<Answer> => {
     const next = queue.then(async (): Promise<Answer> => {
       if (signal.aborted) return { allow: false };
+      if (auto) return { allow: !question.outside };
       const id = randomUUID();
       const answer = await new Promise<Answer>((resolve) => {
         run.answer = { id, resolve };
@@ -201,6 +207,7 @@ function start(
         emit({ type: 'ask', ask: { ...question, id } });
       });
       run.answer = undefined;
+      auto ||= answer.allow && !!answer.auto;
       emit({ type: 'ask', ask: null });
       return answer;
     });
@@ -212,7 +219,7 @@ function start(
   /** Chi ha già visto le immagini allegate: le ricorda, non serve rimandarle. */
   const seen = new Set<Provider>();
   let cloud: Cloud | undefined;
-  const runAgent = async (provider: Provider, call: Omit<AgentCall, 'apiKey' | 'memory' | 'remember' | 'onUsage'>) => {
+  const runAgent = async (provider: Provider, call: StageCall) => {
     if (cloud) return cloud.run(provider, call);
     let memory = demo ? null : (getAgentMemories(session.id)[provider] ?? null);
     if (memory && !memory.plan !== !plan) {
@@ -224,6 +231,7 @@ function start(
     try {
       await (demo ? demoAgent : AGENTS[provider])({
         ...call,
+        granted: config.access,
         emit: (ev) => {
           if (ev.type === 'usage') meter?.set(ev.usage);
           call.emit(ev);
@@ -249,16 +257,18 @@ function start(
         cloud = await openCloud({ sessionId: session.id, config, keys: keys.cloud, signal, emit, earlier: listCodeTasks(session.id, liveTask).filter((t) => t.id !== task.id) });
       }
       const request = [prompt || ONLY_FILES, files?.note].filter(Boolean).join('\n\n');
-      const brief = await prepareBrief({ config, request, signal, emit, ask, run: (call) => runAgent(call.config.provider, call) });
+      // Nel cloud ogni agente riparte da zero e Claude è quello che consegna meglio: il margine non sposta la scelta.
+      const spare = plan && config.partner && !config.cloud ? roomier(planUses()) : null;
+      const brief = await prepareBrief({ config, request, signal, roomier: spare, emit, ask, run: (call) => runAgent(call.config.provider, call) });
       // Chi lavora comunica solo la propria spesa: si aggiunge quella del prompt.
       const { usage: spent } = brief;
-      const relay: AgentCall['emit'] = (ev) =>
+      const relay: StageCall['emit'] = (ev) =>
         emit(ev.type === 'usage' && spent ? { ...ev, usage: addUsage(ev.usage, spent), cost: ev.cost + brief.cost } : ev);
       if (config.partner) {
         // In demo la cartella non si legge nemmeno.
         const changes = () => (demo ? Promise.resolve('') : (cloud ? cloud.changes() : pendingChanges(config.folder)).catch(() => null));
-        await workTogether({ config, prompt: brief.prompt, signal, emit: relay, ask, changes, run: runAgent });
-      } else await runAgent(config.provider, { config, prompt: brief.prompt, signal, emit: relay, ask });
+        await workTogether({ config, brief, signal, emit: relay, ask, changes, run: runAgent });
+      } else await runAgent(config.provider, { config, prompt: brief.by && !config.cloud ? go(config.access === 'read') : brief.prompt, signal, emit: relay, ask });
     } catch (e) {
       if (!(e instanceof CouncilError)) console.error(e);
       error = e instanceof CouncilError ? e.app : { code: 'internal', message: 'Errore imprevisto durante il lavoro.' };

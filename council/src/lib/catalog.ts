@@ -129,11 +129,14 @@ export function fitEffort<E extends CodeEffort>(efforts: E[], effort: CodeEffort
   return efforts.find((e) => e === effort) ?? (effort === 'none' ? efforts[0] : efforts.find((e) => e === 'max')!);
 }
 
+/** Per i passaggi brevi (organizzare, controllare) oltre "Medio" si spenderebbe senza un vantaggio. */
+export const lightEffort = <E extends CodeEffort>(e: E): E | 'medium' => (e === 'none' || e === 'low' ? e : 'medium');
+
 export const MODES: { id: Mode; label: string; hint: string }[] = [
   {
     id: 'split',
     label: 'Lavoro diviso',
-    hint: 'Decidono insieme un piano, ognuno fa la sua parte, poi si uniscono in una risposta sola.',
+    hint: 'Il più economico. A una domanda semplice risponde uno solo, per quelle difficili si dividono il lavoro e si controllano.',
   },
   {
     id: 'debate',
@@ -149,9 +152,9 @@ export const MODES: { id: Mode; label: string; hint: string }[] = [
 
 export const DEFAULT_CONFIG: SessionConfig = {
   openaiModel: MODELS.openai[0].id,
-  openaiEffort: 'high',
+  openaiEffort: 'medium',
   anthropicModel: MODELS.anthropic[0].id,
-  anthropicEffort: 'high',
+  anthropicEffort: 'medium',
   mode: 'split',
   writer: 'auto',
 };
