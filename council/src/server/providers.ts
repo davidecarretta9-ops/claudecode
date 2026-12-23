@@ -18,6 +18,8 @@ export interface CallRequest {
   model: string;
   effort: Effort;
   role: StepRole;
+  /** Se può cercare sul web. Vale con gli abbonamenti: con le chiavi API ogni ricerca si paga a parte. */
+  web?: boolean;
   /** Giro di revisione, da 1 (solo avvocato del diavolo). */
   round?: number;
   system: string;

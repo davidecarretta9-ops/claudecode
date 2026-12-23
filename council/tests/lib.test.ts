@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { quickModel, thrifty, consumption, DEFAULT_CONFIG, EFFORT_HINT, effortsFor, fitEffort, lightModel, MODELS, parseConfig, PROVIDERS } from '@/lib/catalog';
+import { startFrom, consumption, DEFAULT_CONFIG, EFFORT_HINT, effortsFor, fitEffort, MODELS, parseConfig, PROVIDERS } from '@/lib/catalog';
 import { codeEfforts, parseCodeConfig } from '@/lib/code';
 import { chooseWriter } from '@/lib/task';
 import { parseVerdict, titleFrom } from '@/lib/turn';
@@ -113,28 +113,21 @@ describe('livelli di sforzo', () => {
   });
 });
 
-it('controlla con il modello equilibrato solo se quello scelto costa di più', () => {
-  expect(lightModel('openai', 'gpt-6.3-astra')).toBe('gpt-6.2-sol');
-  expect(lightModel('anthropic', 'claude-fable-5-2')).toBe('claude-sonnet-5-6');
-  expect(lightModel('openai', 'gpt-6-luna')).toBe('gpt-6-luna');
+it('dice quanto consuma un modello rispetto a quello equilibrato', () => {
   expect(MODELS.openai.map((m) => consumption(m, 'openai'))).toEqual(['consuma 4 volte tanto', 'consumo normale', 'consuma la metà', 'consuma pochissimo']);
 });
 
 it('manda ai modelli solo la parte recente di una conversazione', () => {
   const past = (n: number, size: number) => Array.from({ length: n }, (_, i) => ({ question: `${i}`, answer: 'x'.repeat(size) }));
   expect(recent(past(4, 10))).toHaveLength(4);
-  expect(recent(past(30, 10)).map((p) => p.question)).toEqual(['25', '26', '27', '28', '29']);
-  expect(recent(past(5, 5_000))).toHaveLength(2);
-  // Delle risposte meno recenti resta l'inizio.
-  expect(recent(past(4, 2_500)).map((p) => p.answer.length > 2_000)).toEqual([false, false, true, true]);
+  expect(recent(past(30, 10)).map((p) => p.question)).toEqual(Array.from({ length: 20 }, (_, i) => `${i + 10}`));
+  // Quelle che restano arrivano intere.
+  expect(recent(past(20, 5_000)).map((p) => p.answer.length)).toEqual(Array(9).fill(5_000));
   // L'ultima c'è sempre, anche se è lunghissima.
   expect(recent(past(3, 90_000)).map((p) => p.question)).toEqual(['2']);
 });
 
-it('una sessione nuova non riprende i modelli e gli sforzi più costosi', () => {
-  const last = { ...DEFAULT_CONFIG, openaiModel: 'gpt-6.3-astra', anthropicModel: 'claude-opus-5-6', anthropicEffort: 'max', mode: 'debate' } as const;
-  expect(thrifty(last)).toEqual(DEFAULT_CONFIG);
-  expect(quickModel('openai', 'gpt-6.2-sol', 'medium')).toBe('gpt-6-luna');
-  expect(quickModel('openai', 'gpt-6.2-sol', 'high')).toBeNull();
-  expect(quickModel('openai', 'gpt-6-luna', 'low')).toBeNull();
+it('una sessione nuova riprende i modelli scelti, con uno sforzo almeno medio', () => {
+  const last = { ...DEFAULT_CONFIG, openaiModel: 'gpt-6.3-astra', openaiEffort: 'low', anthropicModel: 'claude-opus-5-6', anthropicEffort: 'max', mode: 'debate' } as const;
+  expect(startFrom(last)).toEqual({ ...last, openaiEffort: 'medium' });
 });

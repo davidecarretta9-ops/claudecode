@@ -230,7 +230,7 @@ it('al controllo scrive per primo, con ricerche, fonti, appunti e costo', async 
   expect(bots.summaryOf(get(bot.id)).doing).toBeNull(); // non è ancora ora
   await wake(bot.id);
   expect(seen).toHaveLength(1);
-  expect(seen[0].body.tools).toMatchObject([{ type: 'web_search_20260318', max_uses: 5, user_location: { timezone: ROME } }]);
+  expect(seen[0].body.tools).toMatchObject([{ type: 'web_search_20260318', max_uses: 8, user_location: { timezone: ROME } }]);
   const last = bots.entriesOf(bot.id).at(-1)!;
   expect(last).toMatchObject({
     kind: 'check',
@@ -374,7 +374,7 @@ it('OpenAI: ricerca, fonti e conteggio', async () => {
     ]);
   await wake(bot.id);
   expect(seen[0].path).toBe('/v1/responses');
-  expect(seen[0].body).toMatchObject({ store: false, max_tool_calls: 10, tools: [{ type: 'web_search' }] });
+  expect(seen[0].body).toMatchObject({ store: false, max_tool_calls: 16, tools: [{ type: 'web_search' }] });
   expect(bots.entriesOf(bot.id).at(-1)).toMatchObject({
     text: 'Trovata.',
     searches: ['node 26'],
@@ -472,7 +472,7 @@ it('insieme: si dividono il lavoro, ognuno fa la sua parte e uno le unisce', asy
   expect(e).toMatchObject({ text: 'Ecco https://nodejs.org/part', status: 'done' });
   expect(e.steps!.map((s) => [s.kind, s.provider, s.model])).toEqual([
     ['split', 'openai', 'gpt-6-luna'],
-    ['part', 'anthropic', 'claude-haiku-5-5'],
+    ['part', 'anthropic', 'claude-sonnet-5-6'],
     ['part', 'openai', 'gpt-6-luna'],
     ['final', 'anthropic', 'claude-sonnet-5-6'],
   ]);
@@ -483,16 +483,16 @@ it('insieme: si dividono il lavoro, ognuno fa la sua parte e uno le unisce', asy
   // Ognuno cerca solo per la sua parte; chi divide e chi unisce non cercano.
   expect(seen[0].body.tools).toBeUndefined();
   expect(seen.at(-1)!.body.tools).toBeUndefined();
-  expect(seen.slice(1, 3).map((s) => s.body.tools[0].max_uses ?? s.body.max_tool_calls).sort()).toEqual([3, 6]);
+  expect(seen.slice(1, 3).map((s) => s.body.tools[0].max_uses ?? s.body.max_tool_calls).sort()).toEqual([10, 5]);
   expect(JSON.stringify(seen.at(-1)!.body.messages.at(-1))).toMatch(/<tua_parte>[\s\S]*trovato da claude[\s\S]*<altra_parte>[\s\S]*trovato da chatgpt/);
 
-  // Se l'utente scrive, le parti le fanno i modelli scelti e le unisce quello leggero.
+  // Se l'utente scrive si accordano in due. I modelli sono sempre quelli scelti.
   seen = [];
   bots.say(user, get(bot.id), 'Quando esce?');
   await idle(bot.id);
   const reply = flow.slice(4);
   expect([...reply.slice(0, 2), ...reply.slice(2, 4).sort(), ...reply.slice(4)]).toEqual(['chatgpt:split', 'claude:agree', 'chatgpt:part', 'claude:part', 'claude:final']);
-  expect(lastOf(bot.id).steps!.map((s) => s.model)).toEqual(['gpt-6-luna', 'claude-haiku-5-5', 'claude-sonnet-5-6', 'gpt-6-luna', 'claude-haiku-5-5']);
+  expect(lastOf(bot.id).steps!.map((s) => s.model)).toEqual(['gpt-6-luna', 'claude-sonnet-5-6', 'claude-sonnet-5-6', 'gpt-6-luna', 'claude-sonnet-5-6']);
   expect(seen.at(-1)!.body.tools).toBeUndefined();
 });
 
@@ -594,17 +594,10 @@ it('aspetto del bot: si sceglie, si toglie e non accetta valori strani', async (
   expect([get(bot.id).eyes, get(bot.id).color, get(bot.id).scene]).toEqual([undefined, undefined, undefined]);
 });
 
-it('ai controlli prova prima il modello leggero e il modello scelto parte solo se c’è una novità', async () => {
+it('da solo usa sempre il modello scelto, anche ai controlli', async () => {
   const bot = await make({ model: 'claude-sonnet-5-6', effort: 'low' });
   says('<nessuna_novita>Tutto uguale</nessuna_novita>');
   await wake(bot.id);
-  expect(seen.map((s) => s.body.model)).toEqual(['claude-haiku-5-5']);
-  expect(lastOf(bot.id)).toMatchObject({ quiet: true, text: 'Tutto uguale', model: 'claude-haiku-5-5' });
-
-  seen = [];
-  answer = (res, body) => sse(res, claude(body.model === 'claude-haiku-5-5' ? '<passa/>\nÈ uscita la versione 9' : '<messaggio>Versione 9!</messaggio>'));
-  await wake(bot.id);
-  expect(seen.map((s) => s.body.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-6']);
-  expect(JSON.stringify(seen[1].body.messages.at(-1))).toMatch(/<trovato>[\s\S]*versione 9/);
-  expect(lastOf(bot.id)).toMatchObject({ text: 'Versione 9!', model: 'claude-sonnet-5-6' });
+  expect(seen.map((s) => s.body.model)).toEqual(['claude-sonnet-5-6']);
+  expect(lastOf(bot.id)).toMatchObject({ quiet: true, text: 'Tutto uguale' });
 });

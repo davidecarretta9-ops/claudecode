@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, ApiError, errorText } from '@/lib/api';
-import { DEFAULT_CONFIG, EFFORT_LABEL, modelName, MODES, parseConfig, thrifty } from '@/lib/catalog';
+import { DEFAULT_CONFIG, EFFORT_LABEL, modelName, MODES, parseConfig, startFrom } from '@/lib/catalog';
 import { DEMO_QUESTION } from '@/lib/demo-question';
 import type { BotSummary } from '@/lib/bots';
 import type { CodeSessionSummary } from '@/lib/code';
@@ -224,7 +224,7 @@ export function Workspace({
 
   // Si riparte dall'ultima configurazione usata, se i suoi modelli esistono ancora.
   const last = parseConfig(config) ?? parseConfig(chats[0]?.config);
-  const suggested = last ? (dialog?.kind === 'config' && dialog.editing ? last : thrifty(last)) : DEFAULT_CONFIG;
+  const suggested = last ? (dialog?.kind === 'config' && dialog.editing ? last : startFrom(last)) : DEFAULT_CONFIG;
   const empty = !activeId;
   /** Sessione di codice con un lavoro in corso, in primo piano. */
   const coding = !!codeSession?.runningId;

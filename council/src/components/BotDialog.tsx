@@ -75,7 +75,7 @@ const TEMPLATES: Template[] = [
 
 const newPartner = (writer: Provider): NonNullable<BotConfig['partner']> => ({
   model: START_MODEL[otherProvider(writer)],
-  effort: 'low',
+  effort: 'medium',
 });
 
 /** Se si possono usare entrambi si parte con ChatGPT e Claude insieme. */
@@ -87,7 +87,7 @@ export function blankBot(user: User): BotConfig {
     instructions: '',
     provider,
     model: START_MODEL[provider],
-    effort: 'low',
+    effort: 'medium',
     partner: PROVIDERS.every((p) => canPropose(user, p)) ? newPartner(provider) : undefined,
     web: true,
     schedule: { kind: 'daily', time: '08:10' },

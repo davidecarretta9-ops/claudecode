@@ -17,7 +17,7 @@ const REPORT =
 /** L'utente vede questi scambi come una chat tra i due agenti. */
 const message = (other: Provider) => `Scrivi come un messaggio in chat a ${AGENT_NAME[other]}: dagli del tu, frasi brevi e semplici, senza titoli.`;
 /** Per l'altro agente. */
-const handOff = (other: Provider) => `Chiudi con un riassunto per ${AGENT_NAME[other]}, al massimo 4 righe: cosa hai fatto, cosa gli serve sapere e cosa manca. ${message(other)}`;
+const handOff = (other: Provider) => `Chiudi con un riassunto per ${AGENT_NAME[other]}, breve: cosa hai fatto, cosa gli serve sapere e cosa manca. ${message(other)}`;
 
 const FORMAT = `Chiudi con questo blocco, scritto esattamente in questo formato:
 <divisione>
@@ -63,7 +63,7 @@ export const brief = (request: string, config: CodeConfig, me: Provider, behind?
 ${task(`Prima del lavoro serve un prompt ben fatto. Scrivilo tu, a partire dalla richiesta dell’utente: lo ${
     config.partner ? `riceverete ${crewName(config)}` : 'riceverai tu'
   } subito dopo. Adesso non fare il lavoro e non modificare nulla.
-Guarda solo quanto basta per capire la richiesta dentro questo progetto. Se l’utente si riferisce a cose già fatte o dette in questa sessione, scrivi a cosa si riferisce.
+Studia il progetto quanto serve per capire davvero la richiesta. Se l’utente si riferisce a cose già fatte o dette in questa sessione, scrivi a cosa si riferisce.
 
 Il prompt contiene, saltando ciò che non serve:
 - **Obiettivo:** il risultato che l’utente vuole, in una frase.
@@ -74,7 +74,7 @@ Il prompt contiene, saltando ciò che non serve:
 - **Ipotesi:** dove la richiesta si può leggere in più modi, la lettura più probabile e prudente.
 
 Regole:
-- Scrivi poco: 2 o 3 righe se la richiesta è semplice, al massimo 15 se è complessa.
+- Poche righe se la richiesta è semplice. Se è complessa scrivi tutto ciò che serve a lavorare bene, senza riempitivi.
 - Resta fedele alla richiesta: non aggiungere funzioni, requisiti o migliorie che l’utente non ha chiesto.
 - Di’ cosa ottenere, non come scriverlo riga per riga.
 - Se è una domanda, resta una domanda: non trasformarla in una modifica.${
@@ -96,7 +96,7 @@ export const KNOWN = '(È la richiesta su cui stai già lavorando, con il prompt
 /** L'agente è uno solo e il prompt l'ha appena scritto lui. */
 export const go = (readOnly: boolean) =>
   readOnly
-    ? 'Ora rispondi alla richiesta dell’utente, seguendo il prompt che hai preparato. Se non coincidono, valgono le parole dell’utente. Sii diretto e breve.'
+    ? 'Ora rispondi alla richiesta dell’utente, seguendo il prompt che hai preparato. Se non coincidono, valgono le parole dell’utente. Sii diretto e completo.'
     : `Ora fai il lavoro, seguendo il prompt che hai preparato. Se non coincide con le parole dell’utente, valgono le parole dell’utente. Non rileggere ciò che hai già visto.
 ${REPORT}`;
 
@@ -110,7 +110,7 @@ Fai solo questa. L’utente leggerà le due metà una dopo l’altra, così come
     opens
       ? 'La tua si legge per prima: comincia dalla risposta diretta.'
       : 'La tua si legge per seconda: comincia con un titolo breve (##), senza ripetere la risposta principale.'
-  } Verifica nei file ciò che scrivi. Poche righe, parole semplici, niente introduzioni o conclusioni, e non nominare gli agenti. Non modificare nulla: se servono modifiche, spiega quali.`)}`;
+  } Verifica nei file ciò che scrivi. Sii completo ma senza riempitivi, con parole semplici, niente introduzioni o conclusioni, e non nominare gli agenti. Non modificare nulla: se servono modifiche, spiega quali.`)}`;
 
 const fromOther = (tag: string, text: string | undefined, other: Provider) =>
   text ? `${block(tag, text)}\n\n` : `(${AGENT_NAME[other]} non ha consegnato questa parte.)\n\n`;
@@ -127,15 +127,15 @@ export const agree = (request: string, s: Split, other: Provider) =>
 
 ${block('piano', list(s))}
 
-${task(`${AGENT_NAME[other]} ha guardato il progetto e propone questa soluzione e questa divisione del lavoro. Decidi in fretta da ciò che leggi qui: non aprire file, non usare strumenti e non fare il lavoro. ${message(other)}
+${task(`${AGENT_NAME[other]} ha guardato il progetto e propone questa soluzione e questa divisione del lavoro. Valutala davvero, da ciò che leggi qui: non aprire file, non usare strumenti e non fare il lavoro. ${message(other)}
 - Se va bene, scrivi una frase e chiudi con questa riga: VERDETTO: CONCORDO
-- Solo se c’è un errore vero, manca qualcosa o le due parti si sovrappongono, scrivi in al massimo 2 righe cosa cambi, poi la divisione corretta. Vale la tua versione e si comincia subito.
+- Solo se c’è un errore vero, manca qualcosa o le due parti si sovrappongono, scrivi in poche righe cosa cambi e perché, poi la divisione corretta. Vale la tua versione e si comincia subito.
 ${FORMAT.replace('Chiudi con questo blocco', 'Per la divisione usa questo blocco')}
 ${RULES}`)}`;
 
 /** Nello stesso momento dell'altro, oppure a turno: il primo, o l'ultimo che prova l'insieme e scrive il resoconto. */
 export type Turn = 'together' | 'first' | 'last';
-const TEST = `prova l’insieme una volta sola, se puoi, e correggi solo ciò che la prova mostra rotto. Non ci sarà un altro controllo. ${REPORT} Vale per tutto il lavoro, non solo per la tua parte.`;
+const TEST = `prova l’insieme, se puoi. Se qualcosa non funziona trova la causa, correggila e riprova finché funziona. Non ci sarà un altro controllo. ${REPORT} Vale per tutto il lavoro, non solo per la tua parte.`;
 
 /** Una delle due parti. */
 export const part = (request: string, changed: string, s: Split, me: Provider, other: Provider, turn: Turn, summary?: string) =>
@@ -157,7 +157,7 @@ ${
 ${
     turn === 'last'
       ? `Alla fine ${TEST}`
-      : `Nessuno ricontrollerà la tua parte, quindi lasciala giusta e completa. Non provare l’insieme: si fa una volta sola, alla fine. Se il piano ha un problema, scegli la soluzione più semplice e dillo nel riassunto. ${handOff(other)}`
+      : `Nessuno ricontrollerà la tua parte, quindi lasciala giusta e completa. Prova ciò che hai fatto tu, se si può provare da solo, e correggilo finché funziona. Non provare l’insieme: si fa una volta sola, alla fine. Se il piano ha un problema, scegli la soluzione più semplice e dillo nel riassunto. ${handOff(other)}`
   }
 ${RULES}`)}`;
 
@@ -167,20 +167,20 @@ export const close = (request: string, other: Provider, summary: string) =>
 
 ${block('riassunto', summary)}
 
-${task(`Le due parti sono finite: la tua e quella di ${AGENT_NAME[other]}, riassunta qui sopra. Non rifarle, non ricontrollarle e non rileggere i file: ${TEST}
+${task(`Le due parti sono finite: la tua e quella di ${AGENT_NAME[other]}, riassunta qui sopra. Non rifarle e non rileggerle da capo: apri i file solo per capire un errore. Adesso ${TEST}
 ${RULES}`)}`;
 
 /** Un saluto, o un lavoro che l'altro non può fare. */
 export const work = (request: string) =>
   `${block('richiesta', request)}
 
-${task(`Realizza tu tutta la richiesta. Fai solo ciò che è stato chiesto e verifica il risultato una volta, se puoi. Se è solo una domanda, rispondi in modo diretto e breve, senza modificare nulla.
+${task(`Realizza tu tutta la richiesta. Fai ciò che è stato chiesto, fino in fondo, e verifica il risultato, se puoi. Se è solo una domanda, rispondi in modo diretto, senza modificare nulla.
 ${REPORT}`)}`;
 
 export const answer = (request: string) =>
   `${block('richiesta', request)}
 
-${task('Scrivi la risposta finale per l’utente, diretta e breve. Non puoi modificare i file.')}`;
+${task('Scrivi la risposta finale per l’utente, diretta. Non puoi modificare i file.')}`;
 
 // ---------- Nel cloud ----------
 
@@ -205,8 +205,8 @@ Prima di tutto porta la tua copia al punto di partenza: git fetch origin ${c.bra
         .join('')}
 L’altro agente lavora in un ambiente separato: vedi i suoi file solo quando sono in questo punto di partenza.
 Nessuno può risponderti mentre lavori: non fare domande. Non toccare altri rami e non aprire richieste di modifica.
-Chi legge può non essere uno sviluppatore: usa la lingua dell’utente e parole semplici. Scrivi poco e non commentare i singoli passaggi.
-Risparmia: leggi solo i file che servono e non ripetere una prova se nulla è cambiato.`,
+Chi legge può non essere uno sviluppatore: usa la lingua dell’utente e parole semplici. Lavora con tutta la cura che serve e consegna un risultato completo. Nei messaggi sii breve e non commentare i singoli passaggi.
+Non ripetere una prova se nulla è cambiato.`,
     ),
     c.history && block('lavori-precedenti', c.history),
     c.said.length > 0 && block('tuoi-interventi', c.said.join('\n\n---\n\n')),

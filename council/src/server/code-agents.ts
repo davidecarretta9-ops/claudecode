@@ -58,14 +58,15 @@ export type Agent = (call: AgentCall) => Promise<void>;
 // ---------- In comune ----------
 
 // A ogni passaggio l'agente rilegge tutta la conversazione: oltre questa misura la riassume, invece di trascinarla.
-const COMPACT_AT = 80_000;
+const COMPACT_AT = 200_000;
 /** Quanto si rilegge di un comando che scrive molto. */
-const OUTPUT_CHARS = 10_000;
-const OUTPUT_TOKENS = 3_000;
+const OUTPUT_CHARS = 30_000;
+const OUTPUT_TOKENS = 10_000;
 
 const NOTE = `Rispondi nella lingua dell'utente e con parole semplici: chi legge può non essere uno sviluppatore.
-Scrivi poco. Mentre lavori non commentare i singoli passaggi. Il resoconto finale va da 1 a 4 frasi brevi: cosa è cambiato, se l'hai provato, cosa resta da fare. Niente elenchi di file, codice, titoli o ripetizioni della richiesta. Se è una domanda, rispondi in modo diretto e breve. Scrivi di più solo se l'utente lo chiede.
-Risparmia: cerca prima di aprire, leggi solo le parti dei file che servono, non rileggere ciò che conosci già e non ripetere una prova se nulla è cambiato.`;
+Lavora con tutta la cura che serve: studia il codice che ti serve per capire davvero, risolvi il problema alla radice e consegna un risultato completo, non una versione ridotta.
+Sii breve solo nei messaggi. Mentre lavori non commentare i singoli passaggi. Dopo una modifica il resoconto finale va da 1 a 4 frasi brevi: cosa è cambiato, se l'hai provato, cosa resta da fare. Niente elenchi di file, codice, titoli o ripetizioni della richiesta. Se è una domanda, rispondi in modo diretto, con la lunghezza che serve.
+Non rileggere ciò che conosci già e non ripetere una prova se nulla è cambiato.`;
 
 const ALONE = `
 Lavori da solo: nessuno può risponderti. Non fare domande e non chiedere conferme: se qualcosa non è chiaro scegli la strada più prudente e dillo alla fine. Ogni comando è già approvato, ma usa solo quelli che servono alla richiesta. Se l'utente non l'ha chiesto, non pubblicare o inviare nulla all'esterno, non cancellare dati e non cambiare altro sul computer.`;

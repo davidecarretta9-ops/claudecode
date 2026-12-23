@@ -246,8 +246,8 @@ describe('server', () => {
 
   it('non riprende una conversazione lunga e ferma da più di un’ora', () => {
     const now = 10 * 3_600_000;
-    expect(code.isCold({ id: 'a', size: 90_000, at: now - 2 * 3_600_000 }, now)).toBe(true);
-    expect(code.isCold({ id: 'a', size: 90_000, at: now - 600_000 }, now)).toBe(false);
+    expect(code.isCold({ id: 'a', size: 120_000, at: now - 2 * 3_600_000 }, now)).toBe(true);
+    expect(code.isCold({ id: 'a', size: 120_000, at: now - 600_000 }, now)).toBe(false);
     expect(code.isCold({ id: 'a', size: 9_000, at: 0 }, now)).toBe(false);
     expect(code.isCold({ id: 'vecchia' }, now)).toBe(true);
   });

@@ -48,10 +48,8 @@ export async function callerFor(userId: string): Promise<Voice> {
 }
 
 // Ogni passaggio rimanda ai modelli la conversazione: quella più vecchia costa a ogni domanda e serve di rado.
-const HISTORY_TURNS = 5;
-const HISTORY_CHARS = 12_000;
-/** Delle risposte più vecchie delle ultime due basta l'inizio, dove sta la conclusione. */
-const OLD_ANSWER = 800;
+const HISTORY_TURNS = 20;
+const HISTORY_CHARS = 48_000;
 /** Gli allegati si rimandano solo mentre se ne parla: la domanda di adesso e quelle subito prima. */
 const FILE_TURNS = 3;
 
@@ -62,11 +60,7 @@ export function recent<T extends { question: string; answer: string }>(past: T[]
     size += p.question.length + p.answer.length;
     return past.length - i > HISTORY_TURNS || (size > HISTORY_CHARS && i < past.length - 1);
   });
-  return past
-    .slice(from + 1)
-    .map((p, i, { length }) =>
-      i < length - 2 && p.answer.length > OLD_ANSWER ? { ...p, answer: `${p.answer.slice(0, OLD_ANSWER)}\n(Il resto di questa risposta è omesso.)` } : p,
-    );
+  return past.slice(from + 1);
 }
 
 /** Avvia la discussione su una domanda e restituisce subito: il seguito arriva dallo stream. */

@@ -129,11 +129,11 @@ Un bot è un assistente che lavora in background e ti scrive per primo. Premi **
 
 **Insieme** funziona così:
 
-1. **Si accordano** su una soluzione e la dividono in due parti diverse. Lo fanno i due modelli leggeri, senza cercare sul web.
-2. **Lavorano insieme:** ognuno fa la sua parte nello stesso momento, con al massimo 3 ricerche.
-3. **Uno unisce** le due parti in un messaggio solo, con un modello leggero e senza cercare ancora.
+1. **Si accordano** su una soluzione e la dividono in due parti diverse. È un passaggio breve, senza cercare sul web.
+2. **Lavorano insieme:** ognuno fa la sua parte nello stesso momento, con al massimo 5 ricerche.
+3. **Uno unisce** le due parti in un messaggio solo, senza cercare ancora.
 
-Sotto il messaggio puoi aprire i passaggi: 5, di cui 3 con un modello leggero. Nessuno rifà o ricontrolla la parte dell'altro. A un saluto o a un promemoria risponde uno solo. Nei controlli automatici il piano lo fa uno solo, perché l'incarico è sempre lo stesso, e le due parti le fanno i modelli leggeri: se nessuno dei due trova novità ci si ferma lì. Se uno dei due ha un problema temporaneo, la sua parte la fa l'altro e te lo dice.
+Sotto il messaggio puoi aprire i 5 passaggi. Lavorano sempre i modelli che hai scelto. Nessuno rifà o ricontrolla la parte dell'altro. A un saluto o a un promemoria risponde uno solo. Nei controlli automatici il piano lo fa uno solo, perché l'incarico è sempre lo stesso: se nessuno dei due trova novità ci si ferma lì. Se uno dei due ha un problema temporaneo, la sua parte la fa l'altro e te lo dice.
 
 Da **Personalizza**, nella finestra del bot, scegli occhi, colore e ambiente della sua chat.
 
@@ -166,15 +166,15 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 
 - Il prompt è nel riquadro **Prompt preparato**, o nel primo messaggio della **Tavola rotonda** se sono in due. Il lavoro parte da solo, senza aspettare una conferma.
 - Gli agenti ricevono anche le tue parole esatte. Se non coincidono con il prompt, valgono le tue.
-- È un passaggio breve: usa lo sforzo Basso, e chi l'ha scritto non deve rileggere il progetto.
+- Usa il modello che hai scelto, con sforzo al massimo Medio, e chi l'ha scritto non deve rileggere il progetto.
 - Se non riesce per un problema passeggero, si lavora con la tua richiesta e un avviso te lo dice.
 
 **Insieme** funziona così:
 
 1. **Uno prepara**, e lo scegli tu: scrive il prompt e propone una soluzione e come dividerla. Se oggi uno dei due ha usato meno token, la parte più grande va a lui.
-2. **L'altro approva**, oppure cambia il piano una volta sola. È un passaggio breve, con un modello leggero e senza aprire i file. Nel cloud si salta, perché lì ogni passaggio è un avvio completo.
-3. **Lavorano insieme:** ognuno fa la sua metà nello stesso momento, sui suoi file.
-4. **L'altro prova l'insieme** una volta sola, con poco sforzo e senza rileggere tutto.
+2. **L'altro approva**, oppure cambia il piano una volta sola. È un passaggio breve, con sforzo Basso e senza aprire i file. Nel cloud si salta, perché lì ogni passaggio è un avvio completo.
+3. **Lavorano insieme:** ognuno fa la sua metà nello stesso momento, sui suoi file, e prova ciò che ha fatto.
+4. **L'altro prova l'insieme** e, se qualcosa non funziona, lo corregge.
 
 Se servono gli stessi file, o una metà ha bisogno dell'altra, lavorano a turno. A una domanda rispondono metà a testa, nello stesso momento.
 
@@ -255,21 +255,20 @@ Per nascondere token e percentuali: **Impostazioni → Mostra tempo e token**. I
 
 Council lo fa già da solo:
 
-- **Unire costa poco:** in Chat le due metà sono già pronte e Council le mette una dopo l'altra, senza chiamare nessuno. Con i bot lo fa un modello leggero, in Code basta una prova finale con poco sforzo.
+- **Unire costa poco:** in Chat le due metà sono già pronte e Council le mette una dopo l'altra, senza chiamare nessuno. In Code basta una prova finale.
 - **Lavoro in parti uguali:** chi oggi ha usato meno token prende la parte più grande e, in Chat, scrive la prima metà (con **Automatico**). Chi prepara il lavoro non fa anche la prova finale. Pareggiano nell'arco della giornata, non in ogni singola richiesta. Se il suo abbonamento è oltre l'85% le parti restano uguali.
-- **Accordarsi sul piano**, in Chat e con i bot, tocca ai modelli leggeri: GPT-6 Luna e Claude Haiku 5.5, circa 20 volte più economici. Fanno anche le ricerche dei controlli automatici.
+- **Accordarsi sul piano** usa lo sforzo Basso. I modelli però sono sempre quelli che scegli tu: Council non li sostituisce mai con altri più piccoli.
 - **Nulla si fa due volte:** dopo l'accordo ognuno fa la sua metà, senza controlli o correzioni dell'altro.
-- **Bot con un modello solo:** prova prima il modello leggero, e quello che hai scelto parte solo se serve.
-- **Conversazioni lunghe:** ai modelli arrivano solo le ultime 5 domande in Chat e gli ultimi 10 messaggi con i bot. Gli allegati si rimandano per poche domande: se servono ancora, ricaricali.
+- **Conversazioni lunghe:** ai modelli arrivano al massimo le ultime 20 domande in Chat e gli ultimi 24 messaggi con i bot, meno se sono molto lunghi. Gli allegati si rimandano per poche domande: se servono ancora, ricaricali.
 - **In Code** le sessioni lunghe si riassumono. Se una sessione lunga resta ferma più di un'ora, gli agenti ripartono da un breve riassunto degli ultimi 3 lavori invece di rileggere tutto.
-- **Chat e sessioni nuove** partono sempre dalle scelte economiche: i modelli più grandi e gli sforzi alti si scelgono ogni volta.
+- **Chat e sessioni nuove** riprendono i modelli dell'ultima, con sforzo almeno Medio. La prima volta sono Sol e Sonnet.
 
 Tu puoi fare due cose:
 
 1. **Usa i modelli grandi solo quando servono.** GPT-6.3 Astra consuma circa 4 volte Sol, Claude Opus 5.6 il doppio di Sonnet e Fable 5.2 circa 4 volte. Sono stime dai prezzi di listino.
 2. **Apri una chat o una sessione nuova** quando cambi argomento.
 
-**Se vuoi più qualità** metti lo sforzo su **Alto**: i modelli leggeri non si usano più, nemmeno per le ricerche dei bot.
+**Se vuoi più qualità** scegli GPT-6.3 Astra e Claude Opus 5.6, o metti lo sforzo su **Alto**. La scelta resta anche per le chat e le sessioni successive.
 
 ## Come funziona
 
@@ -290,6 +289,8 @@ Il browser non chiama mai i provider: lo fa il server. Così non ci sono problem
 | Chiamate | 4, di cui 2 molto brevi. Una per un saluto | 5 | da 4 a 8 |
 
 **Lavoro diviso** è la scelta di partenza. Lavorano sempre in due: uno solo risponde a un saluto o quando basta una frase. Nulla viene rifatto o ricontrollato: per una domanda delicata, dove vuoi un secondo parere, scegli **Dibattito e sintesi**, che consuma di più. Organizzare usa lo sforzo Basso: quello che scegli tu vale per chi scrive.
+
+**Web:** con gli abbonamenti, in Chat i modelli cercano sul web quando serve un'informazione aggiornata. Con le chiavi API no, perché ogni ricerca si paga a parte.
 
 **Tavola rotonda** mostra gli scambi come una chat: ChatGPT a sinistra, Claude a destra. Si chiude quando arriva la risposta; premila per rileggerla. In Code e con i bot funziona allo stesso modo.
 

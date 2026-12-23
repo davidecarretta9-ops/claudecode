@@ -1,5 +1,5 @@
 import { ONLY_FILES } from '@/lib/attachments';
-import { estimateCost, lightEffort, lightModel, modelOf, PROVIDER_NAME, quickModel } from '@/lib/catalog';
+import { estimateCost, lightEffort, modelOf, PROVIDER_NAME } from '@/lib/catalog';
 import { evenSplit, isShared, parseOpinion, parseSplit, partsOf, withoutSplit, type Split } from '@/lib/split';
 import { chooseWriter } from '@/lib/task';
 import type { Behind } from '@/lib/tokens';
@@ -13,15 +13,13 @@ import type { Caller, Exchange } from './providers';
 /** Giri massimi dell'avvocato del diavolo: senza un limite due modelli testardi non smetterebbero mai. */
 export const MAX_ROUNDS = 2;
 
-/** Interventi brevi: lo sforzo scelto dall'utente serve a chi risolve e a chi scrive. */
-const LIGHT = new Set<StepRole>(['split', 'agree', 'criteria']);
+/** Mettersi d'accordo è breve: lo sforzo scelto dall'utente serve a chi risolve e a chi scrive. Il modello è sempre il suo. */
+const LIGHT = new Set<StepRole>(['split', 'agree']);
+/** Chi può cercare sul web: chi si accorda non svolge ancora il lavoro. */
+const SEARCHES = new Set<StepRole>(['analysis', 'critique', 'review', 'revision', 'part', 'synthesis']);
 /** Chi valuta un testo già scritto vede solo la fine della conversazione. */
 const JUDGES = new Set<StepRole>(['agree', 'criteria']);
-const JUDGE_HISTORY = 1;
-/** Dividere e approvare sono scelte semplici: basta il modello più leggero, se l'utente non ha chiesto uno sforzo alto. */
-const QUICK = new Set<StepRole>(['split', 'agree']);
-/** Chi aiuta ha già il piano, che riporta ciò che conta dei messaggi precedenti. */
-const HELPER_HISTORY = 2;
+const JUDGE_HISTORY = 2;
 
 /** Una risposta immediata più lunga di così era un lavoro da dividere. */
 const SHORT = 400;
@@ -66,12 +64,10 @@ export async function deliberate({ turn, history, parts, behind, call, emit, sig
     role: StepRole,
     provider: Provider,
     instruction: string,
-    opts: { round?: number; tolerant?: boolean; split?: Split; past?: number } = {},
+    opts: { round?: number; tolerant?: boolean; split?: Split } = {},
   ): Promise<{ id: string; text: string; agrees?: boolean; split?: Split; truncated?: boolean } | null> {
-    const { model: picked, effort: chosen } = modelOf(config, provider);
-    const past = JUDGES.has(role) ? JUDGE_HISTORY : opts.past;
-    // Per organizzare e controllare basta un modello meno costoso.
-    const model = (QUICK.has(role) && quickModel(provider, picked, chosen)) || (LIGHT.has(role) ? lightModel(provider, picked) : picked);
+    const { model, effort: chosen } = modelOf(config, provider);
+    const past = JUDGES.has(role) && JUDGE_HISTORY;
     const effort = LIGHT.has(role) ? lightEffort(chosen) : chosen;
     const id = `s${++counter}`;
     const startedAt = Date.now();
@@ -87,6 +83,7 @@ export async function deliberate({ turn, history, parts, behind, call, emit, sig
         effort,
         role,
         round: opts.round,
+        web: SEARCHES.has(role),
         system: prompts.SYSTEM,
         history: past ? history.slice(-past) : history,
         question,
@@ -175,7 +172,6 @@ export async function deliberate({ turn, history, parts, behind, call, emit, sig
       speak(2, 'part', by, prompts.part(text, split, owner, owner === coordinator), {
         tolerant: true,
         split: { parts: partsOf(split, owner) },
-        past: by === helper ? HELPER_HISTORY : undefined,
       });
     let [mine, theirs] = await both(doPart(coordinator), doPart(helper));
     if (!mine && !theirs) throw new CouncilError(lastError!);
@@ -230,7 +226,7 @@ export async function deliberate({ turn, history, parts, behind, call, emit, sig
   }
 
   /**
-   * Prima una soluzione comune, decisa in due dai modelli leggeri. Poi metà lavoro a testa, nello stesso momento, e nessuno rifà la metà dell'altro.
+   * Prima una soluzione comune, decisa in due. Poi metà lavoro a testa, nello stesso momento, e nessuno rifà la metà dell'altro.
    * Uno solo risponde solo se non c'è nulla da dividere.
    */
   async function divide(coordinator: Provider) {

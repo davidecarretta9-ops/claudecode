@@ -194,8 +194,8 @@ describe('lavoro diviso', () => {
     // Le due metà diventano la risposta senza pagare chi la riscriva.
     expect(finalStep(turn)).toMatchObject({ text: 'anthropic:part\n\nopenai:part', joined: true, status: 'done' });
     expect(finalStep(turn)?.usage).toBeUndefined();
-    // Ad accordarsi sono i modelli più leggeri.
-    expect(calls.map((c) => [c.model, c.history.length])).toEqual([['claude-haiku-5-5', 6], ['gpt-6-luna', 1], ['claude-sonnet-5-6', 6], ['gpt-6.2-sol', 2]]);
+    // I modelli sono sempre quelli scelti, chi scrive vede tutta la conversazione e può cercare sul web.
+    expect(calls.map((c) => [c.model, c.history.length, c.web])).toEqual([['claude-sonnet-5-6', 6, false], ['gpt-6.2-sol', 2, false], ['claude-sonnet-5-6', 6, true], ['gpt-6.2-sol', 6, true]]);
   });
 
   it('se l’altro cambia il piano vale la sua versione, senza altri giri', async () => {
@@ -252,6 +252,6 @@ describe('lavoro diviso', () => {
 
   it('lo sforzo alto serve a chi risolve e a chi scrive, non a chi organizza', async () => {
     const { calls } = await run({ ...mode, openaiEffort: 'max', anthropicEffort: 'high', openaiModel: 'gpt-6.3-astra', anthropicModel: 'claude-opus-5-6' }, replies());
-    expect(calls.map((c) => `${c.model}:${c.effort}`)).toEqual(['claude-sonnet-5-6:low', 'gpt-6.2-sol:low', 'claude-opus-5-6:high', 'gpt-6.3-astra:max']);
+    expect(calls.map((c) => `${c.model}:${c.effort}`)).toEqual(['claude-opus-5-6:low', 'gpt-6.3-astra:low', 'claude-opus-5-6:high', 'gpt-6.3-astra:max']);
   });
 });

@@ -1,5 +1,5 @@
 import { AGENT_NAME, soloConfig, type CodeConfig, type CodeItem, type CodeStep } from '@/lib/code';
-import { lightEffort, lightModel, otherProvider, quickModel } from '@/lib/catalog';
+import { lightEffort, otherProvider } from '@/lib/catalog';
 import { covers, evenSplit, filesOf, isShared, parseOpinion, partsOf, turnOrder, type Split } from '@/lib/split';
 import type { AppError, Provider, Usage } from '@/lib/types';
 import type { Agent, StageCall } from './code-agents';
@@ -57,15 +57,13 @@ export async function workTogether({ config, brief, signal, run, emit, ask }: De
     kind: CodeStep['kind'],
     provider: Provider,
     instruction: string,
-    { tolerant = false, avoid, part, brisk = false }: { tolerant?: boolean; avoid?: string[]; part?: Split; brisk?: boolean } = {},
+    { tolerant = false, avoid, part }: { tolerant?: boolean; avoid?: string[]; part?: Split } = {},
   ): Promise<Outcome | null> {
     const id = `p${++counter}`;
     const chosen = soloConfig(config, provider);
-    // Lo sforzo scelto serve a chi scrive il codice e la risposta: organizzare e provare costano meno.
-    const light = !brisk && kind !== 'agree' ? chosen : { ...chosen, effort: lightEffort(chosen.effort) };
-    // Chi approva il piano ha già tutto davanti: basta il modello più leggero, senza i ricordi della sessione.
+    // Chi approva il piano ha già tutto davanti: basta poco sforzo, senza i ricordi della sessione.
     const fresh = kind === 'agree';
-    const solo = fresh ? { ...light, model: quickModel(provider, chosen.model, chosen.effort) ?? lightModel(provider, chosen.model) } : light;
+    const solo = fresh ? { ...chosen, effort: lightEffort(chosen.effort) } : chosen;
     const step: CodeStep = { id, kind, provider, model: solo.model, effort: solo.effort, status: 'running', split: part, startedAt: Date.now() };
     const finish = (patch: Partial<CodeStep>) => emit({ type: 'step', step: { ...step, ...patch, ms: Date.now() - step.startedAt } });
     emit({ type: 'step', step });
@@ -223,9 +221,9 @@ export async function workTogether({ config, brief, signal, run, emit, ask }: De
   if (!mine && !theirs) throw new CouncilError(lastError!);
   if (!mine) return takeOver(partner, partsOf(split, writer));
   if (!theirs) return takeOver(writer, partsOf(split, partner));
-  // Le due parti non sono mai state provate insieme: lo fa una volta sola, con poco sforzo, chi non ha
+  // Le due parti non sono mai state provate insieme: lo fa una volta sola chi non ha
   // preparato il lavoro. Così nessuno dei due ha un passaggio pesante in più.
-  const close = (p: Provider, other: string) => act('join', p, prompts.close(requestFor(p), otherProvider(p), other), { tolerant: true, brisk: true });
+  const close = (p: Provider, other: string) => act('join', p, prompts.close(requestFor(p), otherProvider(p), other), { tolerant: true });
   const said = { [writer]: mine.text, [partner]: theirs.text } as Record<Provider, string>;
   const closer = otherProvider(brief.by ?? partner);
   if (!(await close(closer, said[otherProvider(closer)])) && !(await close(otherProvider(closer), said[closer]))) throw new CouncilError(lastError!);

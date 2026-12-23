@@ -82,7 +82,7 @@ describe('metà lavoro a testa', () => {
     expect(calls[2].avoid).toEqual(['src/pagina.ts']);
     // Prova chi non ha preparato il lavoro: così nessuno ha un passaggio pesante in più.
     expect(calls[3].prompt).toContain('testo work anthropic');
-    expect(calls[3].prompt).toContain('non rileggere i file');
+    expect(calls[3].prompt).toContain('Non rifarle');
     expect(asks).toEqual([]);
     expect(task.notices).toEqual([]);
     expect(task.cost).toBe(2);
@@ -131,12 +131,11 @@ describe('metà lavoro a testa', () => {
     expect(new Set(task.items.map((i) => i.id)).size).toBe(task.items.length);
   });
 
-  it('per accordarsi basta il modello più leggero, senza i ricordi della sessione', async () => {
+  it('per accordarsi basta poco sforzo, senza i ricordi della sessione', async () => {
     const config: CodeConfig = { ...CONFIG, partner: { model: 'gpt-6.2-sol', effort: 'medium' } };
     const { calls, task } = await play(reply(), { config, split: BOTH });
-    expect(calls.map((c) => [c.model, !!c.fresh])).toEqual([['gpt-6-luna', true], ['claude-opus-5-6', false], ['gpt-6.2-sol', false], ['gpt-6.2-sol', false]]);
-    // Per la prova finale basta poco sforzo.
-    expect(task.steps!.map((s) => s.effort)).toEqual(['low', 'high', 'medium', 'low']);
+    expect(calls.map((c) => [c.model, !!c.fresh])).toEqual([['gpt-6.2-sol', true], ['claude-opus-5-6', false], ['gpt-6.2-sol', false], ['gpt-6.2-sol', false]]);
+    expect(task.steps!.map((s) => s.effort)).toEqual(['low', 'high', 'medium', 'medium']);
   });
 
   it('se l’altro cambia il piano vale la sua versione, senza altri giri', async () => {

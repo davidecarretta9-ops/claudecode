@@ -42,7 +42,7 @@ export async function prepareBrief({ config, request, history, signal, behind, r
   // Nel cloud Claude ha un numero massimo di avvii all'ora: se c'è, il prompt lo prepara Codex.
   const provider = config.cloud && config.partner ? 'openai' : config.provider;
   const solo = soloConfig({ ...config, access: 'read' }, provider);
-  const effort = lightEffort(solo.effort);
+  const effort = lightEffort(solo.effort, 'medium');
   const step: CodeStep = { id: 'brief', kind: 'brief', provider, model: solo.model, effort, status: 'running', startedAt: Date.now() };
   const finish = (status: CodeStep['status'], split?: Split) =>
     emit({ type: 'step', step: { ...step, status, ms: Date.now() - step.startedAt, ...(split && { split }) } });

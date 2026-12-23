@@ -39,9 +39,9 @@ export interface BotCallResult {
 /** Come `Caller`, ma per i bot: conversazione libera e ricerca sul web. */
 export type BotCaller = (req: BotCall) => Promise<BotCallResult>;
 
-const maxTokens = (e: Effort) => (isDeep(e) ? 64_000 : 16_000);
+const maxTokens = (e: Effort) => (isDeep(e) ? 64_000 : 32_000);
 // Tetto alle ricerche di un singolo lavoro: tiene prevedibile il costo.
-export const MAX_SEARCHES = 5;
+export const MAX_SEARCHES = 8;
 
 class Sources {
   private readonly found = new Map<string, Source>();

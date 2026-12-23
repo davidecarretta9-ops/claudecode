@@ -1,6 +1,6 @@
 import type { Behind } from '@/lib/tokens';
 import { parseReply, soloBot, type Bot, type BotStep, type EntryKind, type Source } from '@/lib/bots';
-import { lightEffort, lightModel, otherProvider, PROVIDER_NAME, quickModel } from '@/lib/catalog';
+import { lightEffort, otherProvider, PROVIDER_NAME } from '@/lib/catalog';
 import { evenSplit, isShared, parseOpinion, parseSplit, partsOf, withoutSplit } from '@/lib/split';
 import type { AppError, Effort, Provider } from '@/lib/types';
 import * as prompts from './bot-prompts';
@@ -23,7 +23,7 @@ interface Deps {
   behind?: Behind | null;
   bot: Bot;
   kind: EntryKind;
-  /** Un controllo partito da solo: le ricerche le fanno i modelli più leggeri. */
+  /** Un controllo partito da solo: il piano lo fa uno solo. */
   routine: boolean;
   history: Messages;
   /** Allegati del messaggio a cui si risponde. */
@@ -46,15 +46,8 @@ interface Outcome {
   model?: string;
 }
 
-/** Per organizzare basta il modello equilibrato, se quello leggero non si può usare. */
-function plannerOf(bot: Bot, provider: Provider) {
-  const { model, effort } = soloBot(bot, provider);
-  return { model: lightModel(provider, model), effort: lightEffort(effort) };
-}
 /** A chi approva il piano bastano gli ultimi messaggi. */
-const AGREE_HISTORY = 2;
-/** Nei controlli automatici ciò che conta sta negli appunti: solo chi scrive il messaggio rivede tutta la chat. */
-const ROUTINE_HISTORY = 6;
+const AGREE_HISTORY = 4;
 
 const SIMPLE = /<semplice\s*\/?>/i;
 /** Senza chiave, credito o accesso al modello il bot si ferma e lo dice. Per il resto basta uno dei due. */
@@ -63,13 +56,13 @@ const isFatal = (e: AppError) => NEEDS_USER.has(e.code) && e.code !== 'too_long'
 /**
  * ChatGPT e Claude insieme, per un bot.
  *
- *   1. i due modelli leggeri trovano una soluzione comune, o uno risponde se non c'è nulla da dividere
+ *   1. i due modelli trovano una soluzione comune, o uno risponde se non c'è nulla da dividere
  *   2. ognuno fa la sua parte, nello stesso momento
- *   3. il modello leggero di chi scrive le unisce in un messaggio solo
+ *   3. chi scrive le unisce, senza cercare ancora, in un messaggio solo
  *
  * Nessuno rifà o ricontrolla la parte dell'altro: ognuno cerca solo per la propria, e chi le unisce non cerca più.
- * Nei controlli automatici l'incarico è sempre lo stesso, quindi il piano lo fa uno solo. Le due parti le fanno i modelli
- * leggeri: se nessuno trova novità ci si ferma lì, altrimenti il messaggio lo scrive il modello scelto.
+ * Nei controlli automatici l'incarico è sempre lo stesso, quindi il piano lo fa uno solo. Se nessuno
+ * trova novità ci si ferma dopo le due parti. I modelli sono sempre quelli scelti dall'utente.
  */
 export async function answerTogether({ bot, kind, routine, behind, history, task, parts, signal, speak, onStage }: Deps): Promise<Outcome> {
   const writer = bot.provider;
@@ -78,12 +71,6 @@ export async function answerTogether({ bot, kind, routine, behind, history, task
   const notices: string[] = [];
   const check = kind === 'check';
 
-  const lightest = (p: Provider): Voice | null => {
-    const { model, effort } = soloBot(bot, p);
-    const quick = quickModel(p, model, effort);
-    return quick ? { model: quick, effort: 'low' } : null;
-  };
-  const worker = (p: Provider): Voice => (routine && lightest(p)) || soloBot(bot, p);
   /** Metà lavoro, meno ricerche. */
   const half = (v: Voice): Voice => ({ ...v, searches: prompts.PART_SEARCHES });
   const log = (step: BotStep['kind'], provider: Provider, { model }: Voice, more: Partial<BotStep> = {}) =>
@@ -105,14 +92,17 @@ export async function answerTogether({ bot, kind, routine, behind, history, task
     return some;
   };
   const ask = (content: string, past = history): Messages => [...past, { role: 'user', content, parts }];
-  const enough = routine ? last(ROUTINE_HISTORY) : history;
 
   // ---------- 1. Chi fa cosa
   onStage('Si dividono il lavoro');
-  const quick = (p: Provider): Voice => ({ ...(lightest(p) ?? plannerOf(bot, p)), web: false });
+  /** Organizzare e unire: stesso modello, meno sforzo e niente ricerche. */
+  const quick = (p: Provider): Voice => {
+    const { model, effort } = soloBot(bot, p);
+    return { model, effort: lightEffort(effort), web: false };
+  };
   // Organizza chi non scriverà la risposta: così ognuno dei due ha un passaggio in più.
   const planner = quick(partner);
-  const planned = await attempt('split', partner, planner, ask(prompts.splitTask(task, PROVIDER_NAME[partner], PROVIDER_NAME[writer], check, behind), enough));
+  const planned = await attempt('split', partner, planner, ask(prompts.splitTask(task, PROVIDER_NAME[partner], PROVIDER_NAME[writer], check, behind)));
   if (!check && usable(planned) && !planned.truncated && SIMPLE.test(planned.text) && parseReply(planned.text).message)
     return { text: planned.text, truncated: false, sources: planned.sources, steps, notices, model: planner.model };
   // Se il piano non riesce o affida tutto a uno solo si divide comunque, senza un altro giro.
@@ -144,13 +134,13 @@ export async function answerTogether({ bot, kind, routine, behind, history, task
   // ---------- 2. Ognuno la sua parte
   onStage('ChatGPT e Claude fanno ognuno la sua parte');
   const doPart = (p: Provider) =>
-    attempt('part', p, half(worker(p)), ask(prompts.partTask(job, share(p), share(otherProvider(p)), PROVIDER_NAME[otherProvider(p)], check), enough));
+    attempt('part', p, half(soloBot(bot, p)), ask(prompts.partTask(job, share(p), share(otherProvider(p)), PROVIDER_NAME[otherProvider(p)], check)));
   const [own, theirs] = await Promise.all([doPart(writer), doPart(partner)]);
   if (!usable(own) && (isFatal(own) || !usable(theirs))) throw new CouncilError(!usable(theirs) && isFatal(theirs) && !isFatal(own) ? theirs : own);
 
   const empty = (r: BotCallResult | AppError) => (check && usable(r) ? prompts.NOTHING.exec(r.text)?.[1].trim() : undefined);
   const say = (r: BotCallResult | AppError) => (usable(r) ? empty(r) || r.text.replace(prompts.NOTHING, '$1').trim() : '');
-  for (const [p, r] of [[writer, own], [partner, theirs]] as const) log('part', p, worker(p), usable(r) ? { text: say(r) } : { failed: true });
+  for (const [p, r] of [[writer, own], [partner, theirs]] as const) log('part', p, soloBot(bot, p), usable(r) ? { text: say(r) } : { failed: true });
   const found = [own, theirs].flatMap((r) => (usable(r) ? r.sources : []));
   const reasons = [empty(own), empty(theirs)];
   if (reasons.every((r) => r !== undefined)) {
@@ -167,7 +157,7 @@ export async function answerTogether({ bot, kind, routine, behind, history, task
     return ask(prompts.joinTask(job, say(mine), usable(other) ? say(other) : null, share(q), PROVIDER_NAME[q]));
   };
   /** Con le due parti già pronte basta metterle insieme, senza cercare. Se ne manca una, chi unisce fa anche quella. */
-  const closer = (p: Provider): Voice => (failed ? half(soloBot(bot, p)) : { ...((!routine && lightest(p)) || soloBot(bot, p)), web: false });
+  const closer = (p: Provider): Voice => (failed ? half(soloBot(bot, p)) : quick(p));
   let author = failed?.who === writer ? partner : writer;
   onStage(`${PROVIDER_NAME[author]} unisce le due parti`);
   let final = await attempt('final', author, closer(author), join(author));

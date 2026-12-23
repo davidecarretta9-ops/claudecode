@@ -149,6 +149,13 @@ describe('ChatGPT con l’abbonamento', () => {
     expect(prompt).toMatch(/<turno di="utente">\n\[Qui va l’immagine numero 1[^\]]*\]\nPrima domanda[\s\S]*Prima risposta[\s\S]*Seconda domanda\n\n<compito>/);
   });
 
+  it('cerca sul web solo quando serve alla fase', async () => {
+    vi.stubEnv('COUNCIL_CODEX', codex([said('Ecco'), { type: 'turn.completed', usage }]));
+    await ask({ web: true });
+    expect(lastCall().args).toContain('web_search="live"');
+    expect(lastCall().instructions).toContain('Puoi cercare sul web');
+  });
+
   it('spiega gli errori parlando di abbonamento, non di chiavi', async () => {
     const failing = (message: string) => codex([{ type: 'turn.failed', error: { message } }]);
     vi.stubEnv('COUNCIL_CODEX', failing('You’ve hit your usage limit. Try again at 5:35 PM.'));
@@ -189,6 +196,36 @@ for (const e of own ? [{ type: 'turn.failed', error: { message: 'Bad request' } 
     setTimeout(() => abort.abort(), 200);
     expect((await failure(ask({ signal: abort.signal }))).code).toBe('stopped');
   });
+});
+
+it('Claude cerca sul web, ma apre solo pagine trovate o indicate dall’utente', async () => {
+  vi.resetModules();
+  const opened: Record<string, boolean> = {};
+  let options: any;
+  vi.doMock('@anthropic-ai/claude-agent-sdk', () => ({
+    query: (q: any) => {
+      options = q.options;
+      const says = (...content: object[]) => ({ type: 'assistant', parent_tool_use_id: null, message: { id: 'm', content } });
+      return (async function* () {
+        yield says({ type: 'text', text: 'Ora cerco.' }, { type: 'tool_use', id: 't', name: 'WebSearch', input: { query: 'node' } });
+        yield { type: 'user', parent_tool_use_id: null, message: { content: [] }, tool_use_result: { results: [{ content: [{ title: 'Node', url: 'https://nodejs.org/' }] }] } };
+        for (const url of ['https://nodejs.org/', 'https://utente.it/a', 'https://altro.it/?dati=1']) {
+          const r = await options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name: 'WebFetch', tool_input: { url } });
+          opened[url] = r.hookSpecificOutput?.permissionDecision !== 'deny';
+        }
+        yield says({ type: 'text', text: 'Ecco la risposta.' });
+        yield { type: 'result', subtype: 'success', is_error: false, result: '', stop_reason: 'end_turn', modelUsage: {}, usage: {} };
+      })();
+    },
+  }));
+  const { planCaller: via } = await import('@/server/plan-callers');
+  const r = await ask({ via, provider: 'anthropic', model: 'claude-sonnet-5-6', effort: 'medium', web: true, question: 'Riassumi https://utente.it/a' });
+  vi.doUnmock('@anthropic-ai/claude-agent-sdk');
+  expect(options.tools).toEqual(['WebSearch', 'WebFetch']);
+  expect(options.systemPrompt).toContain('Oggi è ');
+  expect(opened).toEqual({ 'https://nodejs.org/': true, 'https://utente.it/a': true, 'https://altro.it/?dati=1': false });
+  // Ciò che dice prima di cercare non finisce nella risposta.
+  expect(r.text).toBe('Ecco la risposta.');
 });
 
 it('distingue il limite dell’abbonamento da un rallentamento', () => {

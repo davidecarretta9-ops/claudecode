@@ -352,7 +352,7 @@ export function removeSession(id: string) {
 /** Dopo un'ora i servizi non tengono più pronta la conversazione: riprenderla vuol dire ripagarla tutta. */
 const COLD_AFTER = 60 * 60_000;
 /** Sotto questa misura ripagarla costa meno che riguardare il progetto. */
-const COLD_SIZE = 40_000;
+const COLD_SIZE = 100_000;
 
 export const isCold = (m: AgentMemory, now = Date.now()) => now - (m.at ?? 0) > COLD_AFTER && (m.size ?? Infinity) > COLD_SIZE;
 
