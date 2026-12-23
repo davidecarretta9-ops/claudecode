@@ -52,7 +52,6 @@ function request(provider: 'openai' | 'anthropic', patch: Partial<CallRequest> =
     model: provider === 'openai' ? 'gpt-6.2-sol' : 'claude-opus-5-6',
     effort: 'high',
     role: 'analysis',
-    system: 'SISTEMA',
     history: [{ question: 'prima', answer: 'risposta' }],
     question: 'DOMANDA',
     instruction: 'COMPITO',
@@ -99,7 +98,8 @@ it('OpenAI: invia sforzo e contesto, legge testo e token', async () => {
   });
   expect(chunks).toEqual(['Ciao ', 'mondo']);
   expect(seen[0].path).toBe('/v1/responses');
-  expect(seen[0].body).toMatchObject({ reasoning: { effort: 'high' }, store: false, instructions: 'SISTEMA' });
+  expect(seen[0].body).toMatchObject({ reasoning: { effort: 'high' }, store: false });
+  expect(seen[0].body.instructions).toBeUndefined();
   expect(seen[0].body.input.map((m: any) => m.role)).toEqual(['user', 'assistant', 'user']);
 });
 

@@ -18,16 +18,11 @@ export interface CallRequest {
   model: string;
   effort: Effort;
   role: StepRole;
-  /** Se può cercare sul web. Vale con gli abbonamenti: con le chiavi API ogni ricerca si paga a parte. */
-  web?: boolean;
-  /** Giro di revisione, da 1 (solo avvocato del diavolo). */
-  round?: number;
-  system: string;
   history: Exchange[];
   question: string;
   /** Allegati della domanda. */
   parts?: Part[];
-  /** Compito di questa fase, in coda alla domanda. Vuoto se basta la domanda. */
+  /** Ciò che si aggiunge alle parole dell'utente per passare un messaggio da un modello all'altro. Vuoto se basta la domanda. */
   instruction: string;
   signal: AbortSignal;
   onText: (text: string) => void;
@@ -94,7 +89,7 @@ export const claudeParts = (parts: Part[] = []) =>
 export const claudeContent = (text: string, parts?: Part[]): string | Anthropic.Beta.BetaContentBlockParam[] =>
   parts?.length ? [...claudeParts(parts), { type: 'text', text }] : text;
 
-/** Le parole dell'utente, seguite dal compito se c'è. */
+/** Le parole dell'utente, seguite dal messaggio dell'altro modello se c'è. */
 export const asked = (req: Pick<CallRequest, 'question' | 'instruction'>) => [req.question, req.instruction].filter(Boolean).join('\n\n');
 
 async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal): Promise<CallResult> {
@@ -102,7 +97,6 @@ async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal)
   const stream = await client.responses.create(
     {
       model: req.model,
-      instructions: req.system,
       input: [
         ...req.history.flatMap((h) => [
           { role: 'user' as const, content: openAIContent(h.question, h.parts) },
@@ -153,7 +147,6 @@ async function callAnthropic(apiKey: string, req: CallRequest, signal: AbortSign
       max_tokens: isDeep(req.effort) ? 128_000 : MAX_OUTPUT_TOKENS,
       thinking: { type: 'adaptive' },
       output_config: { effort: claudeEffort(req.effort) },
-      system: req.system,
       messages: [
         ...req.history.flatMap((h) => [
           { role: 'user' as const, content: claudeContent(h.question, h.parts) },

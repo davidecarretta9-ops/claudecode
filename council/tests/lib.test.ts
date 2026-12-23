@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startFrom, consumption, DEFAULT_CONFIG, EFFORT_HINT, effortsFor, fitEffort, MODELS, parseConfig, PROVIDERS } from '@/lib/catalog';
 import { codeEfforts, parseCodeConfig } from '@/lib/code';
 import { isSimple } from '@/lib/task';
-import { parseVerdict, titleFrom } from '@/lib/turn';
+import { titleFrom } from '@/lib/turn';
 import { validateCredentials } from '@/lib/validation';
 import { recent } from '@/server/ask';
 import { checkPassword, decrypt, encrypt, hashPassword } from '@/server/crypto';
@@ -17,17 +17,6 @@ beforeAll(() => {
   process.env.COUNCIL_DATA_DIR = dir;
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
-
-describe('verdetto', () => {
-  it.each([
-    ['ok\n\nVERDETTO: CONCORDO', 'ok', true],
-    ['no\nVERDETTO: NON CONCORDO', 'no', false],
-    ['ok\n**VERDETTO: CONCORDO**\n', 'ok', true],
-    ['ok\n**Verdetto:** non concordo.', 'ok', false],
-    ['nessuna riga finale', 'nessuna riga finale', false],
-    ['VERDETTO: CONCORDO, ma poi continua', 'VERDETTO: CONCORDO, ma poi continua', false],
-  ])('%j', (input, text, agrees) => expect(parseVerdict(input)).toEqual({ text, agrees }));
-});
 
 describe('richieste senza nulla da decidere', () => {
   it.each(['ciao', 'Grazie mille!', 'ok, procedi', 'Perfetto 👍', 'sì', 'Ricordami venerdì alle 9 di chiamare Anna'])('%s', (q) => expect(isSimple(q)).toBe(true));
@@ -113,11 +102,11 @@ it('dice quanto consuma un modello rispetto a quello equilibrato', () => {
 it('manda ai modelli solo la parte recente di una conversazione', () => {
   const past = (n: number, size: number) => Array.from({ length: n }, (_, i) => ({ question: `${i}`, answer: 'x'.repeat(size) }));
   expect(recent(past(4, 10))).toHaveLength(4);
-  expect(recent(past(30, 10)).map((p) => p.question)).toEqual(Array.from({ length: 20 }, (_, i) => `${i + 10}`));
+  expect(recent(past(300, 10))).toHaveLength(300);
   // Quelle che restano arrivano intere.
-  expect(recent(past(20, 5_000)).map((p) => p.answer.length)).toEqual(Array(9).fill(5_000));
+  expect(recent(past(20, 50_000)).map((p) => p.answer.length)).toEqual(Array(7).fill(50_000));
   // L'ultima c'è sempre, anche se è lunghissima.
-  expect(recent(past(3, 90_000)).map((p) => p.question)).toEqual(['2']);
+  expect(recent(past(3, 500_000)).map((p) => p.question)).toEqual(['2']);
 });
 
 it('una sessione nuova riprende i modelli scelti, con uno sforzo almeno medio', () => {

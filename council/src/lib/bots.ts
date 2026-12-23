@@ -95,7 +95,7 @@ export interface BotStep {
   /** Il piano va bene, o la risposta nei messaggi salvati. */
   agrees?: boolean;
   usage?: Usage;
-  /** Token, circa, di ciò che l'altro ha scritto e delle istruzioni per lavorare in due: fanno parte dell'ingresso. */
+  /** Token, circa, di ciò che l'altro ha scritto e delle frasi che lo accompagnano: fanno parte dell'ingresso. */
   talk?: number;
   failed?: boolean;
 }

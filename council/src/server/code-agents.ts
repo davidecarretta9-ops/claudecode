@@ -1,4 +1,4 @@
-import type { CanUseTool, EffortLevel, HookCallback, PermissionUpdate, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool, EffortLevel, PermissionUpdate, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { ModelReasoningEffort, ThreadEvent, ThreadItem } from '@openai/codex-sdk';
 import { writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -8,8 +8,7 @@ import { SEARCH_PRICE } from '@/lib/bots';
 import { clip, type Access, type Ask, type CodeConfig, type CodeEvent, type CodeItem, type CodeStep, type FileChange } from '@/lib/code';
 import type { ErrorCode, Provider, Usage } from '@/lib/types';
 import { NO_USE, subtractUsage } from '@/lib/tokens';
-import { MAX_LOOKS } from './code-prompts';
-import { agentEnv, agentHome, loginFiles, packageCaches, planMemories, secretPlaces } from './agent-env';
+import { agentEnv, agentHome, loginFiles, privateButPlans, packageCaches, planMemories, secretPlaces } from './agent-env';
 import { dataDir, type AgentMemory } from './db';
 import type { AgentFiles } from './files';
 import { appError, CouncilError } from './errors';
@@ -26,15 +25,11 @@ export interface Answer {
 
 export interface AgentCall {
   config: CodeConfig;
-  /** Il permesso dato dall'utente a tutto il lavoro. `config.access` è quello della fase in corso, che può essere più stretto. */
-  granted: Access;
   prompt: string;
   /** Copie degli allegati: Claude deve avere accesso alla loro cartella, Codex riceve subito le immagini. */
   files?: Pick<AgentFiles, 'dir' | 'images'>;
   /** Fase del lavoro. Manca quando un agente solo fa tutto. */
   stage?: CodeStep['kind'];
-  /** Senza ricordi e senza lasciarne: per chi dà solo indicazioni costa meno che rileggere tutta la sessione. */
-  fresh?: boolean;
   /** Null: lavora con l'abbonamento dell'utente. */
   apiKey: string | null;
   memory: AgentMemory | null;
@@ -48,21 +43,12 @@ export interface AgentCall {
 }
 
 /** Ciò che decide chi conduce il lavoro. Il resto (accesso, memoria, conteggi) lo aggiunge `runAgent`. */
-export type StageCall = Omit<AgentCall, 'apiKey' | 'memory' | 'remember' | 'granted'>;
+export type StageCall = Omit<AgentCall, 'apiKey' | 'memory' | 'remember'>;
 
 /** Svolge un lavoro. Termina quando ha finito, lancia un errore se qualcosa va storto. */
 export type Agent = (call: AgentCall) => Promise<void>;
 
 // ---------- In comune ----------
-
-// Gli agenti lavorano con le loro istruzioni e i loro limiti: qui si aggiunge solo ciò che non possono sapere.
-const NOTE = 'Rispondi nella lingua dell’utente e con parole semplici: chi legge può non essere uno sviluppatore. Dopo una modifica chiudi con un resoconto breve.';
-
-const ALONE = `
-Lavori da solo: nessuno può risponderti. Non fare domande e non chiedere conferme: se qualcosa non è chiaro scegli la strada più prudente e dillo alla fine. Ogni comando è già approvato, ma usa solo quelli che servono alla richiesta. Se l'utente non l'ha chiesto, non pubblicare o inviare nulla all'esterno, non cancellare dati e non cambiare altro sul computer.`;
-
-/** Uguale in ogni fase del lavoro: se cambiasse, il modello dovrebbe rileggere tutto da capo, a prezzo pieno. */
-const notes = (granted: Access) => NOTE + (granted === 'auto' ? ALONE : '');
 
 /** Percorso breve per i file della cartella, completo per gli altri. */
 const shorten = (folder: string, file: string) => {
@@ -98,9 +84,10 @@ function agentError(provider: Provider, message: string, plan: boolean, code = c
 
 const DENIED = 'L’utente non ha dato il permesso.';
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
+const WEB = ['WebFetch', 'WebSearch'];
 const TODO_TOOLS = ['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskGet', 'TaskList'];
 /** Quelli di Claude Code. Mancano solo quelli che aspettano una risposta, programmano altri lavori o escono dalla cartella. */
-const ALL_TOOLS = [...READ_TOOLS, 'Edit', 'Write', 'NotebookEdit', 'Bash', 'TaskStop', 'WebFetch', 'WebSearch', 'Agent', 'Skill', ...TODO_TOOLS];
+const ALL_TOOLS = [...READ_TOOLS, 'Edit', 'Write', 'NotebookEdit', 'Bash', 'TaskStop', ...WEB, 'Agent', 'Skill', ...TODO_TOOLS];
 
 type Input = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -197,19 +184,33 @@ function lasting(tool: string, suggestions: PermissionUpdate[] = []): Permission
 /** Le istruzioni del progetto. Le altre impostazioni in `.claude/` non si caricano: potrebbero concedere permessi o avviare programmi. */
 async function projectNotes(folder: string): Promise<string> {
   const text = await readFile(path.join(/* turbopackIgnore: true */ folder, 'CLAUDE.md'), 'utf8').catch(() => '');
-  return text.trim() ? `\n\n# Istruzioni del progetto (CLAUDE.md)\n\n${clip(text, 40_000)}` : '';
+  return text.trim() ? `# Istruzioni del progetto (CLAUDE.md)\n\n${clip(text, 40_000)}` : '';
 }
 
-export const claudeAgent: Agent = async ({ config, granted, prompt, files, stage, apiKey, memory, signal, emit, ask, remember, onUsage, fresh }) => {
+export const claudeAgent: Agent = async ({ config, prompt, files, stage, apiKey, memory, signal, emit, ask, remember, onUsage }) => {
   const { query } = await load(() => import(/* turbopackIgnore: true */ '@anthropic-ai/claude-agent-sdk'), 'anthropic');
-  const { folder } = config;
+  const { folder, access } = config;
+  /** Modalità piano di Claude Code, con le sue istruzioni: guarda e propone, senza modificare nulla. */
+  const planning = stage === 'brief';
+  let planned = false;
   const plan = apiKey === null;
   const abort = new AbortController();
   const stop = () => abort.abort();
   signal.addEventListener('abort', stop, { once: true });
   if (signal.aborted) stop();
 
-  const canUseTool: CanUseTool = async (tool, input, { suggestions, suppressAlwaysAllowRule }) => {
+  const canUseTool: CanUseTool = async (tool, input, { suggestions, suppressAlwaysAllowRule, toolUseID }) => {
+    if (planning) {
+      if (tool === 'ExitPlanMode') {
+        planned = true;
+        // Senza piano allegato, Claude l'ha scritto nell'ultimo messaggio.
+        const text = str(input.plan).trim();
+        if (text) put({ id: `${toolUseID}:piano`, status: 'done', kind: 'text', text });
+        // Il piano è pronto: lo realizza l'altro agente.
+        return { behavior: 'deny', message: 'Il piano passa a Codex.', interrupt: true };
+      }
+      if (!WEB.includes(tool) || access === 'read') return { behavior: 'deny', message: DENIED };
+    }
     const always = suppressAlwaysAllowRule ? [] : lasting(tool, suggestions);
     const answer = await ask({ ...claudeQuestion(folder, tool, input), always: always.length > 0 });
     if (!answer.allow) {
@@ -218,20 +219,8 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, stage
     return { behavior: 'allow', updatedInput: input, ...(answer.always && { updatedPermissions: always }) };
   };
 
-  const writes = granted !== 'read';
-  /** Chi dà solo indicazioni deve guardare poco: ogni lettura rimanda al modello tutto ciò che la precede. */
-  let looks = 0;
-  const fewLooks: HookCallback = async (input) =>
-    input.hook_event_name !== 'PreToolUse' || ++looks <= MAX_LOOKS
-      ? {}
-      : {
-          hookSpecificOutput: {
-            hookEventName: 'PreToolUse',
-            permissionDecision: 'deny',
-            permissionDecisionReason: 'Hai guardato abbastanza: scrivi adesso le indicazioni con ciò che sai.',
-          },
-        };
-
+  const writes = access !== 'read';
+  const secrets = planning ? privateButPlans().flatMap((p) => [p, `${p}/**`]) : [`${dataDir()}/**`];
   const open = new Map<string, CodeItem>();
   const put = (item: CodeItem) => {
     open.set(item.id, item);
@@ -253,34 +242,31 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, stage
         additionalDirectories: files && [files.dir],
         abortController: abort,
         canUseTool,
-        ...(stage === 'brief' && { hooks: { PreToolUse: [{ hooks: [fewLooks] }] } }),
         verbatimPrompts: true,
         model: config.model,
         effort: config.effort as EffortLevel, // `codeEfforts` propone solo quelli di Claude
         resume: memory?.id,
         includePartialMessages: true,
-        tools: writes ? ALL_TOOLS : READ_TOOLS,
+        tools: [...(writes ? ALL_TOOLS : READ_TOOLS), ...(planning ? ['ExitPlanMode'] : [])],
         // 'dontAsk' nega in silenzio ciò che non è già permesso, cioè leggere dentro la cartella.
-        permissionMode: ({ read: 'dontAsk', ask: 'default', edit: 'acceptEdits', auto: 'acceptEdits' } as const)[config.access],
+        permissionMode: planning ? 'plan' : ({ read: 'dontAsk', ask: 'default', edit: 'acceptEdits', auto: 'acceptEdits' } as const)[access],
         sandbox: {
           enabled: writes,
           // Senza isolamento (es. su Linux senza bubblewrap) ogni comando passa da una richiesta di permesso.
           failIfUnavailable: false,
-          autoAllowBashIfSandboxed: granted === 'edit' || granted === 'auto',
+          autoAllowBashIfSandboxed: !planning && (access === 'edit' || access === 'auto'),
           filesystem: { denyRead: secretPlaces() },
           credentials: { envVars: [{ name: 'ANTHROPIC_API_KEY', mode: 'deny' }] },
         },
         // Le chiavi e le conversazioni di Council restano fuori portata anche se la cartella scelta le contiene.
         settings: {
-          // Una conversazione che nessuno riprenderà non va tenuta pronta per un'ora: costa di più.
-          ...(fresh && { promptCacheTtl: '5m' as const }),
-          permissions: { deny: ['Read', 'Edit'].flatMap((t) => [`${dataDir()}/**`, ...loginFiles()].map((p) => `${t}(/${p})`)) },
+          permissions: { deny: ['Read', 'Edit'].flatMap((t) => [...secrets, ...loginFiles()].map((p) => `${t}(/${p})`)) },
         },
         // Le preferenze e le guide personali dell'utente. Quelle dentro la cartella no: potrebbero avviare programmi da sole.
         // Se le modifiche o i comandi vanno chiesti, nemmeno loro: un permesso già dato altrove salterebbe la domanda.
-        settingSources: granted === 'auto' || granted === 'read' ? ['user'] : [],
+        settingSources: access === 'auto' || access === 'read' ? ['user'] : [],
         strictMcpConfig: true,
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: notes(granted) + (await projectNotes(folder)) },
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: await projectNotes(folder) },
         ...(plan
           ? claudePlanOptions()
           : {
@@ -328,7 +314,7 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, stage
         if (m.error) failure = { code: CLAUDE_ERROR[m.error], text };
         else if (text && !streamed.has(m.message.id)) put({ id: m.uuid, status: 'done', kind: 'text', text });
         for (const b of m.message.content) {
-          if (b.type === 'tool_use') put(claudeItem(folder, b.id, b.name, b.input as Input));
+          if (b.type === 'tool_use' && !(planning && ['ExitPlanMode', 'Write', 'Edit'].includes(b.name))) put(claudeItem(folder, b.id, b.name, b.input as Input));
         }
       } else if (m.type === 'user' && !m.parent_tool_use_id && Array.isArray(m.message.content)) {
         for (const b of m.message.content) {
@@ -354,7 +340,7 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, stage
   } finally {
     signal.removeEventListener('abort', stop);
   }
-  if (!failure || signal.aborted) return;
+  if (!failure || planned || signal.aborted) return;
   if (/no conversation found/i.test(failure.text)) {
     remember(null);
     throw new CouncilError({
@@ -453,7 +439,7 @@ function codexHome(): string {
 }
 
 /** Con l'abbonamento Codex usa l'accesso dell'utente, ma non le sue impostazioni e le app collegate a ChatGPT. */
-function codexPlanEvents({ config, granted, files, memory, signal, prompt }: Pick<AgentCall, 'config' | 'granted' | 'files' | 'memory' | 'signal' | 'prompt'>) {
+function codexPlanEvents({ config, files, memory, signal, prompt }: Pick<AgentCall, 'config' | 'files' | 'memory' | 'signal' | 'prompt'>) {
   const args = [
     '--json',
     '--ignore-user-config',
@@ -462,7 +448,6 @@ function codexPlanEvents({ config, granted, files, memory, signal, prompt }: Pic
     ...['--cd', config.folder],
     ...['--model', config.model],
     ...setting('model_reasoning_effort', config.effort),
-    ...setting('developer_instructions', notes(granted)),
     ...['-c', `permissions=${codexPermissions()}`],
     ...setting('default_permissions', codexAccess(config)),
     ...setting('approval_policy', 'never'),
@@ -481,7 +466,7 @@ function codexPlanEvents({ config, granted, files, memory, signal, prompt }: Pic
 const codexAccess = (c: CodeConfig) => `council-${c.access === 'ask' ? 'edit' : c.access}`;
 
 /** Con le chiavi API si passa dalla libreria ufficiale. */
-async function codexKeyEvents(apiKey: string, { config, granted, files, memory, signal, prompt }: AgentCall): Promise<AsyncIterable<ThreadEvent>> {
+async function codexKeyEvents(apiKey: string, { config, files, memory, signal, prompt }: AgentCall): Promise<AsyncIterable<ThreadEvent>> {
   const { Codex } = await load(() => import(/* turbopackIgnore: true */ '@openai/codex-sdk'), 'openai');
   const codex = new Codex({
     apiKey,
@@ -490,7 +475,6 @@ async function codexKeyEvents(apiKey: string, { config, granted, files, memory, 
     config: {
       // Niente statistiche d'uso a OpenAI.
       analytics: { enabled: false },
-      developer_instructions: notes(granted),
       default_permissions: codexAccess(config),
       shell_environment_policy: { exclude: ['CODEX_API_KEY', 'OPENAI_API_KEY'] },
     },

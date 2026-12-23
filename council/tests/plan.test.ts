@@ -8,7 +8,7 @@ import type { CouncilError } from '@/server/errors';
 const dir = mkdtempSync(path.join(tmpdir(), 'council-plan-'));
 vi.stubEnv('COUNCIL_DATA_DIR', path.join(dir, 'dati'));
 
-const { flatten, pdfText, planCaller, takeSources } = await import('@/server/plan-callers');
+const { flatten, pdfText, planCaller, linksIn } = await import('@/server/plan-callers');
 const { assertPlan, claudeState, codeFrom, planError, planLinks } = await import('@/server/plan-programs');
 const db = await import('@/server/db');
 
@@ -25,12 +25,9 @@ const codex = (events: unknown[], login = 'Logged in using ChatGPT') =>
     'codex.mjs',
     `import { appendFileSync, readFileSync, existsSync } from 'node:fs';
 const args = process.argv.slice(2);
-if (args[0] === 'debug') { console.log('{"models":[{"slug":"gpt-6.2-sol","tool_mode":"code_mode_only","shell_type":"x"}]}'); process.exit(0); }
 if (args[0] === 'login') { console.log(${JSON.stringify(login)}); process.exit(${/^Logged/.test(login) ? 0 : 1}); }
 const images = args.filter((a) => a.startsWith('--image=')).map((a) => existsSync(a.slice(8)));
-const own = args.find((a) => a.startsWith('model_instructions_file='));
-const instructions = own && readFileSync(JSON.parse(own.slice(own.indexOf('=') + 1)), 'utf8');
-appendFileSync(${JSON.stringify(path.join(dir, 'visto.jsonl'))}, JSON.stringify({ args, instructions, images, env: Object.keys(process.env), prompt: readFileSync(0, 'utf8') }) + '\\n');
+appendFileSync(${JSON.stringify(path.join(dir, 'visto.jsonl'))}, JSON.stringify({ args, images, env: Object.keys(process.env), prompt: readFileSync(0, 'utf8') }) + '\\n');
 for (const e of ${JSON.stringify(events)}) console.log(JSON.stringify(e));`,
   );
 const lastCall = () => JSON.parse(readFileSync(path.join(dir, 'visto.jsonl'), 'utf8').trim().split('\n').at(-1)!);
@@ -43,7 +40,6 @@ const ask = ({ via = planCaller, ...over }: { via?: typeof planCaller } & Record
     model: 'gpt-6.2-sol',
     effort: 'none',
     role: 'analysis',
-    system: 'Regole “speciali”\n"qui"',
     history: [{ question: 'Prima domanda', answer: 'Prima risposta', parts: [{ type: 'image', media: 'image/jpeg', data: 'AAAA' }] }],
     question: 'Seconda domanda',
     instruction: '<compito>rispondi</compito>',
@@ -130,30 +126,21 @@ describe('controllo degli accessi', () => {
 });
 
 describe('ChatGPT con l’abbonamento', () => {
-  it('manda istruzioni, conversazione e immagini, senza strumenti e senza chiavi', async () => {
+  it('manda conversazione e immagini e lascia a Codex le sue istruzioni, senza chiavi', async () => {
     vi.stubEnv('COUNCIL_CODEX', codex([said('Ci penso', 'commentary'), said('Ecco'), { type: 'turn.completed', usage }]));
     const texts: string[] = [];
     const r = await ask({ onText: (t: string) => texts.push(t) });
     expect(r).toEqual({ text: 'Ecco', truncated: false, servedBy: undefined, usage: { input: 50, cacheRead: 40, cacheWrite: 10, output: 5 } });
     expect(texts).toEqual(['Ecco']);
 
-    const { args, images, env, prompt, instructions } = lastCall();
+    const { args, images, env, prompt } = lastCall();
     expect(env).not.toContain('OPENAI_API_KEY');
     expect(args).toEqual(expect.arrayContaining(['--ignore-user-config', '--ephemeral', 'read-only', 'features.shell_tool=false', 'features.apps=false']));
-    expect(args).toContain('web_search="disabled"');
+    expect(args).toContain('web_search="live"');
     expect(args).toContain('model_reasoning_effort="low"');
-    // Le istruzioni di Council prendono il posto di quelle da programmatore, e gli altri agenti non si caricano: sono migliaia di token.
-    expect(instructions).toMatch(/Regole “speciali”\n"qui"[\s\S]*Oggi è /);
-    expect(args).toEqual(expect.arrayContaining(['agents.enabled=false', 'include_permissions_instructions=false', 'include_environment_context=false']));
+    expect(args.join('\n')).not.toMatch(/instructions_file|developer_instructions|catalog|include_(permissions|environment)/);
     expect(images).toEqual([true]);
     expect(prompt).toMatch(/<turno di="utente">\n\[Qui va l’immagine numero 1[^\]]*\]\nPrima domanda[\s\S]*Prima risposta[\s\S]*Seconda domanda\n\n<compito>/);
-  });
-
-  it('cerca sul web solo quando serve alla fase', async () => {
-    vi.stubEnv('COUNCIL_CODEX', codex([said('Ecco'), { type: 'turn.completed', usage }]));
-    await ask({ web: true });
-    expect(lastCall().args).toContain('web_search="live"');
-    expect(lastCall().instructions).toContain('Puoi cercare sul web');
   });
 
   it('spiega gli errori parlando di abbonamento, non di chiavi', async () => {
@@ -164,30 +151,6 @@ describe('ChatGPT con l’abbonamento', () => {
     expect(await failure(ask())).toMatchObject({ code: 'invalid_key', message: expect.stringContaining('npx codex login') });
     vi.stubEnv('COUNCIL_CODEX', codex([said('a metà')]));
     expect((await failure(ask())).code).toBe('internal');
-  });
-
-  it('se Codex rifiuta le istruzioni di Council riprova con le sue', async () => {
-    vi.resetModules();
-    const { planCaller: fresh } = await import('@/server/plan-callers');
-    const log = path.join(dir, 'rifiuti.jsonl');
-    vi.stubEnv(
-      'COUNCIL_CODEX',
-      fake(
-        'severo.mjs',
-        `import { appendFileSync } from 'node:fs';
-const args = process.argv.slice(2);
-if (args[0] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
-if (args[0] === 'debug') process.exit(1);
-const own = args.some((a) => a.startsWith('model_instructions_file='));
-appendFileSync(${JSON.stringify(log)}, own + '\\n');
-for (const e of own ? [{ type: 'turn.failed', error: { message: 'Bad request' } }] : ${JSON.stringify([said('Ecco'), { type: 'turn.completed', usage }])}) console.log(JSON.stringify(e));`,
-      ),
-    );
-    const again = () => ask({ via: fresh });
-    expect((await again()).text).toBe('Ecco');
-    expect((await again()).text).toBe('Ecco');
-    // La seconda volta non ci riprova.
-    expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['true', 'false', 'false']);
   });
 
   it('si ferma quando lo chiede l’utente', async () => {
@@ -222,7 +185,7 @@ it('Claude cerca sul web, ma apre solo pagine trovate o indicate dall’utente',
   const r = await ask({ via, provider: 'anthropic', model: 'claude-sonnet-5-6', effort: 'medium', web: true, question: 'Riassumi https://utente.it/a' });
   vi.doUnmock('@anthropic-ai/claude-agent-sdk');
   expect(options.tools).toEqual(['WebSearch', 'WebFetch']);
-  expect(options.systemPrompt).toContain('Oggi è ');
+  expect(options.systemPrompt).toEqual({ type: 'preset', preset: 'claude_code', append: undefined });
   expect(opened).toEqual({ 'https://nodejs.org/': true, 'https://utente.it/a': true, 'https://altro.it/?dati=1': false });
   // Ciò che dice prima di cercare non finisce nella risposta.
   expect(r.text).toBe('Ecco la risposta.');
@@ -248,17 +211,14 @@ it('mette la conversazione in un messaggio solo, con gli allegati al loro posto'
   expect((parts[2] as { text: string }).text).toMatch(/^Guarda\n<\/turno>\n<turno di="te">\nVista[\s\S]*E ora\?$/);
 });
 
-it('separa le fonti e scarta quelle che il modello non può aver visto', () => {
-  const raw = '<messaggio>Ciao</messaggio>\n<fonti>\n- Uno | https://a.it/1\nhttps://b.it\nniente\n</fonti>';
-  expect(takeSources(raw, null)).toEqual({
-    text: '<messaggio>Ciao</messaggio>',
-    sources: [
-      { url: 'https://a.it/1', title: 'Uno' },
-      { url: 'https://b.it', title: 'https://b.it' },
-    ],
-  });
-  expect(takeSources(raw, new Map([['https://a.it/1', 'Titolo vero']])).sources).toEqual([{ url: 'https://a.it/1', title: 'Titolo vero' }]);
-  expect(takeSources('Solo testo', null)).toEqual({ text: 'Solo testo', sources: [] });
+it('le fonti sono le pagine citate, tranne quelle che il modello non può aver visto', () => {
+  const raw = 'Vedi [Uno](https://a.it/1) e https://b.it. Ancora https://a.it/1';
+  expect(linksIn(raw, null)).toEqual([
+    { url: 'https://a.it/1', title: 'Uno' },
+    { url: 'https://b.it', title: 'https://b.it' },
+  ]);
+  expect(linksIn(raw, new Map([['https://a.it/1', 'Titolo vero']]))).toEqual([{ url: 'https://a.it/1', title: 'Titolo vero' }]);
+  expect(linksIn('Solo testo', null)).toEqual([]);
 });
 
 it('di un PDF rovinato dice che non si legge', async () => {

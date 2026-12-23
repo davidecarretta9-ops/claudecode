@@ -1,6 +1,6 @@
 # Council
 
-Fai una domanda: Claude decide in poche righe come procedere, ChatGPT riceve le tue parole così come sono, fa il lavoro e risponde. In più: bot che lavorano da soli e una modalità Code, con Claude Agent e Codex che lavorano, insieme o da soli, sui file del tuo computer o su un progetto GitHub.
+Fai una domanda: Claude decide come procedere, ChatGPT riceve le tue parole e la sua proposta, fa il lavoro e risponde. In più: bot che lavorano da soli e una modalità Code, con Claude Agent e Codex che lavorano, insieme o da soli, sui file del tuo computer o su un progetto GitHub.
 
 ## Avvio in locale
 
@@ -129,7 +129,7 @@ Un bot è un assistente che lavora in background e ti scrive per primo. Premi **
 
 **Insieme** funziona così:
 
-1. **Claude pensa:** quando gli scrivi, dice in poche righe come procedere. Non cerca sul web.
+1. **Claude pensa:** quando gli scrivi, decide come procedere.
 2. **ChatGPT fa:** cerca, lavora e ti risponde.
 
 Sotto il messaggio puoi aprire i due passaggi. Controlli automatici, promemoria e saluti li fa solo ChatGPT, perché non c'è nulla da decidere: così Claude non consuma. Se ChatGPT ha un problema temporaneo risponde Claude, e te lo dice. Se invece mancano accesso o credito, il bot si ferma.
@@ -161,18 +161,18 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 
 **Fa tutto da solo** si sceglie all'inizio, oppure dopo: premi il nome in alto, o **Consenti tutto e non chiedere più** quando arriva una richiesta. Attenzione: con questo permesso nessuno ti avvisa prima di un comando sbagliato, e Claude Agent può toccare anche file fuori dalla cartella. Usalo su progetti di cui ti fidi, salvati con Git. Nel cloud non serve: lì non chiedono mai.
 
-**Le tue parole arrivano intatte.** Council non riscrive la richiesta e non cambia le istruzioni di Claude Code e Codex: con **Solo Claude Agent** o **Solo Codex** è come usarli direttamente. Aggiunge solo di rispondere nella tua lingua con un resoconto breve e, se sono in due, le indicazioni di Claude. Con **Fa tutto da solo** e **Solo lettura** Claude usa anche le tue preferenze e le tue guide personali, se ne hai in `~/.claude`. Con gli altri permessi no, perché un comando che hai già approvato altrove salterebbe la domanda.
+**Le tue parole arrivano intatte.** Council non riscrive la richiesta e non dà istruzioni sue a Claude Code e Codex: con **Solo Claude Agent** o **Solo Codex** è come usarli direttamente. Se sono in due, passa a Codex anche il piano di Claude (vedi [Cosa aggiunge Council](#cosa-aggiunge-council)). Con **Fa tutto da solo** e **Solo lettura** Claude usa anche le tue preferenze e le tue guide personali, se ne hai in `~/.claude`. Con gli altri permessi no, perché un comando che hai già approvato altrove salterebbe la domanda.
 
 **Insieme** funziona così:
 
-1. **Claude pensa.** Guarda il progetto con al massimo 4 letture (nel cloud è solo una raccomandazione) e scrive in poche righe come procedere. Usa lo sforzo Basso e non si porta dietro tutta la sessione, ma solo un riassunto degli ultimi lavori.
-2. **Codex fa.** Riceve le tue parole così come sono, più le indicazioni di Claude. Legge, modifica, prova e ti scrive il resoconto.
+1. **Claude pensa.** Lavora nella sua modalità piano, quella normale di Claude Code: guarda il progetto quanto serve, con lo sforzo che hai scelto, e prepara un piano senza modificare nulla.
+2. **Codex fa.** Riceve le tue parole così come sono, più il piano di Claude. Legge, modifica, prova e ti risponde.
 
 Se rispondi solo “ok” o “procedi”, lavora subito Codex.
 
-- **Costi:** 2 interventi, di cui uno molto breve. Quasi tutto il consumo è di ChatGPT.
+- **Costi:** 2 interventi. Claude legge il progetto per fare il piano, quindi consuma anche lui: per spendere meno scegli per lui uno sforzo più basso, oppure **Solo Codex**.
 - **Nulla si fa due volte:** nessuno ricontrolla il lavoro. Per questo conviene dare un'occhiata alle modifiche prima di usarle.
-- **Resoconto:** alla fine ricevi poche frasi. Il resto è nella **Tavola rotonda**: le indicazioni di Claude e, sotto ogni messaggio, letture, modifiche e comandi.
+- **Resoconto:** è la risposta di Codex, lunga quanto decide lui. Nella **Tavola rotonda** trovi il piano di Claude e, sotto ogni messaggio, letture, modifiche e comandi.
 - **Chiede prima:** Codex non sa chiedere permessi mentre lavora, quindi te ne chiede uno solo, per tutto il lavoro. Se rifiuti, lavora Claude Agent.
 - **Se Codex si ferma**, ad esempio perché il credito è finito, continua Claude Agent. Se si ferma Claude, Codex lavora da solo. Un avviso te lo dice.
 
@@ -248,17 +248,18 @@ Per nascondere token e percentuali: **Impostazioni → Mostra tempo e token**. I
 
 Council lo fa già da solo:
 
-- **Claude pensa, ChatGPT fa:** Claude scrive solo poche righe di indicazioni, con sforzo Basso, senza cercare sul web e vedendo solo la fine della conversazione. Il resto è di ChatGPT.
+- **Claude pensa, ChatGPT fa:** Claude decide solo come procedere. Il lavoro è di ChatGPT.
 - **Se non c'è nulla da decidere** (un saluto, “ok, procedi”, un promemoria, il controllo di un bot) Claude non viene chiamato.
 - **Nulla si fa due volte:** nessuno rifà o ricontrolla il lavoro. I modelli sono sempre quelli che scegli tu.
-- **Conversazioni lunghe:** ai modelli arrivano al massimo le ultime 20 domande in Chat e gli ultimi 24 messaggi con i bot, meno se sono molto lunghi. Gli allegati si rimandano per poche domande: se servono ancora, ricaricali.
+- **Allegati:** si rimandano solo per poche domande. Se servono ancora, ricaricali.
 - **In Code** gli agenti riassumono da soli le sessioni lunghe.
 - **Chat e sessioni nuove** riprendono i modelli dell'ultima, con sforzo almeno Medio. La prima volta sono Sol e Sonnet.
 
-Tu puoi fare due cose:
+Council non abbassa lo sforzo e non accorcia le conversazioni: decidi tu quanto spendere. Puoi fare tre cose:
 
 1. **Usa i modelli grandi solo quando servono.** GPT-6.3 Astra consuma circa 4 volte Sol, Claude Opus 5.6 il doppio di Sonnet e Fable 5.2 circa 4 volte. Sono stime dai prezzi di listino.
-2. **Apri una chat o una sessione nuova** quando cambi argomento.
+2. **Apri una chat o una sessione nuova** quando cambi argomento: a ogni domanda i modelli rileggono tutta la conversazione.
+3. **Abbassa lo sforzo** di Claude, se il suo consumo sale troppo.
 
 **Se vuoi più qualità** scegli GPT-6.3 Astra e Claude Opus 5.6, o metti lo sforzo su **Alto**. La scelta resta anche per le chat e le sessioni successive.
 
@@ -275,12 +276,27 @@ Il browser non chiama mai i provider: lo fa il server. Così non ci sono problem
 
 | Fase | Claude pensa, ChatGPT fa | Dibattito e sintesi | Avvocato del diavolo |
 |---|---|---|---|
-| 1. Inizio | Claude dice in poche righe come procedere | Entrambi scrivono una proposta, in parallelo | Uno propone, l'altro prepara i criteri di verifica senza vedere la proposta |
-| 2. Confronto | Nessuno | Ognuno critica la proposta dell'altro | Critica e correzione, finché il critico concorda (massimo 2 giri) |
-| 3. Risposta | ChatGPT fa il lavoro e risponde | Uno scrive la risposta finale | Chi ha proposto scrive la risposta finale |
-| Chiamate | 2. Una per un saluto | 5 | da 4 a 8 |
+| 1. Inizio | Claude decide come procedere | Rispondono entrambi, in parallelo | Uno risponde |
+| 2. Confronto | Nessuno | Ognuno legge la risposta dell'altro e dice cosa ne pensa | L'altro cerca cosa non va |
+| 3. Risposta | ChatGPT fa il lavoro e risponde | Uno scrive la risposta finale | Chi ha risposto scrive quella finale |
+| Chiamate | 2. Una per un saluto | 5 | 3 |
 
-**Claude pensa, ChatGPT fa** è la scelta di partenza. Le tue parole arrivano a ChatGPT intatte: se le indicazioni di Claude le contraddicono, valgono le tue. Nulla viene ricontrollato: per una domanda delicata, dove vuoi un secondo parere, scegli **Dibattito e sintesi**, che consuma di più, anche di Claude. Lì, e con **Avvocato del diavolo**, puoi scegliere chi scrive la risposta: di partenza è ChatGPT.
+**Claude pensa, ChatGPT fa** è la scelta di partenza. Le tue parole arrivano a ChatGPT intatte. Nulla viene ricontrollato: per una domanda delicata, dove vuoi un secondo parere, scegli **Dibattito e sintesi**, che consuma di più, anche di Claude. Lì, e con **Avvocato del diavolo**, puoi scegliere chi scrive la risposta: di partenza è ChatGPT.
+
+### Cosa aggiunge Council
+
+I modelli lavorano con le loro istruzioni, i loro strumenti e lo sforzo che scegli tu. Council fa solo passare i messaggi dall'uno all'altro, con queste frasi (sono tutte in `src/server/prompts.ts`):
+
+- **A Claude, dopo la tua domanda:** “Decidi come procedere: il lavoro lo fa ChatGPT.” In Code sul computer nemmeno questa: usa la sua modalità piano.
+- **A chi lavora, dopo la tua domanda:** “Claude propone di procedere così:” e il testo di Claude.
+- **Dibattito e Avvocato del diavolo:** “Claude ha risposto così: … Cosa ne pensi?” oppure “Cosa c'è di sbagliato?”, poi “Scrivi la risposta finale.”
+
+Restano due eccezioni, perché senza non funzionerebbero:
+
+- **Bot:** ricevono il tuo incarico, l'ora, i loro appunti e il modo per salvare appunti e promemoria.
+- **Cloud:** ricevono il punto di partenza, i lavori precedenti e come consegnare il risultato su GitHub.
+
+Per sicurezza, in Chat e con i bot i modelli non possono usare i file e i comandi del tuo computer. In Code valgono i permessi che scegli.
 
 **Web:** con gli abbonamenti, in Chat i modelli cercano sul web quando serve un'informazione aggiornata. Con le chiavi API no, perché ogni ricerca si paga a parte.
 
@@ -314,7 +330,7 @@ src/
   instrumentation.ts   avvia la sveglia dei bot insieme al server
   server/        solo server
     council.ts     regia della discussione
-    prompts.ts     istruzioni date ai modelli
+    prompts.ts     frasi con cui i modelli si passano i messaggi
     providers.ts   chiamate a OpenAI e Anthropic
     plan-callers.ts   chat e bot con gli abbonamenti
     plan-programs.ts  avvia Claude Code e Codex, controlla gli accessi
@@ -329,7 +345,7 @@ src/
     code.ts        lavori della modalità Code
     code-agents.ts Claude Agent e Codex
     code-together.ts, code-step.ts  lavoro a due
-    code-prompts.ts  istruzioni date agli agenti
+    code-prompts.ts  consegna del lavoro nel cloud
     code-cloud.ts  regia del lavoro nel cloud
     cloud-agents.ts  avvia Claude e Codex nel cloud
     github.ts      repository, rami e richieste di modifica
@@ -343,9 +359,9 @@ tests/
 ### Modifiche frequenti
 
 - **Modelli o prezzi nuovi:** `src/lib/catalog.ts`.
-- **Come ragionano e discutono:** `src/server/prompts.ts`.
-- **Istruzioni degli agenti:** `src/server/code-prompts.ts`.
-- **Istruzioni dei bot:** `src/server/bot-prompts.ts`. I modelli pronti sono in `src/components/BotDialog.tsx`.
+- **Frasi con cui si passano i messaggi:** `src/server/prompts.ts`.
+- **Consegna del lavoro nel cloud:** `src/server/code-prompts.ts`.
+- **Cosa ricevono i bot:** `src/server/bot-prompts.ts`. I modelli pronti sono in `src/components/BotDialog.tsx`.
 - **Quando Claude non viene chiamato:** `src/lib/task.ts`. Chi pensa e chi fa: `BRAIN` e `HAND` in `src/lib/catalog.ts`.
 - **Ambienti e colori tra cui scegliere:** `src/lib/look.ts`.
 - **Vetro e animazioni:** `src/app/globals.css`. Lo sfondo è in `src/components/Lights.tsx`.

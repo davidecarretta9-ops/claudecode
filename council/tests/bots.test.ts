@@ -448,7 +448,7 @@ function pair(reply: (who: string, stage: Stage) => string | number) {
   answer = (res, body, path) => {
     const who = path.includes('responses') ? 'chatgpt' : 'claude';
     const last = JSON.stringify((body.input ?? body.messages).at(-1));
-    const stage: Stage = /Tu sei la mente/.test(last) ? 'split' : 'final';
+    const stage: Stage = /Decidi come procedere/.test(last) ? 'split' : 'final';
     flow.push(`${who}:${stage}`);
     const r = reply(who, stage);
     if (typeof r === 'number') {
@@ -475,10 +475,10 @@ it('insieme: Claude dà le indicazioni, ChatGPT cerca e scrive', async () => {
   ]);
   expect(e.sources.map((s) => s.url)).toEqual(['https://nodejs.org/final']);
   expect(get(bot.id).memory).toBe('nota');
-  // Cerca solo chi lavora.
-  expect(seen[0].body.tools).toBeUndefined();
+  // Hanno gli stessi strumenti.
+  expect(seen[0].body.tools).toBeDefined();
   expect(seen[1].body.tools).toBeDefined();
-  expect(JSON.stringify(seen[1].body.input.at(-1))).toMatch(/Quando esce\?[\s\S]*<indicazioni>\\nGuarda il sito ufficiale\./);
+  expect(JSON.stringify(seen[1].body.input.at(-1))).toMatch(/Quando esce\?[\s\S]*Claude propone di procedere così:\\n\\nGuarda il sito ufficiale\./);
 });
 
 it('insieme: controlli, saluti e promemoria li fa solo ChatGPT', async () => {
@@ -490,7 +490,7 @@ it('insieme: controlli, saluti e promemoria li fa solo ChatGPT', async () => {
     await idle(bot.id);
   }
   expect(flow).toEqual(['chatgpt:final', 'chatgpt:final', 'chatgpt:final']);
-  expect(JSON.stringify(seen.at(-1)!.body.input.at(-1))).not.toContain('indicazioni');
+  expect(JSON.stringify(seen.at(-1)!.body.input.at(-1))).not.toContain('Claude propone');
   expect(lastOf(bot.id)).toMatchObject({ text: 'Fatto', model: 'gpt-6-luna' });
 });
 

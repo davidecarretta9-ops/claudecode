@@ -221,21 +221,18 @@ function start(
   const past = listCodeTasks(session.id, liveTask).filter((t) => t.id !== task.id);
   const runAgent = async (provider: Provider, call: StageCall) => {
     if (cloud) return cloud.run(provider, call);
-    let memory = demo || call.fresh ? null : (getAgentMemories(session.id)[provider] ?? null);
+    let memory = demo ? null : (getAgentMemories(session.id)[provider] ?? null);
     if (memory && !memory.plan !== !plan) {
       // I ricordi stanno nell'account con cui l'agente ha lavorato.
       memory = null;
       emit({ type: 'notice', text: `${AGENT_NAME[provider]} riparte senza ricordare i lavori precedenti: è cambiato il modo in cui è collegato.` });
     }
     const missed = demo || seen.has(provider) ? '' : missedBy(past, provider, !!memory);
-    /** La conversazione di chi lavora senza ricordi: finito, si cancella. */
-    let leftover: string | undefined;
     const meter = demo ? undefined : openMeter({ userId, area: 'code', ref: session.id, plan }, provider);
     try {
       await (demo ? demoAgent : AGENTS[provider])({
         ...call,
         ...(missed && { prompt: `<lavori-precedenti>\n${missed}\n</lavori-precedenti>\n\n${call.prompt}` }),
-        granted: call.stage === 'brief' ? 'read' : config.access,
         emit: (ev) => {
           if (ev.type === 'usage') meter?.set(ev.usage);
           call.emit(ev);
@@ -247,16 +244,12 @@ function start(
         files: files && { ...files, images: seen.has(provider) ? [] : files.images },
         apiKey: plan ? null : (keys[provider] ?? ''),
         memory,
-        remember: (memory) => {
-          if (!call.fresh) setAgentMemory(session.id, provider, memory);
-          else if (memory) leftover = memory.id;
-        },
+        remember: (memory) => setAgentMemory(session.id, provider, memory),
       });
     } finally {
       meter?.close();
-      if (leftover) await forget([leftover]).catch(console.error);
     }
-    if (!call.fresh) seen.add(provider);
+    seen.add(provider);
   };
 
   run.done = (async () => {
@@ -336,8 +329,12 @@ export function followTask(id: string, listener: (ev: CodeEvent) => void) {
 
 /** Ognuno ricorda solo ciò che ha fatto lui: qui trova, parola per parola, ciò che nel frattempo è successo con l'altro. */
 export function missedBy(past: CodeTask[], p: Provider, remembers: boolean): string {
-  const finished = (t: CodeTask) => (t.steps?.length ? t.steps.findLast((s) => s.kind !== 'brief' && s.kind !== 'agree')?.provider === p : t.config.provider === p);
-  return inShort(remembers ? past.slice(past.findLastIndex(finished) + 1) : past);
+  if (!remembers) return inShort(past);
+  const took = (t: CodeTask) => (t.steps?.length ? t.steps.some((s) => s.provider === p) : t.config.provider === p);
+  const last = past.findLastIndex(took);
+  // Se l'ultima volta ha solo deciso come procedere, non sa com'è andata a finire.
+  const ended = (past[last]?.steps?.findLast((s) => s.kind !== 'brief' && s.kind !== 'agree')?.provider ?? p) === p;
+  return inShort(past.slice(last + (ended ? 1 : 0)));
 }
 
 export function removeSession(id: string) {

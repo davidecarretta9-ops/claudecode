@@ -137,9 +137,6 @@ export function fitEffort<E extends CodeEffort>(efforts: E[], effort: CodeEffort
 export const BRAIN: Provider = 'anthropic';
 export const HAND: Provider = 'openai';
 
-/** Per dare indicazioni uno sforzo più alto costerebbe senza un vantaggio. Il modello resta sempre quello scelto dall'utente. */
-export const lightEffort = <E extends CodeEffort>(e: E): E | 'low' => (e === 'none' ? e : 'low');
-
 /** Una sessione nuova riprende le scelte dell'ultima, ma con uno sforzo basso i modelli rendono molto meno: si parte almeno da Medio. */
 export const startEffort = <E extends CodeEffort>(e: E): E | 'medium' => (e === 'none' || e === 'low' ? 'medium' : e);
 
@@ -161,17 +158,17 @@ export const MODES: { id: Mode; label: string; hint: string }[] = [
   {
     id: 'split',
     label: 'Claude pensa, ChatGPT fa',
-    hint: 'Claude decide in poche righe come procedere. ChatGPT riceve le tue parole così come sono, fa tutto il lavoro e risponde. Consuma poco Claude.',
+    hint: 'Claude decide come procedere. ChatGPT riceve le tue parole e la proposta di Claude, fa il lavoro e risponde.',
   },
   {
     id: 'debate',
     label: 'Dibattito e sintesi',
-    hint: 'Ognuno prepara la sua proposta, critica quella dell’altro, poi si scrive una sintesi. Consuma molto di più.',
+    hint: 'Ognuno risponde, legge la risposta dell’altro e la commenta. Poi uno scrive quella finale. Consuma molto di più.',
   },
   {
     id: 'devil',
     label: 'Avvocato del diavolo',
-    hint: 'Chi redige la risposta propone una soluzione, l’altro ne cerca i difetti finché non concorda (massimo 2 giri). Consuma molto di più.',
+    hint: 'Uno risponde, l’altro cerca cosa non va, poi il primo scrive la risposta finale. Consuma di più.',
   },
 ];
 

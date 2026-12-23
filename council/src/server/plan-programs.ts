@@ -187,30 +187,6 @@ export function planError(provider: Provider, message: string, code = codeFrom(m
 
 // ---------- Codex ----------
 
-const catalogs = new Map<string, Promise<string | null>>();
-
-/**
- * Codex dà a ogni modello gli strumenti per programmare, anche se non può usarli: quasi 3.000 token a messaggio.
- * Per la Chat gli si passa la scheda del modello, presa dal programma installato, senza quegli strumenti.
- * Null se la scheda non c'è o non si legge: si usa quella normale.
- */
-export function chatCatalog(model: string): Promise<string | null> {
-  const known = catalogs.get(model);
-  if (known) return known;
-  const made = (async () => {
-    const { text } = await output(process.execPath, [codexFile(), 'debug', 'models', '--bundled'], codexEnv());
-    const all = JSON.parse(text.slice(text.indexOf('{"models"'), text.lastIndexOf('}') + 1)) as { models: { slug: string }[] };
-    const found = all.models.find((m) => m.slug === model);
-    if (!found) return null;
-    const plain = { ...found, tool_mode: 'direct', shell_type: 'disabled', apply_patch_tool_type: null, experimental_supported_tools: [] };
-    const file = path.join(/* turbopackIgnore: true */ agentHome('schede'), `${model.replace(/[^\w.-]/g, '')}.json`);
-    writeFileSync(file, JSON.stringify({ models: [plain] }), { mode: 0o600 });
-    return file;
-  })().catch(() => null);
-  catalogs.set(model, made);
-  return made;
-}
-
 /** Un valore nel formato delle opzioni di Codex: le stringhe si scrivono come in JSON. */
 export const setting = (key: string, value: string | number | boolean) => ['-c', `${key}=${JSON.stringify(value)}`];
 export const without = (...features: string[]) => features.flatMap((f) => setting(`features.${f}`, false));

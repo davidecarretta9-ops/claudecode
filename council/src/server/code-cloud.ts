@@ -43,12 +43,17 @@ const WRITES = new Set<CodeStep['kind'] | undefined>([undefined, 'work', 'join',
 /** L'avvio di Claude accetta al massimo 65.536 caratteri. */
 const MAX_PROMPT: Record<Provider, number> = { anthropic: 48_000, openai: 120_000 };
 
-/** Gli ultimi lavori di una sessione, per chi non li ricorda. */
-export const inShort = (tasks: CodeTask[]) =>
-  tasks
-    .slice(-3)
-    .map((t) => `Richiesta: ${clip(t.prompt, 2000)}\nRisposta: ${clip(finalText(t), 3000)}`)
-    .join('\n\n');
+/** I lavori precedenti, per chi non li ricorda: interi, dal più recente, finché ci stanno. */
+export function inShort(tasks: CodeTask[], room = 200_000): string {
+  const kept: string[] = [];
+  for (const t of tasks.toReversed()) {
+    const text = `Richiesta: ${t.prompt}\nRisposta: ${finalText(t)}`;
+    if (text.length > room && kept.length) break;
+    kept.unshift(clip(text, room));
+    room -= text.length;
+  }
+  return kept.join('\n\n');
+}
 
 /** L'ultima cosa scritta: è la risposta per l'utente. */
 export function finalText(task: CodeTask): string {
@@ -105,7 +110,7 @@ export async function openCloud({
   const run8 = randomUUID().slice(0, 8);
   let counter = 0;
 
-  const history = inShort(earlier);
+  const history = inShort(earlier, 16_000);
 
   async function run(provider: Provider, { prompt, stage, signal: stop, config: { access }, emit: send }: Parameters<Cloud['run']>[1]) {
     const writes = access !== 'read' && WRITES.has(stage);

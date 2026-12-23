@@ -1,17 +1,16 @@
 import { roughTokens } from '@/lib/tokens';
 import { soloBot, type Bot, type BotStep, type Source } from '@/lib/bots';
-import { BRAIN, HAND, lightEffort, PROVIDER_NAME } from '@/lib/catalog';
+import { BRAIN, HAND, PROVIDER_NAME } from '@/lib/catalog';
 import type { AppError, Effort, Provider } from '@/lib/types';
-import * as prompts from './bot-prompts';
 import type { BotCall, BotCallResult } from './bot-providers';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
 import type { Part } from './files';
+import { handOver, received } from './prompts';
 
-/** Quale modello parla, e se può cercare sul web. */
+/** Quale modello parla. */
 export interface Voice {
   model: string;
   effort: Effort;
-  web?: false;
 }
 type Messages = BotCall['messages'];
 
@@ -40,14 +39,11 @@ interface Outcome {
   model?: string;
 }
 
-/** A chi dà le indicazioni bastano gli ultimi messaggi. */
-const GUIDE_HISTORY = 4;
-
 /** Senza chiave, credito o accesso al modello il bot si ferma e lo dice, invece di far fare tutto il lavoro a Claude. */
 const isFatal = (e: AppError) => NEEDS_USER.has(e.code) && e.code !== 'too_long';
 
 /**
- * ChatGPT e Claude insieme, per un bot: Claude dice in poche righe come procedere, ChatGPT cerca e scrive.
+ * ChatGPT e Claude insieme, per un bot: Claude decide come procedere, ChatGPT lavora e risponde.
  * Se Claude non risponde ChatGPT lavora da solo; se ChatGPT ha un problema passeggero lo sostituisce Claude.
  */
 export async function answerTogether({ bot, guide, history, task, parts, signal, speak, onStage }: Deps): Promise<Outcome> {
@@ -55,10 +51,10 @@ export async function answerTogether({ bot, guide, history, task, parts, signal,
   const notices: string[] = [];
   const usable = (r: BotCallResult | AppError): r is BotCallResult => 'usage' in r;
 
-  const attempt = async (kind: BotStep['kind'], provider: Provider, voice: Voice, content: string, past = history): Promise<BotCallResult | AppError> => {
+  const attempt = async (kind: BotStep['kind'], provider: Provider, voice: Voice, content: string): Promise<BotCallResult | AppError> => {
     let r: BotCallResult | AppError;
     try {
-      r = await speak(kind, provider, [...past, { role: 'user', content, parts }], signal, voice);
+      r = await speak(kind, provider, [...history, { role: 'user', content, parts }], signal, voice);
       if (!r.text.trim()) r = { code: 'internal', provider, message: `${PROVIDER_NAME[provider]} non ha scritto nulla.` };
     } catch (e) {
       if (signal.aborted) throw new CouncilError({ code: 'stopped', message: 'Interrotto.' });
@@ -72,15 +68,12 @@ export async function answerTogether({ bot, guide, history, task, parts, signal,
   let job = task;
   if (guide) {
     onStage(`${PROVIDER_NAME[BRAIN]} decide come procedere`);
-    const { model, effort } = soloBot(bot, BRAIN);
-    const past = history.slice(-GUIDE_HISTORY);
-    while (past[0]?.role === 'assistant') past.shift();
-    const said = await attempt('split', BRAIN, { model, effort: lightEffort(effort), web: false }, prompts.guideTask(task), past);
+    const said = await attempt('split', BRAIN, soloBot(bot, BRAIN), `${task}\n\n${handOver()}`);
     // Le sezioni del formato qui non servono: se ne ha usata una resta solo il testo.
     const note = usable(said) ? said.text.replace(/<[^>]*>/g, '').trim() : '';
     if (note) {
       steps.at(-1)!.text = note;
-      job = prompts.guidedTask(task, note);
+      job = `${task}\n\n${received(note)}`;
     } else notices.push(`${usable(said) ? '' : `${said.message} `}${PROVIDER_NAME[HAND]} ha lavorato senza le indicazioni di ${PROVIDER_NAME[BRAIN]}.`);
   }
 

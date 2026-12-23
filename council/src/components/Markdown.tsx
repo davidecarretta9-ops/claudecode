@@ -4,7 +4,10 @@ import { Check, Copy } from 'lucide-react';
 import { memo, useDeferredValue, useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
+import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import { formulas } from '@/lib/formulas';
 import { cx } from './ui';
 
 export function useCopy() {
@@ -67,10 +70,13 @@ const components: Components = {
   ),
 };
 
+/** Un solo `$` può essere un prezzo: le formule vere le riconosce `formulas`. */
+const MATH: [typeof remarkMath, { singleDollarTextMath: boolean }] = [remarkMath, { singleDollarTextMath: false }];
+
 const Rendered = memo(function Rendered({ text }: { text: string }) {
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={components}>
-      {text}
+    <ReactMarkdown remarkPlugins={[remarkGfm, MATH]} rehypePlugins={[rehypeKatex, rehypeHighlight]} components={components}>
+      {formulas(text)}
     </ReactMarkdown>
   );
 });

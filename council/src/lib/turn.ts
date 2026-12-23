@@ -72,12 +72,3 @@ export function titleFrom(question: string): string {
   const space = cut.lastIndexOf(' ');
   return `${cut.slice(0, space > 30 ? space : 60)}…`;
 }
-
-const VERDICT = /\n*[*_`#\s]*VERDETTO\s*:\s*[*_`\s]*(NON\s+CONCORDO|CONCORDO)[*_`.\s]*$/i;
-
-/** Legge e rimuove la riga "VERDETTO: …" in fondo a una revisione. Senza verdetto vale "non concordo". */
-export function parseVerdict(text: string): { text: string; agrees: boolean } {
-  const m = VERDICT.exec(text);
-  if (!m) return { text, agrees: false };
-  return { text: text.slice(0, m.index).trimEnd(), agrees: !/^non/i.test(m[1]) };
-}

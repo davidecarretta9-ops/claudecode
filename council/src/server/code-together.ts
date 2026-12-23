@@ -1,12 +1,12 @@
 import { AGENT_NAME, soloConfig, type CodeConfig, type CodeStep } from '@/lib/code';
-import { BRAIN, HAND, lightEffort } from '@/lib/catalog';
+import { BRAIN, HAND } from '@/lib/catalog';
 import { addUsage, NO_USE, roughTokens } from '@/lib/tokens';
 import type { AppError, Provider } from '@/lib/types';
 import type { Agent, StageCall } from './code-agents';
-import * as prompts from './code-prompts';
 import { recordStep } from './code-step';
 import { CouncilError, toAppError } from './errors';
 import { follow } from './follow';
+import { handOver, received } from './prompts';
 
 interface Deps {
   config: CodeConfig;
@@ -22,7 +22,7 @@ interface Deps {
 }
 
 /**
- * Claude Agent e Codex insieme: Claude guarda poco e dice in poche righe come procedere, Codex fa tutto il lavoro.
+ * Claude Agent e Codex insieme: Claude prepara il piano, Codex fa il lavoro.
  * Se Claude non risponde Codex lavora da solo; se Codex non ce la fa continua Claude.
  */
 export async function workTogether({ config, request, guide, signal, run, emit, ask }: Deps): Promise<void> {
@@ -35,10 +35,8 @@ export async function workTogether({ config, request, guide, signal, run, emit, 
   /** Un intervento. Restituisce null se l'agente non ce l'ha fatta. */
   async function act(kind: CodeStep['kind'], provider: Provider, prompt: string): Promise<string | null> {
     const id = `p${++counter}`;
-    const thinks = kind === 'brief';
     const solo = soloConfig(config, provider);
-    const effort = thinks ? lightEffort(solo.effort) : solo.effort;
-    const step: CodeStep = { id, kind, provider, model: solo.model, effort, status: 'running', talk: roughTokens(prompt.length - request.length), startedAt: Date.now() };
+    const step: CodeStep = { id, kind, provider, model: solo.model, effort: solo.effort, status: 'running', talk: roughTokens(prompt.length - request.length), startedAt: Date.now() };
     const counted = follow((now) => !signal.aborted && emit({ type: 'step', step: { ...step, usage: now } }));
     const finish = (status: CodeStep['status']) => emit({ type: 'step', step: { ...step, usage: counted.usage, status, ms: Date.now() - step.startedAt } });
     emit({ type: 'step', step });
@@ -52,11 +50,10 @@ export async function workTogether({ config, request, guide, signal, run, emit, 
     try {
       signal.throwIfAborted();
       await run(provider, {
-        config: { ...solo, effort, access: thinks ? 'read' : config.access },
+        config: solo,
         prompt,
         stage: kind,
         signal,
-        ...(thinks && { fresh: true }),
         ask: (question) => ask({ ...question, by: provider }),
         emit: record.emit,
         onUsage: counted.set,
@@ -86,11 +83,12 @@ export async function workTogether({ config, request, guide, signal, run, emit, 
     return allow;
   }
 
-  const note = guide ? await act('brief', BRAIN, prompts.guide(request)) : null;
+  // Sul computer Claude usa la sua modalità piano: non serve dirgli altro.
+  const note = guide ? await act('brief', BRAIN, config.cloud ? `${request}\n\n${handOver(AGENT_NAME[HAND])}` : request) : null;
   if (guide && !note) emit({ type: 'notice', text: `${lastError!.message} ${AGENT_NAME[HAND]} lavora senza le indicazioni di ${AGENT_NAME[BRAIN]}.` });
 
   const kind = readOnly ? 'answer' : 'work';
-  const prompt = note ? prompts.guided(request, note) : request;
+  const prompt = note ? `${request}\n\n${received(note)}` : request;
   if (!(await mayWrite())) {
     emit({ type: 'notice', text: `${AGENT_NAME[HAND]} non ha il permesso di modificare i file: fa tutto ${AGENT_NAME[BRAIN]}.` });
     if (await act(kind, BRAIN, prompt)) return;

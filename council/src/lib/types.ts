@@ -32,10 +32,10 @@ export interface Usage {
 /** Ruolo dell'intervento: determina il titolo mostrato nella tavola rotonda. */
 export type StepRole =
   | 'analysis' // fase 1: proposta indipendente
-  | 'criteria' // fase 1, avvocato del diavolo: criteri e trappole, senza vedere la proposta
+  | 'criteria' // solo nelle conversazioni più vecchie
   | 'critique' // fase 2: critica della proposta altrui
   | 'review' // fase 2, avvocato del diavolo: verdetto
-  | 'revision' // fase 2, avvocato del diavolo: proposta corretta
+  | 'revision' // solo nelle conversazioni più vecchie
   | 'quick' // non si usa più: resta per leggere le conversazioni salvate
   | 'split' // fase 1: le indicazioni di Claude (nelle conversazioni più vecchie, chi fa cosa)
   | 'agree' // non si usa più, come i due che seguono
@@ -78,7 +78,7 @@ export interface Step {
   ms?: number;
   /** Cresce mentre lavora, se chi risponde lo comunica. */
   usage?: Usage;
-  /** Token, circa, di ciò che l'altro ha scritto e delle istruzioni per lavorare in due: fanno parte dell'ingresso. */
+  /** Token, circa, di ciò che l'altro ha scritto e delle frasi che lo accompagnano: fanno parte dell'ingresso. */
   talk?: number;
   cost?: number;
   /** Il piano comune, oppure ciò che spetta a chi scrive la sua parte. */

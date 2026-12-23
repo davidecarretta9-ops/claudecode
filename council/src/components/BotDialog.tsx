@@ -426,7 +426,7 @@ export function BotDialog({
           />
           {c.partner && (
             <p className="mt-2.5 text-[15px] text-muted">
-              Quando gli scrivi, Claude dice in poche righe come procedere. ChatGPT cerca, lavora e risponde. I controlli automatici li fa solo ChatGPT.
+              Quando gli scrivi, Claude decide come procedere. ChatGPT cerca, lavora e risponde. I controlli automatici li fa solo ChatGPT.
             </p>
           )}
           <MissingNotice user={user} team={team} className="mt-3" />

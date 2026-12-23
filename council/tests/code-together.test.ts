@@ -48,17 +48,16 @@ const fails = (who: string, code: 'no_credit' | 'overloaded' | 'internal' = 'no_
   f.startsWith(who) ? new CouncilError(appError(code, who.split(':')[0] as Provider)) : `testo ${f}`;
 
 describe('Claude decide, Codex fa', () => {
-  it('Claude legge soltanto e con poco sforzo, Codex riceve la richiesta intatta e fa tutto', async () => {
+  it('Claude riceve solo la richiesta, Codex anche il piano; modello e sforzo sono quelli scelti', async () => {
     for (const config of [CONFIG, SWAPPED]) {
       const { calls, flow, task, error, asks } = await play(undefined, { config });
       expect(error).toBeUndefined();
       expect(flow).toEqual(FLOW);
-      expect(calls.map((c) => [c.config.model, c.config.effort, c.config.access, !!c.fresh])).toEqual([['claude-opus-5-6', 'low', 'read', true], ['gpt-6.2-sol', 'medium', 'edit', false]]);
-      expect(calls[1].prompt.startsWith('Sistema il login\n')).toBe(true);
-      expect(calls[1].prompt).toContain('<indicazioni>\ntesto anthropic:brief\n</indicazioni>');
+      expect(calls.map((c) => [c.config.model, c.config.effort, c.config.access])).toEqual([['claude-opus-5-6', 'high', 'edit'], ['gpt-6.2-sol', 'medium', 'edit']]);
+      expect(calls.map((c) => c.prompt)).toEqual(['Sistema il login', 'Sistema il login\n\nClaude propone di procedere così:\n\ntesto anthropic:brief']);
       expect([asks, task.notices]).toEqual([[], []]);
       expect(task).toMatchObject({ cost: 1, usage: { input: 2, output: 2 } });
-      expect(task.steps!.every((s) => s.status === 'done' && s.usage?.input === 1 && s.talk! > 0)).toBe(true);
+      expect(task.steps!.every((s) => s.status === 'done' && s.usage?.input === 1)).toBe(true);
       // I due agenti usano gli stessi numeri per i passaggi: non devono sovrascriversi.
       expect(new Set(task.items.map((i) => i.id)).size).toBe(2);
     }
@@ -87,7 +86,6 @@ describe('Claude decide, Codex fa', () => {
     expect(error).toBeUndefined();
     expect(flow).toEqual([...FLOW, 'anthropic:work']);
     expect(calls[2].prompt).toContain('guarda nei file cosa c’è già');
-    expect(calls[2].fresh).toBeUndefined();
     expect(task.notices[0]).toMatch(/Continua Claude Agent/);
     expect(task.steps![1]).toMatchObject({ status: 'error', usage: { input: 9 } });
     expect((await play(() => new CouncilError(appError('no_credit', 'openai')))).error?.app.code).toBe('no_credit');

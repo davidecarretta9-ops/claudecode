@@ -70,8 +70,8 @@ const MAX_RETRIES = 2;
 /** Problemi passeggeri: un controllo programmato vale la pena di ripeterlo poco dopo. */
 const TRANSIENT: ReadonlySet<ErrorCode> = new Set(['network', 'timeout', 'overloaded', 'rate_limit']);
 
-const HISTORY_MESSAGES = 24;
-const HISTORY_CHARS = 36_000;
+/** I modelli ricevono la chat com'è. Il tetto serve solo a non superare ciò che possono leggere. */
+const HISTORY_CHARS = 400_000;
 /** Gli allegati si rimandano ai modelli solo mentre se ne parla: a ogni controllo sarebbe una spesa inutile. */
 const FILE_MESSAGES = 4;
 
@@ -224,10 +224,10 @@ function historyFor(entries: BotEntry[], demo: boolean, timezone: string) {
   for (const e of entries.toReversed()) {
     if (e.status !== 'done' || e.quiet || !(e.text || e.attachments) || !!e.demo !== demo) continue;
     size += e.text.length;
-    if (messages.length >= HISTORY_MESSAGES || size > HISTORY_CHARS) break;
+    if (size > HISTORY_CHARS) break;
     if (e.kind === 'user') messages.unshift({ role: 'user', content: e.text || ONLY_FILES, files: e.attachments });
     else {
-      messages.unshift({ role: 'assistant', content: `<messaggio>\n${e.text}\n</messaggio>` });
+      messages.unshift({ role: 'assistant', content: e.text });
       if (e.kind !== 'reply') messages.unshift({ role: 'user', content: wokeUp(e.createdAt, timezone) });
     }
   }
@@ -314,7 +314,7 @@ async function work(
       provider: Provider,
       messages: BotCall['messages'],
       signal: AbortSignal,
-      { web, ...solo }: Voice = soloBot(bot, provider),
+      solo: Voice = soloBot(bot, provider),
     ) => {
       const r = await callers[provider]!({
         stage,
@@ -322,7 +322,7 @@ async function work(
         ...solo,
         system: botSystem(bot),
         messages,
-        web: bot.web && kind !== 'intro' && web !== false,
+        web: bot.web && kind !== 'intro',
         timezone: bot.timezone,
         signal,
         onSearch: (query) => {

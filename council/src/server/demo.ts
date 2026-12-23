@@ -54,9 +54,7 @@ interface Script {
   split: string;
   analysis: string | Record<Provider, string>;
   critique: string | Record<Provider, string>;
-  criteria: string;
-  review: [string, string];
-  revision: string;
+  review: string;
   synthesis: string;
 }
 
@@ -79,29 +77,9 @@ Una cosa l’hai fatta meglio di me: il tuo costo per richiesta è costante, men
 
 Io tengo lo script Lua e sostituisco il registro con un *token bucket*. Uso l’orologio di Redis, perché quelli dei server applicativi possono divergere.`,
   },
-  criteria: `1. **Bordi delle finestre:** in nessun intervallo un cliente deve superare capacità più ricarica.
-2. **Atomicità:** due richieste simultanee su server diversi non devono usare lo stesso gettone.
-3. **Orologi:** il risultato non deve dipendere dall’ora dei singoli server.
-4. **Memoria:** costo costante per cliente, anche con limiti alti.
-5. **Guasto di Redis:** il comportamento va deciso, non lasciato al caso.`,
-  review: [
-    `1. **Bordi (critico).** Se il limite si azzera a orario fisso, 100 richieste alle 12:00:59 e 100 alle 12:01:00 passano tutte: il doppio del consentito. *Correzione:* token bucket.
+  review: `1. **Bordi (critico).** Se il limite si azzera a orario fisso, 100 richieste alle 12:00:59 e 100 alle 12:01:00 passano tutte: il doppio del consentito. *Correzione:* token bucket.
 2. **Atomicità.** Lettura e scrittura separate permettono a due server di usare lo stesso gettone. *Correzione:* un solo script Lua.
-3. **Guasto di Redis.** Non è previsto. Senza un tempo massimo, ogni richiesta all’API resta in attesa.
-
-VERDETTO: NON CONCORDO`,
-    `I tre problemi sono risolti: il token bucket non ha bordi, lo script è atomico e usa l’orologio di Redis, e il caso di guasto ora è una scelta esplicita.
-
-Resta un solo punto da tenere d’occhio, che non cambia la soluzione: un cliente con traffico enorme concentra il carico su un singolo nodo.
-
-VERDETTO: CONCORDO`,
-  ],
-  revision: `Tutte e tre le obiezioni sono fondate. Versione aggiornata:
-
-- **Algoritmo:** token bucket, con due campi per cliente (\`tokens\` e \`ts\`).
-- **Atomicità:** ricarica, controllo e consumo in un unico script Lua, con l’orologio di Redis.
-- **Guasto:** tempo massimo di 20 ms, poi limite locale di riserva su ogni server.
-- **Limiti per cliente:** capacità e ricarica passate come argomenti dello script.`,
+3. **Guasto di Redis.** Non è previsto. Senza un tempo massimo, ogni richiesta all’API resta in attesa.`,
   synthesis: `Usa un **token bucket su Redis, eseguito da uno script Lua**. Ogni cliente ha un secchiello che si ricarica di continuo, quindi non esistono finestre che si azzerano né bordi da sfruttare.
 
 ## Perché questa scelta
@@ -135,7 +113,7 @@ function generic(question: string): Script {
   const q = question.replace(/\s+/g, ' ').trim();
   const short = q.length > 120 ? `${q.slice(0, 120)}…` : q;
   return {
-    split: `*Testo simulato.* Con gli accessi collegati, qui Claude direbbe in poche righe come affrontare la tua domanda:
+    split: `*Testo simulato.* Con gli accessi collegati, qui Claude direbbe come affrontare la tua domanda:
 
 > ${short}`,
     analysis: `*Testo simulato.* Con una chiave API reale, qui il modello analizzerebbe da solo la tua domanda:
@@ -151,22 +129,13 @@ function generic(question: string): Script {
 - **lacune**, cioè cosa manca e perché conta;
 - **punti migliori** dell’altra proposta, da riprendere;
 - **correzioni** alla propria.`,
-    criteria: `*Testo simulato.* Prima di vedere la soluzione, il modello prepara i criteri per giudicarla: requisiti impliciti, errori probabili e casi limite.`,
-    review: [
-      `*Testo simulato.* Il modello ha trovato un’ipotesi non dichiarata e un caso limite non gestito, e chiede una correzione.
-
-VERDETTO: NON CONCORDO`,
-      `*Testo simulato.* Le correzioni risolvono i problemi segnalati.
-
-VERDETTO: CONCORDO`,
-    ],
-    revision: `*Testo simulato.* L’autore valuta ogni obiezione, corregge quelle fondate e spiega perché respinge le altre.`,
+    review: `*Testo simulato.* Qui il modello direbbe cosa non va nella risposta dell’altro.`,
     synthesis: `**Questa è una risposta dimostrativa:** nessun modello ha elaborato la tua domanda. Il percorso che hai visto è però quello reale.
 
 | Fase | Cosa succede con i modelli veri |
 |---|---|
-| 1. Inizio | Claude dice come procedere, oppure preparano due proposte separate |
-| 2. Confronto | Solo con Dibattito e Avvocato del diavolo: si criticano |
+| 1. Inizio | Claude dice come procedere, oppure ognuno dà la sua risposta |
+| 2. Confronto | Solo con Dibattito e Avvocato del diavolo: si leggono e si commentano |
 | 3. Risposta | Uno dei due scrive la risposta definitiva |
 
 Per avere risposte vere apri le **Impostazioni**, collega le chiavi API di OpenAI e Anthropic e disattiva la modalità demo.
@@ -176,10 +145,11 @@ Per vedere una discussione completa, con tabelle e codice, prova invece la doman
 }
 
 function scriptText(req: CallRequest): string {
-  const script = req.question.trim() === DEMO_QUESTION ? RATE_LIMITER : generic(req.question);
-  if (req.role === 'review') return script.review[Math.min(req.round ?? 1, 2) - 1];
+  // Dal secondo intervento in poi la domanda dell'utente sta nella conversazione.
+  const asked = req.instruction || !req.history.length ? req.question : (req.history.find((h) => h.question.trim() === DEMO_QUESTION)?.question ?? req.question);
+  const script = asked.trim() === DEMO_QUESTION ? RATE_LIMITER : generic(asked);
   // Gli altri ruoli restano solo nelle conversazioni salvate.
-  const value = script[req.role as keyof Omit<Script, 'review'>];
+  const value = script[req.role as keyof Script];
   return typeof value === 'string' ? value : value[req.provider];
 }
 
@@ -212,7 +182,7 @@ export const demoCaller: Caller = async (req) => {
     text,
     truncated: false,
     usage: {
-      input: tokens(req.system + req.question + req.instruction),
+      input: tokens(req.question + req.instruction),
       cacheRead: 0,
       cacheWrite: 0,
       output: tokens(text),

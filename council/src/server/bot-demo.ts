@@ -45,7 +45,7 @@ In modalità demo non posso rispondere davvero. Collega le chiavi API dalle impo
 
 export const demoBotCaller = (bot: Bot, kind: EntryKind, message: string, due: Reminder[]): BotCaller => {
   const text = script(bot, kind, message, due);
-  const say = (req: Parameters<BotCaller>[0]) => (req.stage === 'split' ? 'Esempio: qui dico in poche righe come procedere.' : text);
+  const say = (req: Parameters<BotCaller>[0]) => (req.stage === 'split' ? 'Esempio: qui dico come procedere.' : text);
   return async (req) => {
     await sleep(req.stage && req.provider === 'anthropic' ? 1300 : 900, req.signal);
     if (kind === 'check' && req.web && req.stage !== 'split') {

@@ -12,10 +12,10 @@ import { SpentLine, SpentSummary } from './Spent';
 import { Clamp, Happened, Message, Table, useNow } from './Talk';
 
 const ABOUT: Record<StepRole, string> = {
-  analysis: 'propone',
+  analysis: 'risponde',
   criteria: 'dice cosa controllerà',
-  critique: 'commenta la proposta',
-  review: 'verifica',
+  critique: 'commenta la risposta',
+  review: 'cerca cosa non va',
   revision: 'corregge la proposta',
   synthesis: '',
   quick: 'prova con il modello più leggero',
@@ -25,7 +25,7 @@ const ABOUT: Record<StepRole, string> = {
   check: 'controlla',
 };
 
-const STATUS = ['Ognuno prepara la sua proposta', 'Si confrontano', 'Preparano la risposta finale'];
+const STATUS = ['Preparano la prima risposta', 'Si confrontano', 'Preparano la risposta finale'];
 
 /** Interventi che esistono solo perché sono in due. */
 const TALKS = new Set<StepRole>(['split', 'agree', 'criteria', 'critique', 'review', 'check']);
@@ -116,7 +116,7 @@ function Said({ step: s, quote, turn, showMetrics }: { step: Step; quote?: Step;
       verdict={
         s.status !== 'done'
           ? undefined
-          : verdict
+          : verdict && s.agrees !== undefined
             ? { agrees: !!s.agrees, text: verdict[s.agrees ? 0 : 1] }
             : s.role === 'check' && s.agrees
               ? { agrees: true, text: 'La risposta va bene' }

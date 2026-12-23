@@ -1,23 +1,13 @@
 import { ONLY_FILES } from '@/lib/attachments';
-import { BRAIN, estimateCost, HAND, lightEffort, modelOf, otherProvider as other, PROVIDER_NAME } from '@/lib/catalog';
+import { BRAIN, estimateCost, HAND, modelOf, otherProvider as other, PROVIDER_NAME } from '@/lib/catalog';
 import { isSimple } from '@/lib/task';
 import { roughTokens } from '@/lib/tokens';
-import { parseVerdict } from '@/lib/turn';
 import type { AppError, Provider, Step, StepRole, Turn, TurnEvent, Usage } from '@/lib/types';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
 import { follow } from './follow';
 import * as prompts from './prompts';
 import type { Part } from './files';
 import type { Caller, Exchange } from './providers';
-
-/** Giri massimi dell'avvocato del diavolo: senza un limite due modelli testardi non smetterebbero mai. */
-export const MAX_ROUNDS = 2;
-
-/** Chi può cercare sul web: chi dà solo indicazioni non svolge il lavoro. */
-const SEARCHES = new Set<StepRole>(['analysis', 'critique', 'review', 'revision', 'synthesis']);
-/** A chi non risponde all'utente basta la fine della conversazione. */
-const JUDGES = new Set<StepRole>(['split', 'criteria']);
-const JUDGE_HISTORY = 2;
 
 interface Deps {
   turn: Turn;
@@ -32,8 +22,8 @@ interface Deps {
 /**
  * Conduce la discussione tra i due modelli.
  *
- *   Fase 1  analisi indipendente, in parallelo, oppure le indicazioni di Claude in poche righe (Claude pensa, ChatGPT fa)
- *   Fase 2  confronto incrociato (dibattito), critica e correzione a giri (avvocato del diavolo)
+ *   Fase 1  una risposta ciascuno, in parallelo (dibattito), una sola (avvocato del diavolo) o Claude che decide come procedere
+ *   Fase 2  ognuno legge la risposta dell'altro (dibattito), oppure l'altro ne cerca i difetti (avvocato del diavolo)
  *   Fase 3  un solo modello scrive la risposta finale
  *
  * Non conosce né database né rete: riceve `call` per parlare con i modelli ed `emit`
@@ -54,12 +44,10 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
     role: StepRole,
     provider: Provider,
     instruction: string,
-    opts: { round?: number; tolerant?: boolean; native?: boolean } = {},
-  ): Promise<{ id: string; text: string; agrees?: boolean } | null> {
-    const { model, effort: chosen } = modelOf(config, provider);
-    const past = JUDGES.has(role) && JUDGE_HISTORY;
-    // Le indicazioni sono brevi: lo sforzo scelto dall'utente serve a chi lavora.
-    const effort = role === 'split' ? lightEffort(chosen) : chosen;
+    /** `since`: ciò che lo stesso modello ha già detto su questa domanda, come in una normale conversazione. */
+    { since = [], tolerant }: { since?: Exchange[]; tolerant?: boolean } = {},
+  ): Promise<{ text: string } | null> {
+    const { model, effort } = modelOf(config, provider);
     const id = `s${++counter}`;
     const startedAt = Date.now();
     emit({
@@ -75,39 +63,33 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
         model,
         effort,
         role,
-        round: opts.round,
-        web: SEARCHES.has(role),
-        system: opts.native ? prompts.NATIVE : prompts.SYSTEM,
-        history: past ? history.slice(-past) : history,
-        question,
-        parts,
-        instruction,
+        history: [...history, ...since],
+        ...(since.length ? { question: instruction, instruction: '' } : { question, parts, instruction }),
         signal: linked,
         onUsage: counted.set,
         onText: (text) => {
           if (!linked.aborted) emit({ type: 'delta', id, text });
         },
       });
-      const verdict: { text: string; agrees?: boolean } = role === 'review' ? parseVerdict(res.text) : { text: res.text };
       emit({
         type: 'step_done',
         id,
         patch: {
-          ...verdict,
+          text: res.text,
           ...priced(res.usage),
           truncated: res.truncated || undefined,
           servedBy: res.servedBy,
           ms: Date.now() - startedAt,
         },
       });
-      return { id, ...verdict };
+      return { text: res.text };
     } catch (e) {
       const error: AppError = linked.aborted
         ? { code: 'stopped', message: 'Intervento interrotto.' }
         : toAppError(e, provider);
       emit({ type: 'step_error', id, error, ms: Date.now() - startedAt, ...(counted.usage && priced(counted.usage)) });
       lastError = error;
-      if (error.code === 'stopped' || (NEEDS_USER.has(error.code) && !opts.tolerant)) throw new CouncilError(error);
+      if (error.code === 'stopped' || (NEEDS_USER.has(error.code) && !tolerant)) throw new CouncilError(error);
       return null;
     }
   }
@@ -125,119 +107,80 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
     return [ra.value, rb.value];
   }
 
+  /** Una frase da dire a un modello, con ciò che ha già detto lui. */
+  type Final = { instruction: string; since: Exchange[] };
+  const said = (answer: string): Exchange => ({ question, answer, parts });
+
   /** Fase 3. Se chi deve scrivere non risponde, prova l'altro. */
-  async function write(
-    writer: Provider,
-    backup: Provider | null,
-    material: prompts.Material[],
-    unresolved = false,
-  ) {
-    const instruction = prompts.synthesis(material, unresolved);
-    if (await speak(3, 'synthesis', writer, instruction, { tolerant: true })) return;
-    if (backup) {
-      emit({
-        type: 'notice',
-        text: `${PROVIDER_NAME[writer]} non è riuscito a scrivere la risposta finale: la scrive ${PROVIDER_NAME[backup]}.`,
-      });
-      if (await speak(3, 'synthesis', backup, instruction, { tolerant: true })) return;
-    }
-    throw new CouncilError(lastError!);
+  async function write(writer: Provider, mine: Final, others: Final) {
+    if (await speak(3, 'synthesis', writer, mine.instruction, { since: mine.since, tolerant: true })) return;
+    const backup = other(writer);
+    emit({ type: 'notice', text: `${PROVIDER_NAME[writer]} non è riuscito a scrivere la risposta finale: la scrive ${PROVIDER_NAME[backup]}.` });
+    if (!(await speak(3, 'synthesis', backup, others.instruction, { since: others.since, tolerant: true }))) throw new CouncilError(lastError!);
   }
 
-  /** Percorso di riserva: un solo modello disponibile, che verifica da solo il proprio lavoro. */
-  async function alone(provider: Provider, proposal: string) {
-    emit({
-      type: 'notice',
-      text: `${lastError!.message} Questa risposta si basa solo su ${PROVIDER_NAME[provider]}.`,
-    });
-    const check = await speak(2, 'critique', provider, prompts.selfCritique(proposal));
-    await write(provider, null, [
-      { tag: 'proposta', text: proposal },
-      ...(check ? [{ tag: 'critica' as const, text: check.text }] : []),
-    ]);
+  /** Ha risposto uno solo: la sua risposta è quella finale, senza chiedergliela di nuovo. */
+  function alone(provider: Provider, text: string) {
+    emit({ type: 'notice', text: `${lastError!.message} Questa risposta è solo di ${PROVIDER_NAME[provider]}.` });
+    const { model, effort } = modelOf(config, provider);
+    emit({ type: 'step_start', step: { id: `s${++counter}`, phase: 3, role: 'synthesis', provider, model, effort, status: 'done', text, startedAt: Date.now(), ms: 0 } });
   }
 
   async function debate(writer: Provider) {
-    const [o, a] = await both(
-      speak(1, 'analysis', 'openai', prompts.analysis()),
-      speak(1, 'analysis', 'anthropic', prompts.analysis()),
-    );
+    const [o, a] = await both(speak(1, 'analysis', 'openai', ''), speak(1, 'analysis', 'anthropic', ''));
     if (!o && !a) throw new CouncilError(lastError!);
     if (!o || !a) return alone(o ? 'openai' : 'anthropic', (o ?? a)!.text);
 
+    const answers: Record<Provider, string> = { openai: o.text, anthropic: a.text };
+    const asks = (p: Provider) => prompts.compare(other(p), answers[other(p)]);
     const [co, ca] = await both(
-      speak(2, 'critique', 'openai', prompts.critique(o.text, a.text)),
-      speak(2, 'critique', 'anthropic', prompts.critique(a.text, o.text)),
+      speak(2, 'critique', 'openai', asks('openai'), { since: [said(o.text)] }),
+      speak(2, 'critique', 'anthropic', asks('anthropic'), { since: [said(a.text)] }),
     );
-    if (!co || !ca) {
-      emit({ type: 'notice', text: 'Il confronto è incompleto: almeno una critica non è arrivata.' });
-    }
-    await write(writer, other(writer), [
-      { tag: 'proposta', text: o.text },
-      { tag: 'proposta', text: a.text },
-      ...[co, ca].filter((c) => c !== null).map((c) => ({ tag: 'critica' as const, text: c.text })),
-    ]);
+    if (!co || !ca) emit({ type: 'notice', text: 'Il confronto è incompleto: almeno un commento non è arrivato.' });
+    const opinions = { openai: co?.text, anthropic: ca?.text };
+    const final = (p: Provider): Final => {
+      const own = opinions[p];
+      const theirs = opinions[other(p)];
+      return {
+        since: [said(answers[p]), ...(own ? [{ question: asks(p), answer: own }] : [])],
+        instruction: theirs ? prompts.conclude(other(p), theirs) : prompts.merge(other(p), answers[other(p)]),
+      };
+    };
+    await write(writer, final(writer), final(other(writer)));
   }
 
-  /** Claude dice in poche righe come procedere, ChatGPT fa tutto il lavoro. Se uno dei due manca, prosegue l'altro. */
+  /** Claude decide come procedere, ChatGPT fa il lavoro. Se uno dei due manca, prosegue l'altro. */
   async function guided() {
     let instruction = '';
     if (parts?.length || !isSimple(turn.question)) {
-      const note = await speak(1, 'split', BRAIN, prompts.guide(), { tolerant: true });
-      if (note?.text.trim()) instruction = prompts.guided(note.text.trim());
+      const note = await speak(1, 'split', BRAIN, prompts.handOver(), { tolerant: true });
+      if (note?.text.trim()) instruction = prompts.received(note.text.trim());
       else emit({ type: 'notice', text: `${note ? '' : `${lastError!.message} `}${PROVIDER_NAME[HAND]} lavora senza le indicazioni di ${PROVIDER_NAME[BRAIN]}.` });
     }
-    const reply = (p: Provider) => speak(3, 'synthesis', p, instruction, { tolerant: true, native: true });
+    const reply = (p: Provider) => speak(3, 'synthesis', p, instruction, { tolerant: true });
     if (await reply(HAND)) return;
     emit({ type: 'notice', text: `${lastError!.message} Risponde ${PROVIDER_NAME[BRAIN]}.` });
     if (!(await reply(BRAIN))) throw new CouncilError(lastError!);
   }
 
-  async function devil(proposer: Provider) {
-    const critic = other(proposer);
-    const [first, criteria] = await both(
-      speak(1, 'analysis', proposer, prompts.analysis()),
-      speak(1, 'criteria', critic, prompts.criteria()),
-    );
-    if (!first && !criteria) throw new CouncilError(lastError!);
-    if (!criteria) return alone(proposer, first!.text);
+  async function devil(author: Provider) {
+    const critic = other(author);
+    const first = await speak(1, 'analysis', author, '', { tolerant: true });
     if (!first) {
-      const rescue = await speak(1, 'analysis', critic, prompts.analysis());
+      const failed = lastError;
+      const rescue = await speak(1, 'analysis', critic, '');
       if (!rescue) throw new CouncilError(lastError!);
+      lastError = failed;
       return alone(critic, rescue.text);
     }
-
-    let proposal = first.text;
-    let criticism: string | null = null;
-    let agreed = false;
-    for (let round = 1; round <= MAX_ROUNDS; round++) {
-      const last = round === MAX_ROUNDS;
-      const review = await speak(2, 'review', critic, prompts.review(criteria.text, proposal, criticism, last), {
-        round,
-      });
-      if (!review) {
-        emit({ type: 'notice', text: `${PROVIDER_NAME[critic]} non ha completato la verifica.` });
-        break;
-      }
-      criticism = review.text;
-      agreed = !!review.agrees;
-      if (agreed) break;
-      if (last) {
-        emit({ type: 'notice', text: `Dopo ${MAX_ROUNDS} giri i due modelli non concordano su tutto.` });
-        break;
-      }
-      const revised = await speak(2, 'revision', proposer, prompts.revision(proposal, criticism), { round });
-      if (!revised) {
-        emit({ type: 'notice', text: `${PROVIDER_NAME[proposer]} non ha completato la correzione.` });
-        break;
-      }
-      proposal = revised.text;
-    }
+    const flaws = prompts.findFlaws(author, first.text);
+    const review = await speak(2, 'review', critic, flaws, { tolerant: true });
+    if (!review) return alone(author, first.text);
     await write(
-      proposer,
-      critic,
-      [{ tag: 'proposta', text: proposal }, ...(criticism ? [{ tag: 'critica' as const, text: criticism }] : [])],
-      !agreed,
+      author,
+      { since: [said(first.text)], instruction: prompts.conclude(critic, review.text) },
+      { since: [{ question: `${question}\n\n${flaws}`, answer: review.text, parts }], instruction: 'Scrivi la risposta finale.' },
     );
   }
 

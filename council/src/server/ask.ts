@@ -46,9 +46,8 @@ export async function callerFor(userId: string): Promise<Voice> {
   return { userId, call: liveCaller({ openai, anthropic } satisfies Record<Provider, string>), demo: false };
 }
 
-// Ogni passaggio rimanda ai modelli la conversazione: quella più vecchia costa a ogni domanda e serve di rado.
-const HISTORY_TURNS = 20;
-const HISTORY_CHARS = 48_000;
+// I modelli ricevono la conversazione com'è. Il tetto serve solo a non superare ciò che possono leggere.
+const HISTORY_CHARS = 400_000;
 /** Gli allegati si rimandano solo mentre se ne parla: la domanda di adesso e quelle subito prima. */
 const FILE_TURNS = 3;
 
@@ -57,7 +56,7 @@ export function recent<T extends { question: string; answer: string }>(past: T[]
   let size = 0;
   const from = past.findLastIndex((p, i) => {
     size += p.question.length + p.answer.length;
-    return past.length - i > HISTORY_TURNS || (size > HISTORY_CHARS && i < past.length - 1);
+    return size > HISTORY_CHARS && i < past.length - 1;
   });
   return past.slice(from + 1);
 }
