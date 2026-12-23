@@ -74,9 +74,7 @@ export function Roundtable({ turn, onInspect }: { turn: Turn; onInspect: () => v
 
   return (
     <Table status={status} elapsed={elapsed} running={running} auto={!answering} onInspect={onInspect}>
-      {turn.steps.map((s, i) => (
-        <Said key={s.id} step={s} quote={quoted(turn.steps, i)} turn={turn} />
-      ))}
+      {turn.steps.map((s, i) => !s.joined && <Said key={s.id} step={s} quote={quoted(turn.steps, i)} turn={turn} />)}
     </Table>
   );
 }

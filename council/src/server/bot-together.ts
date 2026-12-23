@@ -61,12 +61,12 @@ const isFatal = (e: AppError) => NEEDS_USER.has(e.code) && e.code !== 'too_long'
  * ChatGPT e Claude insieme, per un bot.
  *
  *   1. i due modelli leggeri trovano una soluzione comune, o uno risponde se non c'è nulla da dividere
- *   2. chi aiuta fa la sua parte
- *   3. chi scrive parte da lì, fa la propria e risponde
+ *   2. ognuno fa la sua parte, nello stesso momento
+ *   3. il modello leggero di chi scrive le unisce in un messaggio solo
  *
- * Nessuno rifà o ricontrolla la parte dell'altro: ognuno cerca solo per la propria, e chi unisce due parti già pronte non cerca più.
+ * Nessuno rifà o ricontrolla la parte dell'altro: ognuno cerca solo per la propria, e chi le unisce non cerca più.
  * Nei controlli automatici l'incarico è sempre lo stesso, quindi il piano lo fa uno solo. Le due parti le fanno i modelli
- * leggeri, nello stesso momento: se nessuno trova novità ci si ferma lì.
+ * leggeri: se nessuno trova novità ci si ferma lì, altrimenti il messaggio lo scrive il modello scelto.
  */
 export async function answerTogether({ bot, kind, routine, history, task, parts, signal, speak, onStage }: Deps): Promise<Outcome> {
   const writer = bot.provider;
@@ -138,17 +138,16 @@ export async function answerTogether({ bot, kind, routine, history, task, parts,
   const job = prompts.withIdea(task, idea);
 
   // ---------- 2. Ognuno la sua parte
-  onStage(routine ? 'ChatGPT e Claude fanno ognuno la sua parte' : `${PROVIDER_NAME[partner]} fa la sua parte`);
+  onStage('ChatGPT e Claude fanno ognuno la sua parte');
   const doPart = (p: Provider) =>
     attempt('part', p, half(worker(p)), ask(prompts.partTask(job, share(p), share(otherProvider(p)), PROVIDER_NAME[otherProvider(p)], check), enough));
-  // Fuori dai controlli automatici chi scrive farà la sua parte insieme alla risposta: un intervento in meno.
-  const [own, theirs] = await Promise.all([routine ? doPart(writer) : null, doPart(partner)]);
-  if (own && !usable(own) && (isFatal(own) || !usable(theirs))) throw new CouncilError(!usable(theirs) && isFatal(theirs) && !isFatal(own) ? theirs : own);
+  const [own, theirs] = await Promise.all([doPart(writer), doPart(partner)]);
+  if (!usable(own) && (isFatal(own) || !usable(theirs))) throw new CouncilError(!usable(theirs) && isFatal(theirs) && !isFatal(own) ? theirs : own);
 
-  const empty = (r: BotCallResult | AppError | null) => (check && r && usable(r) ? prompts.NOTHING.exec(r.text)?.[1].trim() : undefined);
+  const empty = (r: BotCallResult | AppError) => (check && usable(r) ? prompts.NOTHING.exec(r.text)?.[1].trim() : undefined);
   const say = (r: BotCallResult | AppError) => (usable(r) ? empty(r) || r.text.replace(prompts.NOTHING, '$1').trim() : '');
-  for (const [p, r] of [[writer, own], [partner, theirs]] as const) if (r) log('part', p, worker(p), usable(r) ? { text: say(r) } : { failed: true });
-  const found = [own, theirs].flatMap((r) => (r && usable(r) ? r.sources : []));
+  for (const [p, r] of [[writer, own], [partner, theirs]] as const) log('part', p, worker(p), usable(r) ? { text: say(r) } : { failed: true });
+  const found = [own, theirs].flatMap((r) => (usable(r) ? r.sources : []));
   const reasons = [empty(own), empty(theirs)];
   if (reasons.every((r) => r !== undefined)) {
     const why = [...new Set(reasons.filter(Boolean))].join(' ') || 'Nessuna novità.';
@@ -156,25 +155,17 @@ export async function answerTogether({ bot, kind, routine, history, task, parts,
   }
 
   // ---------- 3. Una risposta sola
-  const failed = own && !usable(own) ? { who: writer, error: own } : !usable(theirs) ? { who: partner, error: theirs } : null;
+  const failed = !usable(own) ? { who: writer, error: own } : !usable(theirs) ? { who: partner, error: theirs } : null;
   if (failed) notices.push(`${failed.error.message} La parte di ${PROVIDER_NAME[failed.who]} l’ha fatta ${PROVIDER_NAME[otherProvider(failed.who)]}.`);
   const join = (p: Provider) => {
     const q = otherProvider(p);
-    if (!own) {
-      const todo = usable(theirs) ? share(writer) : [...share(writer), ...share(partner)];
-      return ask(prompts.finishTask(job, todo, usable(theirs) ? say(theirs) : null, PROVIDER_NAME[q]));
-    }
     const [mine, other] = p === writer ? [own, theirs] : [theirs, own];
     return ask(prompts.joinTask(job, say(mine), usable(other) ? say(other) : null, share(q), PROVIDER_NAME[q]));
   };
-  /** Con le due parti già pronte non serve cercare ancora. Se uno solo fa tutto ha le ricerche di sempre. */
-  const closer = (p: Provider): Voice => {
-    const voice = soloBot(bot, p);
-    if (failed) return own ? half(voice) : voice;
-    return own ? { ...voice, web: false } : half(voice);
-  };
+  /** Con le due parti già pronte basta metterle insieme, senza cercare. Se ne manca una, chi unisce fa anche quella. */
+  const closer = (p: Provider): Voice => (failed ? half(soloBot(bot, p)) : { ...((!routine && lightest(p)) || soloBot(bot, p)), web: false });
   let author = failed?.who === writer ? partner : writer;
-  onStage(own ? `${PROVIDER_NAME[author]} unisce le due parti` : `${PROVIDER_NAME[author]} fa la sua parte e risponde`);
+  onStage(`${PROVIDER_NAME[author]} unisce le due parti`);
   let final = await attempt('final', author, closer(author), join(author));
   if (!usable(final) && !failed && !isFatal(final)) {
     author = otherProvider(author);
@@ -182,7 +173,7 @@ export async function answerTogether({ bot, kind, routine, history, task, parts,
     final = await attempt('final', author, closer(author), join(author));
   }
   if (!usable(final)) throw new CouncilError(failed && isFatal(failed.error) && !isFatal(final) ? failed.error : final);
-  log('final', author, soloBot(bot, author), own ? {} : { text: titles(writer) });
+  log('final', author, closer(author));
 
   // Tra le fonti trovate dai due si mostrano quelle che la risposta usa davvero.
   const all = new Map([...final.sources, ...found].map((s) => [s.url, s]));

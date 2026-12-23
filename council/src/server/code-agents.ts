@@ -6,6 +6,7 @@ import path from 'node:path';
 import { estimateCost } from '@/lib/catalog';
 import { SEARCH_PRICE } from '@/lib/bots';
 import { clip, type Access, type Ask, type CodeConfig, type CodeEvent, type CodeItem, type CodeStep, type FileChange } from '@/lib/code';
+import { covers } from '@/lib/split';
 import type { ErrorCode, Provider, Usage } from '@/lib/types';
 import { NO_USE, subtractUsage } from '@/lib/tokens';
 import { agentEnv, agentHome, loginFiles, packageCaches, planMemories, secretPlaces } from './agent-env';
@@ -32,6 +33,8 @@ export interface AgentCall {
   files?: Pick<AgentFiles, 'dir' | 'images'>;
   /** Fase del lavoro. Manca quando un agente solo fa tutto. */
   stage?: CodeStep['kind'];
+  /** File affidati all'altro agente, che ci sta lavorando adesso. Per Claude il divieto è tecnico, Codex riceve solo l'istruzione. */
+  avoid?: string[];
   /** Senza ricordi e senza lasciarne: per chi controlla costa meno che rileggere i lavori precedenti. */
   fresh?: boolean;
   /** Null: lavora con l'abbonamento dell'utente. */
@@ -200,7 +203,7 @@ async function projectNotes(folder: string): Promise<string> {
   return text.trim() ? `\n\n# Istruzioni del progetto (CLAUDE.md)\n\n${clip(text, 40_000)}` : '';
 }
 
-export const claudeAgent: Agent = async ({ config, granted, prompt, files, apiKey, memory, signal, emit, ask, remember, onUsage, fresh }) => {
+export const claudeAgent: Agent = async ({ config, granted, prompt, files, avoid = [], apiKey, memory, signal, emit, ask, remember, onUsage, fresh }) => {
   const { query } = await load(() => import(/* turbopackIgnore: true */ '@anthropic-ai/claude-agent-sdk'), 'anthropic');
   const { folder } = config;
   const plan = apiKey === null;
@@ -233,6 +236,20 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, apiKe
           },
         };
 
+  /** Vale anche quando le modifiche sono già permesse e `canUseTool` non viene interpellato. */
+  const notMine: HookCallback = async (input) => {
+    if (input.hook_event_name !== 'PreToolUse') return {};
+    const file = shorten(folder, str((input.tool_input as Input | undefined)?.file_path));
+    if (!covers(avoid, file)) return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: `${file} è nella parte dell’altro agente, che ci sta lavorando. Non modificarlo: se serve un cambiamento, scrivilo nel riassunto.`,
+      },
+    };
+  };
+
   const open = new Map<string, CodeItem>();
   const put = (item: CodeItem) => {
     open.set(item.id, item);
@@ -254,7 +271,9 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, apiKe
         additionalDirectories: files && [files.dir],
         abortController: abort,
         canUseTool,
-        ...(looking && { hooks: { PreToolUse: [{ hooks: [onlyLook] }] } }),
+        ...(looking
+          ? { hooks: { PreToolUse: [{ hooks: [onlyLook] }] } }
+          : avoid.length && { hooks: { PreToolUse: [{ matcher: 'Edit|Write', hooks: [notMine] }] } }),
         verbatimPrompts: true,
         model: config.model,
         effort: config.effort as EffortLevel, // `codeEfforts` propone solo quelli di Claude

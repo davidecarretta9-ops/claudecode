@@ -81,18 +81,20 @@ const RATE_LIMITER: Script = {
 
 VERDETTO: CONCORDO`,
   part: {
-    openai: `**Algoritmo.** Finestra fissa: fino al doppio del limite ai bordi. Registro scorrevole: preciso, ma la memoria cresce con il traffico. *Token bucket*: preciso e con memoria costante.
+    openai: `## Algoritmo, limiti e guasti
+
+**Perché non gli altri.** La finestra fissa lascia passare fino al doppio del limite ai bordi. Il registro scorrevole è preciso, ma la memoria cresce con il traffico.
 
 **Limiti per cliente.** Tabella di configurazione, con una copia in memoria aggiornata ogni 30 secondi.
 
 **Carico.** Uno script per richiesta, quindi 20.000 operazioni al secondo: da misurare su un nodo, poi Redis Cluster.
 
 **Guasto di Redis.** Tempo massimo di 20 ms, poi un limite locale su ogni server.`,
-    anthropic: `Ricarica, controllo e consumo stanno in un solo script, quindi l’operazione è atomica. L’ora è quella di Redis.
+    anthropic: `Usa un **token bucket su Redis**, con uno script Lua. Ricarica, controllo e consumo stanno in un solo script, quindi due server non possono usare lo stesso gettone. L’ora è quella di Redis.
 
 ${LUA}
 
-**Meno sicuro di:** la raffica iniziale, pari alla capacità, potrebbe non essere gradita.`,
+Il secchiello pieno consente una raffica iniziale pari alla capacità. Se non la vuoi, riduci la capacità.`,
   },
   analysis: { openai: FIXED_WINDOW, anthropic: SLIDING_LOG },
   critique: {
@@ -174,7 +176,10 @@ function generic(question: string): Script {
     agree: `*Testo simulato.* L’altro modello approva il piano oppure lo cambia.
 
 VERDETTO: CONCORDO`,
-    part: `*Testo simulato.* Qui un modello svolge la sua parte. L’altro parte da qui e aggiunge la propria nella risposta.`,
+    part: {
+      openai: `**Metà di ChatGPT, dimostrativa:** nessun modello ha elaborato la tua domanda. Con gli accessi collegati, qui leggeresti la sua parte della risposta.`,
+      anthropic: `**Metà di Claude, dimostrativa:** nessun modello ha elaborato la tua domanda. Con gli accessi collegati, qui leggeresti la sua parte della risposta.`,
+    },
     analysis: `*Testo simulato.* Con una chiave API reale, qui il modello analizzerebbe da solo la tua domanda:
 
 > ${short}

@@ -12,7 +12,7 @@ export interface Part {
 
 export interface Split {
   parts: Part[];
-  /** Solo in Code: chi comincia. */
+  /** Solo in Code: chi deve finire prima che l'altro cominci. Assente se lavorano nello stesso momento. */
   first?: Provider;
   /** Non c'è nulla da dividere: basta la risposta di uno solo. */
   ready?: true;
@@ -23,6 +23,10 @@ const OPEN = /\n*(?:```\w*\s*)?<divisione>/i;
 
 const who = (v: unknown): Provider | undefined =>
   typeof v !== 'string' ? undefined : /claude/i.test(v) ? 'anthropic' : /codex|gpt/i.test(v) ? 'openai' : undefined;
+
+/** Percorso confrontabile: relativo, senza `./` e senza barra finale. Maiuscole ignorate, come su Mac e Windows. */
+const normal = (file: string) =>
+  file.trim().replaceAll('\\', '/').replace(/\/(\*\*?)?$/, '').replace(/^(\.\/)+/, '').toLowerCase();
 
 /** Il testo senza il blocco finale, che è scritto per Council e non per chi legge. Funziona anche a metà scrittura. */
 export function withoutSplit(text: string): string {
@@ -57,6 +61,7 @@ export function parseSplit(text: string): Split | null {
 }
 
 export const partsOf = (split: Split, provider: Provider) => split.parts.filter((p) => p.provider === provider);
+export const filesOf = (split: Split, provider: Provider) => partsOf(split, provider).flatMap((p) => p.files ?? []);
 
 /** Il parere dell'altro sul piano. Se qualcosa non va lo cambia lui stesso, così non serve un altro giro. */
 export function parseOpinion(text: string): { text: string; agrees: boolean; split?: Split } {
@@ -76,3 +81,24 @@ export const evenSplit = (lead: Provider, mine: string, theirs: string): Split =
     { provider: lead === 'openai' ? 'anthropic' : 'openai', title: theirs },
   ],
 });
+
+/** Vero se il file è tra quelli indicati, o dentro una delle cartelle indicate. */
+export function covers(files: string[], file: string): boolean {
+  const f = normal(file);
+  return files.some((x) => {
+    const n = normal(x);
+    return !n || n === '.' || f === n || f.startsWith(`${n}/`);
+  });
+}
+
+/**
+ * Chi comincia, se non possono lavorare nello stesso momento: uno aspetta l'altro,
+ * toccano gli stessi file, oppure non hanno detto quali.
+ */
+export function turnOrder(split: Split, fallback: Provider): Provider | null {
+  if (split.first) return split.first;
+  const [a, b] = (['openai', 'anthropic'] as const).map((p) => filesOf(split, p));
+  const unknown = split.parts.some((p) => !p.files);
+  const clash = a.some((f) => covers(b, f)) || b.some((f) => covers(a, f));
+  return unknown || clash ? fallback : null;
+}

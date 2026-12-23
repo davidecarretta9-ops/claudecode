@@ -9,7 +9,7 @@ import type { ErrorCode, Step, Turn, Usage } from '@/lib/types';
 import { Attachments } from './Attachments';
 import { Markdown, useCopy } from './Markdown';
 import { Roundtable } from './Roundtable';
-import { Button, cx, Mark } from './ui';
+import { Button, cx, Logo, Mark } from './ui';
 
 const KEY_ERRORS: ErrorCode[] = ['invalid_key', 'missing_key', 'forbidden'];
 
@@ -109,7 +109,8 @@ function Footer({ turn, answer, showMetrics }: { turn: Turn; answer: Step; showM
     <footer className="mt-5 text-sm text-muted">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="flex items-center gap-2">
-          <Mark provider={answer.provider} size={15} /> Scritta da {PROVIDER_NAME[answer.provider]}
+          {answer.joined ? <Logo size={15} /> : <Mark provider={answer.provider} size={15} />}
+          {answer.joined ? 'Scritta insieme, metà a testa' : `Scritta da ${PROVIDER_NAME[answer.provider]}`}
         </span>
         <button
           type="button"

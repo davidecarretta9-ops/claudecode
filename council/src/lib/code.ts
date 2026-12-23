@@ -128,7 +128,7 @@ export interface CodeStep {
   id: string;
   kind:
     | 'brief' // prepara il prompt a partire dalla richiesta, anche se l'agente è uno solo
-    | 'plan' // parere dell'altro su una domanda (nei lavori più vecchi, il piano di ognuno)
+    | 'plan' // metà di una risposta (nei lavori più vecchi, un parere o il piano di ognuno)
     | 'split' // nuova divisione, se l'altro ha chiesto modifiche
     | 'agree' // l'altro lo approva o chiede modifiche
     | 'work'
@@ -142,6 +142,8 @@ export interface CodeStep {
   status: ItemStatus;
   /** Come si dividono il lavoro: su 'brief', su 'split' e sulle parti che ne nascono. */
   split?: Split;
+  /** Solo per 'answer': è fatta delle due parti, una dopo l'altra. */
+  joined?: true;
   /** Solo per 'agree' e 'review': va bene così. */
   agrees?: boolean;
   startedAt: number;

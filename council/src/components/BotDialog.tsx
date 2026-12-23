@@ -429,7 +429,7 @@ export function BotDialog({
           />
           {c.partner && (
             <p className="mt-2.5 text-[15px] text-muted">
-              Si dividono il lavoro, ricerche comprese, e uno scrive la risposta. A un saluto o a un promemoria risponde uno solo.
+              Si dividono il lavoro, ricerche comprese, e lo fanno nello stesso momento. Poi uno unisce le due parti. A un saluto o a un promemoria risponde uno solo.
             </p>
           )}
           <MissingNotice user={user} team={team} className="mt-3" />

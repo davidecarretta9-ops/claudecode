@@ -176,9 +176,9 @@ describe('lavoro diviso', () => {
   const replies = (over: Partial<Record<StepRole, Reply>> = {}) => (p: Provider, r: StepRole): Reply =>
     over[r] ?? (r === 'split' ? block() : r === 'agree' ? YES : `${p}:${r}`);
 
-  const FLOW = ['anthropic:split', 'openai:agree', 'openai:part', 'anthropic:synthesis'];
+  const FLOW = ['anthropic:split', 'openai:agree', 'anthropic:part', 'openai:part'];
 
-  it('trovano una soluzione comune, poi ognuno fa la sua metà una volta sola', async () => {
+  it('trovano una soluzione comune, poi scrivono metà a testa nello stesso momento', async () => {
     const past = Array.from({ length: 6 }, (_, i) => ({ question: `d${i}`, answer: `r${i}` }));
     const { turn, calls, order } = await run({ ...mode, openaiEffort: 'low', anthropicEffort: 'low' }, replies(), undefined, past);
     expect(order).toEqual(FLOW);
@@ -187,13 +187,15 @@ describe('lavoro diviso', () => {
     // chi legge vede il piano senza il blocco tecnico
     expect(turn.steps[0]).toMatchObject({ text: 'Il piano.', split: { parts: [{ provider: 'openai', title: 'i conti' }, { provider: 'anthropic' }] } });
     expect(turn.steps[1]).toMatchObject({ text: 'Bene.', agrees: true });
-    // Chi scrive riceve la parte dell'altro e fa la propria nello stesso intervento.
-    expect(calls[2].instruction).toContain('fai solo la tua parte.\n- i conti\n');
-    expect(calls[3].instruction).toMatch(/openai:part[\s\S]*resta da fare questa:\n- il testo\n/);
-    expect(calls[3].instruction).toContain('non va rifatta né ricontrollata');
-    expect(turn.steps[3].split?.parts.map((p) => p.title)).toEqual(['il testo']);
+    expect(calls[2].instruction).toContain('La metà che scrivi tu:\n- il testo\n');
+    expect(calls[2].instruction).toContain('La tua si legge per prima');
+    expect(calls[3].instruction).toContain('La metà che scrivi tu:\n- i conti\n');
+    expect(calls[3].instruction).not.toContain('anthropic:part');
+    // Le due metà diventano la risposta senza pagare chi la riscriva.
+    expect(finalStep(turn)).toMatchObject({ text: 'anthropic:part\n\nopenai:part', joined: true, status: 'done' });
+    expect(finalStep(turn)?.usage).toBeUndefined();
     // Ad accordarsi sono i modelli più leggeri.
-    expect(calls.map((c) => [c.model, c.history.length])).toEqual([['claude-haiku-5-5', 6], ['gpt-6-luna', 1], ['gpt-6.2-sol', 2], ['claude-sonnet-5-6', 6]]);
+    expect(calls.map((c) => [c.model, c.history.length])).toEqual([['claude-haiku-5-5', 6], ['gpt-6-luna', 1], ['claude-sonnet-5-6', 6], ['gpt-6.2-sol', 2]]);
   });
 
   it('se l’altro cambia il piano vale la sua versione, senza altri giri', async () => {
@@ -201,7 +203,7 @@ describe('lavoro diviso', () => {
     const { order, calls, turn } = await run(mode, replies({ agree: other }));
     expect(order).toEqual(FLOW);
     expect(turn.steps[1]).toMatchObject({ text: 'Manca il grafico.', agrees: false, split: { parts: [{ title: 'il grafico' }, { title: 'il resto' }] } });
-    expect(calls[2].instruction).toMatch(/Il piano\.\n\nManca il grafico\.[\s\S]*fai solo la tua parte\.\n- il grafico\n/);
+    expect(calls[3].instruction).toMatch(/Il piano\.\n\nManca il grafico\.[\s\S]*La metà che scrivi tu:\n- il grafico\n/);
   });
 
   it('risponde uno solo quando non c’è nulla da dividere', async () => {
@@ -220,15 +222,23 @@ describe('lavoro diviso', () => {
     }
   });
 
-  it('se uno dei due non risponde, fa tutto l’altro', async () => {
-    const helper = await run(mode, (p, r) => (p === 'openai' ? ['timeout'] : replies()(p, r)));
-    expect(helper.order).toEqual(FLOW);
-    expect(helper.calls[3].instruction).toContain('fai tutto tu:\n- il testo\n- i conti');
-    expect(helper.turn.notices).toEqual([expect.stringContaining('La parte di ChatGPT la fa Claude.')]);
-    const writer = await run(mode, (p, r) => (r === 'synthesis' && p === 'anthropic' ? ['timeout'] : replies()(p, r)));
-    expect(writer.order).toEqual([...FLOW, 'openai:synthesis']);
-    expect(writer.calls[4].instruction).toContain('- il testo');
-    expect(writer.turn.status).toBe('done');
+  it('lavorano davvero nello stesso momento', async () => {
+    const { events } = await run(mode, replies());
+    const parts = events.flatMap((e) => (e.type === 'step_start' && e.step.role === 'part' ? [e.step.id] : []));
+    const at = (type: string, id: string) => events.findIndex((e) => e.type === type && ('step' in e ? e.step.id : 'id' in e && e.id) === id);
+    expect(at('step_start', parts[1])).toBeLessThan(at('step_done', parts[0]));
+  });
+
+  it('se uno dei due non risponde, l’altro fa solo la metà che manca', async () => {
+    for (const lost of ['openai', 'anthropic'] as const) {
+      const able = lost === 'openai' ? 'anthropic' : 'openai';
+      const { order, calls, turn } = await run(mode, (p, r) => (r === 'part' && p === lost ? ['timeout'] : replies()(p, r)));
+      expect(order).toEqual([...FLOW, `${able}:part`]);
+      expect(calls[4].instruction).toContain(`La metà che scrivi tu:\n- ${lost === 'openai' ? 'i conti' : 'il testo'}\n`);
+      expect(turn.notices).toEqual([expect.stringMatching(/La parte di .* la fa /)]);
+      expect(finalStep(turn)?.text).toBe(`${able}:part\n\n${able}:part`);
+      expect(turn.status).toBe('done');
+    }
     const none = await run(mode, (p, r) => (r === 'split' ? replies()(p, r) : ['timeout']));
     expect(none.turn.status).toBe('error');
   });
@@ -242,6 +252,6 @@ describe('lavoro diviso', () => {
 
   it('lo sforzo alto serve a chi risolve e a chi scrive, non a chi organizza', async () => {
     const { calls } = await run({ ...mode, openaiEffort: 'max', anthropicEffort: 'high', openaiModel: 'gpt-6.3-astra', anthropicModel: 'claude-opus-5-6' }, replies());
-    expect(calls.map((c) => `${c.model}:${c.effort}`)).toEqual(['claude-sonnet-5-6:low', 'gpt-6.2-sol:low', 'gpt-6.3-astra:max', 'claude-opus-5-6:high']);
+    expect(calls.map((c) => `${c.model}:${c.effort}`)).toEqual(['claude-sonnet-5-6:low', 'gpt-6.2-sol:low', 'claude-opus-5-6:high', 'gpt-6.3-astra:max']);
   });
 });

@@ -9,7 +9,7 @@ const DIFF = `-const saluto = 'ciao';
 const OUTRO = (what: string, cloud: boolean) =>
   `**Questa è una demo:** non ho letto né modificato nessun file. ${what}\n\nPer lavorare davvero, collega ${cloud ? 'GitHub e i tuoi abbonamenti' : 'la chiave API'} dalle impostazioni e disattiva la modalità demo.`;
 
-const divided = (parti: object[]) => `<divisione>\n${JSON.stringify({ parti, prima: 'Claude' })}\n</divisione>`;
+const divided = (parti: object[]) => `<divisione>\n${JSON.stringify({ parti, prima: null })}\n</divisione>`;
 const PARTS = divided([
   { chi: 'Claude', cosa: 'Cambiare il saluto', file: ['esempio.js'] },
   { chi: 'Codex', cosa: 'Scrivere una prova automatica', file: ['prova.js'] },
@@ -51,15 +51,18 @@ export const demoAgent: Agent = async ({ config, granted, prompt, stage, signal,
       await show({ id: id(), status: 'running', kind: 'look', text: 'Legge esempio.js' }, config.provider === 'openai' ? 1000 : 1600);
       return await say(
         config.provider === 'openai'
-          ? 'Basta cambiare `esempio.js`: il testo non compare altrove.'
-          : 'Basta cambiare `esempio.js`. Attenzione: lo stesso testo potrebbe comparire in altri file.',
+          ? '## Dove fare attenzione\n\nIl testo compare solo in `esempio.js`, quindi non serve toccare altro.'
+          : 'Il saluto è scritto in `esempio.js`: basta cambiare quella riga.',
       );
     }
     if (stage === 'agree') {
       return await say('Mi va bene: le due parti sono separate e coprono tutta la richiesta.\n\nVERDETTO: CONCORDO');
     }
+    if (stage === 'work' && config.provider === 'openai' && prompt.includes('<piano>')) {
+      await show({ id: id(), status: 'running', kind: 'edit', files: [{ path: 'prova.js', kind: 'add' }] }, 2200);
+      return await say('Ho scritto `prova.js`: controlla che il saluto sia “buongiorno”.');
+    }
     if (stage === 'join') {
-      await show({ id: id(), status: 'running', kind: 'edit', files: [{ path: 'prova.js', kind: 'add' }] }, 1400);
       await show({ id: id(), status: 'running', kind: 'command', command: 'node prova.js', output: '' }, 1200, {
         output: 'Prova superata',
       } as Partial<CodeItem>);
@@ -79,7 +82,7 @@ export const demoAgent: Agent = async ({ config, granted, prompt, stage, signal,
         output: 'buongiorno',
       } as Partial<CodeItem>);
     }
-    if (stage === 'work' && prompt.includes('<piano>')) return await say('Ho cambiato il saluto in `esempio.js`. Ora tocca a te: manca la prova.');
+    if (stage === 'work' && prompt.includes('<piano>')) return await say('Ho cambiato il saluto in `esempio.js`.');
     await say(
       OUTRO(allowed ? 'Fuori dalla demo avrei cambiato il saluto e provato il programma.' : 'Senza permesso avrei solo descritto la modifica.', !!config.cloud),
     );

@@ -80,6 +80,8 @@ export interface Step {
   cost?: number;
   /** Il piano comune, oppure ciò che spetta a chi scrive la sua parte. */
   split?: Split;
+  /** Nessuno l'ha scritta da capo: è fatta delle due parti, una dopo l'altra. */
+  joined?: true;
   /** Solo per role = 'review' e 'agree'. */
   agrees?: boolean;
   /** La risposta ha raggiunto il limite di lunghezza. */

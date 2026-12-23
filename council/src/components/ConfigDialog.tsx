@@ -103,6 +103,7 @@ export function ConfigDialog({
             Claude per programmazione e scrittura, ChatGPT per calcoli, dati e strategia.
           </p>
         )}
+        {config.mode === 'split' && <p className="mt-2 text-sm text-muted">Nel lavoro diviso scrive la prima metà, con la risposta diretta.</p>}
       </Group>
     </Dialog>
   );

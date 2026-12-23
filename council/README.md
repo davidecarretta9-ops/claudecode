@@ -130,10 +130,10 @@ Un bot è un assistente che lavora in background e ti scrive per primo. Premi **
 **Insieme** funziona così:
 
 1. **Si accordano** su una soluzione e la dividono in due parti diverse. Lo fanno i due modelli leggeri, senza cercare sul web.
-2. **Uno fa la sua parte**, con al massimo 3 ricerche.
-3. **L'altro parte da lì**, fa la propria e ti scrive un messaggio solo.
+2. **Lavorano insieme:** ognuno fa la sua parte nello stesso momento, con al massimo 3 ricerche.
+3. **Uno unisce** le due parti in un messaggio solo, con un modello leggero e senza cercare ancora.
 
-Sotto il messaggio puoi aprire i passaggi: 4, di cui 2 molto brevi. Nessuno rifà o ricontrolla la parte dell'altro. A un saluto o a un promemoria risponde uno solo. Nei controlli automatici il piano lo fa uno solo, perché l'incarico è sempre lo stesso, e le due parti le fanno i modelli leggeri nello stesso momento: se nessuno dei due trova novità ci si ferma lì. Se uno dei due ha un problema temporaneo, la sua parte la fa l'altro e te lo dice.
+Sotto il messaggio puoi aprire i passaggi: 5, di cui 3 con un modello leggero. Nessuno rifà o ricontrolla la parte dell'altro. A un saluto o a un promemoria risponde uno solo. Nei controlli automatici il piano lo fa uno solo, perché l'incarico è sempre lo stesso, e le due parti le fanno i modelli leggeri: se nessuno dei due trova novità ci si ferma lì. Se uno dei due ha un problema temporaneo, la sua parte la fa l'altro e te lo dice.
 
 Da **Personalizza**, nella finestra del bot, scegli occhi, colore e ambiente della sua chat.
 
@@ -173,11 +173,13 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 
 1. **Uno prepara**, e lo scegli tu: scrive il prompt e propone una soluzione e come dividerla. Se l'abbonamento di uno dei due ha più margine, la parte più grande va a lui.
 2. **L'altro approva**, oppure cambia il piano una volta sola. È un passaggio breve, con un modello leggero e senza aprire i file. Nel cloud si salta, perché lì ogni passaggio è un avvio completo.
-3. **Il primo fa la sua metà.**
-4. **Il secondo parte da lì:** fa la sua metà e prova l'insieme una volta sola.
+3. **Lavorano insieme:** ognuno fa la sua metà nello stesso momento, sui suoi file.
+4. **Chi ha preparato il lavoro prova l'insieme** una volta sola, con poco sforzo e senza rileggere tutto.
+
+Se servono gli stessi file, o una metà ha bisogno dell'altra, lavorano a turno. A una domanda rispondono metà a testa, nello stesso momento.
 
 - **Nulla si fa due volte:** nessuno rifà o ricontrolla la metà dell'altro. Per questo conviene dare un'occhiata alle modifiche prima di usarle.
-- **Costi:** ogni lavoro chiede 4 interventi, di cui uno molto breve. Nel cloud 3. Se vuoi spendere il minimo scegli **Solo Claude Agent** o **Solo Codex**.
+- **Costi:** ogni lavoro chiede 5 interventi, di cui uno molto breve. Nel cloud 4. Se vuoi spendere il minimo scegli **Solo Claude Agent** o **Solo Codex**.
 - **Resoconto:** alla fine ricevi poche frasi. Il resto è nella **Tavola rotonda**: i messaggi che si sono scritti e, sotto ognuno, letture, modifiche e comandi.
 - **Chiede prima:** Codex non sa chiedere permessi mentre lavora, quindi te ne chiede uno solo, per tutta la sua parte. Se rifiuti, fa tutto Claude Agent.
 - **Se uno dei due si ferma**, ad esempio perché il credito è finito, l'altro completa la sua parte.
@@ -209,7 +211,7 @@ Scegli **Nel cloud**, il repository e il ramo da cui partire, poi scrivi la rich
 
 Da sapere:
 
-- Insieme funziona come sul computer: si dividono il lavoro e il secondo unisce tutto. Il lavoro passa dall'uno all'altro con rami temporanei che Council poi elimina.
+- Insieme funziona come sul computer: ognuno fa la sua metà nello stesso momento, poi uno unisce tutto. Il lavoro passa dall'uno all'altro con rami temporanei che Council poi elimina.
 - **Il computer deve restare acceso** con Council avviato: il lavoro è nel cloud, ma è Council che passa le parti dall'uno all'altro.
 - **Limiti:** valgono quelli dei tuoi abbonamenti. Claude accetta 30 avvii all'ora per ogni attività, e un lavoro insieme ne usa di solito 2 o 3.
 - **Modello e sforzo** si scelgono sui loro siti: per Claude nell'attività, per Codex su chatgpt.com/codex.
@@ -253,7 +255,7 @@ Per nascondere token e percentuali: **Impostazioni → Mostra tempo e token**. I
 
 Council lo fa già da solo:
 
-- **Meno passaggi:** in Chat e con i bot chi scrive la risposta fa la sua parte nello stesso intervento. In Code di norma lavorano a turno, così non serve un passaggio in più per unire.
+- **Unire costa poco:** in Chat le due metà sono già pronte e Council le mette una dopo l'altra, senza chiamare nessuno. Con i bot lo fa un modello leggero, in Code basta una prova finale con poco sforzo.
 - **Accordarsi sul piano**, in Chat e con i bot, tocca ai modelli leggeri: GPT-6 Luna e Claude Haiku 5.5, circa 20 volte più economici. Fanno anche le ricerche dei controlli automatici.
 - **Nulla si fa due volte:** dopo l'accordo ognuno fa la sua metà, senza controlli o correzioni dell'altro.
 - **Bot con un modello solo:** prova prima il modello leggero, e quello che hai scelto parte solo se serve.
@@ -282,11 +284,11 @@ Il browser non chiama mai i provider: lo fa il server. Così non ci sono problem
 | Fase | Lavoro diviso | Dibattito e sintesi | Avvocato del diavolo |
 |---|---|---|---|
 | 1. Inizio | Uno propone una soluzione e come dividerla, l'altro la approva o la cambia | Entrambi scrivono una proposta, in parallelo | Uno propone, l'altro prepara i criteri di verifica senza vedere la proposta |
-| 2. Lavoro | L'altro fa la sua parte | Ognuno critica la proposta dell'altro | Critica e correzione, finché il critico concorda (massimo 2 giri) |
-| 3. Sintesi | Il primo parte da lì, aggiunge la sua e scrive la risposta | Uno scrive la risposta finale | Chi ha proposto scrive la risposta finale |
+| 2. Lavoro | Ognuno scrive metà della risposta, in parallelo | Ognuno critica la proposta dell'altro | Critica e correzione, finché il critico concorda (massimo 2 giri) |
+| 3. Sintesi | Council mette le due metà una dopo l'altra | Uno scrive la risposta finale | Chi ha proposto scrive la risposta finale |
 | Chiamate | 4, di cui 2 molto brevi. Una per un saluto | 5 | da 4 a 8 |
 
-**Lavoro diviso** è la scelta di partenza. Lavorano sempre in due: uno solo risponde a un saluto o quando basta una frase. Nulla viene rifatto o ricontrollato: per una domanda delicata, dove vuoi un secondo parere, scegli **Dibattito e sintesi**, che consuma di più. Organizzare usa lo sforzo Basso: quello che scegli tu vale per chi risolve e per chi scrive.
+**Lavoro diviso** è la scelta di partenza. Lavorano sempre in due: uno solo risponde a un saluto o quando basta una frase. Nulla viene rifatto o ricontrollato: per una domanda delicata, dove vuoi un secondo parere, scegli **Dibattito e sintesi**, che consuma di più. Organizzare usa lo sforzo Basso: quello che scegli tu vale per chi scrive.
 
 **Tavola rotonda** mostra gli scambi come una chat: ChatGPT a sinistra, Claude a destra. Si chiude quando arriva la risposta; premila per rileggerla. In Code e con i bot funziona allo stesso modo.
 

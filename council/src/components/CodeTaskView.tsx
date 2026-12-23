@@ -218,7 +218,7 @@ const ABOUT: Record<CodeStep['kind'], string> = {
   split: 'aggiorna il piano',
   agree: 'valuta il piano',
   work: 'fa il lavoro',
-  join: 'unisce le due parti',
+  join: 'prova il risultato',
   answer: 'risponde',
   review: 'controlla',
   fix: 'rivede il lavoro',
@@ -232,7 +232,7 @@ const VERDICT: Partial<Record<CodeStep['kind'], [yes: string, no: string]>> = {
 const REPORTS = new Set<CodeStep['kind']>(['work', 'join', 'answer', 'fix']);
 
 /** Interventi che svolgono una parte del piano. */
-const DOES = new Set<CodeStep['kind']>(['work', 'join']);
+const DOES = new Set<CodeStep['kind']>(['plan', 'work', 'join']);
 
 /** Il lavoro a due, come una chat. Alla fine si chiude e resta il resoconto per l'utente. */
 function Together({ task, steps, onOpen }: { task: CodeTask; steps: CodeStep[]; onOpen: () => void }) {
@@ -259,7 +259,7 @@ function Together({ task, steps, onOpen }: { task: CodeTask; steps: CodeStep[]; 
   return (
     <>
       <Table status={status} elapsed={elapsed} running={running} auto={!report} onInspect={onOpen}>
-        {steps.map((s) => (
+        {steps.filter((s) => !s.joined).map((s) => (
           <Said key={s.id} step={s} items={itemsOf(s)} live={running} paused={!!task.ask} below={!!report && s === last} onOpen={onOpen} />
         ))}
       </Table>
@@ -303,7 +303,7 @@ function Said({
     <Message
       provider={s.provider}
       name={AGENT_NAME[s.provider]}
-      about={s.split && s.kind === 'work' ? 'fa la sua parte' : s.split && s.kind === 'join' ? 'fa la sua parte e completa il lavoro' : ABOUT[s.kind]}
+      about={s.split && (s.kind === 'work' || s.kind === 'plan') ? 'fa la sua parte' : s.split && s.kind === 'join' ? 'fa la sua parte e completa il lavoro' : ABOUT[s.kind]}
       at={running ? undefined : s.startedAt + (s.ms ?? 0)}
       live={live}
       typing={running && !text && !paused}

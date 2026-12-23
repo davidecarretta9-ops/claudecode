@@ -1,6 +1,6 @@
 import { AGENT_NAME, soloConfig, type CodeConfig, type CodeItem, type CodeStep } from '@/lib/code';
 import { lightEffort, lightModel, otherProvider, quickModel } from '@/lib/catalog';
-import { evenSplit, isShared, parseOpinion, partsOf, type Split } from '@/lib/split';
+import { covers, evenSplit, filesOf, isShared, parseOpinion, partsOf, turnOrder, type Split } from '@/lib/split';
 import type { AppError, Provider, Usage } from '@/lib/types';
 import type { Agent, StageCall } from './code-agents';
 import type { Brief } from './code-brief';
@@ -8,9 +8,6 @@ import * as prompts from './code-prompts';
 import { addUsage } from '@/lib/tokens';
 import { inside, recordStep } from './code-step';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
-
-/** La parte di chi aiuta a rispondere, se non è stata decisa. */
-const QUESTION = 'Cosa serve per rispondere bene, e dove è facile sbagliare';
 
 interface Deps {
   config: CodeConfig;
@@ -34,8 +31,9 @@ interface Outcome {
  * Claude Agent e Codex insieme. Nessuno rifà o ricontrolla il lavoro dell'altro.
  *
  *   accordo       chi ha preparato il prompt ha già proposto una soluzione: l'altro la approva o la cambia, una volta sola
- *   metà a testa  il primo fa la sua parte, il secondo parte da lì, fa la propria e prova l'insieme una volta
- *   una domanda   uno studia una parte, l'altro il resto e risponde
+ *   metà a testa  lavorano nello stesso momento, ognuno sui suoi file. Poi chi coordina prova l'insieme una volta
+ *   a turno       solo se servono gli stessi file: il secondo parte dal lavoro del primo e prova l'insieme
+ *   una domanda   ognuno risponde a una metà, nello stesso momento
  */
 export async function workTogether({ config, brief, signal, run, emit, ask }: Deps): Promise<void> {
   const writer = config.provider;
@@ -59,12 +57,12 @@ export async function workTogether({ config, brief, signal, run, emit, ask }: De
     kind: CodeStep['kind'],
     provider: Provider,
     instruction: string,
-    { tolerant = false, part }: { tolerant?: boolean; part?: Split } = {},
+    { tolerant = false, avoid, part, brisk = false }: { tolerant?: boolean; avoid?: string[]; part?: Split; brisk?: boolean } = {},
   ): Promise<Outcome | null> {
     const id = `p${++counter}`;
     const chosen = soloConfig(config, provider);
-    // Lo sforzo scelto serve a chi scrive il codice e la risposta: organizzare costa meno.
-    const light = WRITES.has(kind) || kind === 'answer' ? chosen : { ...chosen, effort: lightEffort(chosen.effort) };
+    // Lo sforzo scelto serve a chi scrive il codice e la risposta: organizzare e provare costano meno.
+    const light = !brisk && kind !== 'agree' ? chosen : { ...chosen, effort: lightEffort(chosen.effort) };
     // Chi approva il piano ha già tutto davanti: basta il modello più leggero, senza i ricordi della sessione.
     const fresh = kind === 'agree';
     const solo = fresh ? { ...light, model: quickModel(provider, chosen.model, chosen.effort) ?? lightModel(provider, chosen.model) } : light;
@@ -84,6 +82,7 @@ export async function workTogether({ config, brief, signal, run, emit, ask }: De
         prompt: instruction,
         stage: kind,
         signal: linked,
+        avoid,
         ...(fresh && { fresh }),
         ask: (question) => ask({ ...question, by: provider }),
         emit: record.emit,
@@ -127,17 +126,46 @@ export async function workTogether({ config, brief, signal, run, emit, ask }: De
   const describeParts = (split: Split, p: Provider) =>
     partsOf(split, p).map((x) => (x.files ? `${x.title}\n  ${x.files.join(', ')}` : x.title));
 
+  /** I due insieme, ognuno con il suo intervento. Se il lavoro si ferma si aspetta che abbiano smesso entrambi. */
+  async function both(run: (p: Provider) => Promise<Outcome | null>): Promise<[Outcome | null, Outcome | null]> {
+    const [a, b] = await Promise.allSettled([run(writer), run(partner)]);
+    if (a.status === 'rejected') throw a.reason;
+    if (b.status === 'rejected') throw b.reason;
+    return [a.value, b.value];
+  }
+  const lost = (who: Provider) =>
+    emit({ type: 'notice', text: `${lastError!.message} La parte di ${AGENT_NAME[who]} la completa ${AGENT_NAME[otherProvider(who)]}.` });
+  const handTo = (p: Provider, parts: Split['parts']): Split => ({ parts: parts.map((x) => ({ ...x, provider: p })) });
+
+  /** Una domanda: due metà già pronte per l'utente, messe una dopo l'altra senza farle riscrivere. */
+  async function reply(split: Split) {
+    const half = (p: Provider, s: Split, opens: boolean) => act('plan', p, prompts.half(requestFor(p), s, p, opens), { tolerant: true, part: s });
+    let [mine, theirs] = await both((p) => half(p, split, p === writer));
+    if (!mine && !theirs) throw new CouncilError(lastError!);
+    if (!mine) {
+      lost(writer);
+      mine = await half(partner, handTo(partner, partsOf(split, writer)), true);
+    } else if (!theirs) {
+      lost(partner);
+      theirs = await half(writer, handTo(writer, partsOf(split, partner)), false);
+    }
+    if (!mine || !theirs) throw new CouncilError(lastError!);
+    const id = `p${++counter}`;
+    const { model, effort } = soloConfig(config, writer);
+    emit({ type: 'step', step: { id, kind: 'answer', provider: writer, model, effort, status: 'done', startedAt: Date.now(), ms: 0, joined: true } });
+    emit({ type: 'item', item: { id: `${id}/1`, step: id, kind: 'text', status: 'done', text: `${mine.text.trim()}\n\n${theirs.text.trim()}` } });
+  }
+
+  const question = readOnly || brief.split?.parts.length === 0;
+  if (question && !brief.split?.ready) {
+    return reply(isShared(brief.split ?? null) ? brief.split! : evenSplit(writer, 'La risposta principale', 'I casi particolari e dove è facile sbagliare'));
+  }
   if (readOnly) {
-    const own = brief.split ? partsOf(brief.split, partner).map((p) => p.title) : [];
-    // Solo se chi prepara ha detto che basta una frase risponde uno solo.
-    const points = own.length || brief.split?.parts.length === 0 ? own : [QUESTION];
-    const opinion = points.length ? await act('plan', partner, prompts.opinion(requestFor(partner), points, writer), { tolerant: true }) : null;
-    if (points.length && !opinion) emit({ type: 'notice', text: `${lastError!.message} Manca il parere di ${AGENT_NAME[partner]}.` });
-    if (!(await act('answer', writer, prompts.answer(requestFor(writer), opinion?.text, partner, !!points.length)))) throw new CouncilError(lastError!);
+    if (!(await act('answer', writer, prompts.answer(requestFor(writer))))) throw new CouncilError(lastError!);
     return;
   }
 
-  /** Se tutto è finito a uno solo, o non si è capito, si divide comunque: prima la modifica, poi chi la completa. */
+  /** Se tutto è finito a uno solo, o non si è capito, si divide comunque: chi completa la modifica aspetta che ci sia. */
   const inTwo = (s?: Split): Split => {
     if (isShared(s ?? null)) return s!;
     const first = s?.parts[0]?.provider ?? writer;
@@ -145,14 +173,11 @@ export async function workTogether({ config, brief, signal, run, emit, ask }: De
   };
 
   /** Una domanda, oppure l'altro non ha il permesso di modificare i file. */
-  async function alone(plan = '', opinion?: string) {
-    if (!(await act('work', writer, prompts.work([requestFor(writer), plan].filter(Boolean).join('\n\n'), opinion)))) throw new CouncilError(lastError!);
+  async function alone(plan = '') {
+    if (!(await act('work', writer, prompts.work([requestFor(writer), plan].filter(Boolean).join('\n\n'))))) throw new CouncilError(lastError!);
   }
 
-  if (brief.split?.parts.length === 0) {
-    const opinion = brief.split.ready ? null : await act('plan', partner, prompts.opinion(requestFor(partner), [QUESTION], writer), { tolerant: true });
-    return alone('', opinion?.text);
-  }
+  if (question) return alone();
 
   let split = inTwo(brief.split);
   /** Cosa è cambiato rispetto al prompt preparato, dopo le osservazioni dell'altro. */
@@ -162,7 +187,7 @@ export async function workTogether({ config, brief, signal, run, emit, ask }: De
     const opinion = await act('agree', otherProvider(brief.by), prompts.agree(brief.prompt, split, brief.by), { tolerant: true });
     if (opinion && !opinion.agrees) {
       changed = opinion.text;
-      if (opinion.split) split = { ...opinion.split, first: opinion.split.first ?? split.first };
+      split = opinion.split ?? split;
     }
   }
 
@@ -171,19 +196,34 @@ export async function workTogether({ config, brief, signal, run, emit, ask }: De
     return alone(changed);
   }
 
-  const first = split.first ?? writer;
-  const second = otherProvider(first);
-  const close = (p: Provider, s: Split, summary?: string) =>
-    act('join', p, prompts.part(requestFor(p), changed, s, p, otherProvider(p), { closes: true, summary }), { tolerant: true, part: s });
-  /** Chi resta prende anche le parti dell'altro. */
+  const doPart = (p: Provider, turn: prompts.Turn, s = split, summary?: string) => {
+    const mine = filesOf(s, p);
+    // Se lavorano a turno un file può passare di mano.
+    const avoid = turn === 'together' ? filesOf(s, otherProvider(p)).filter((f) => !covers(mine, f)) : [];
+    const kind = turn === 'last' ? 'join' : 'work';
+    return act(kind, p, prompts.part(requestFor(p), changed, s, p, otherProvider(p), turn, summary), { tolerant: true, avoid, part: s });
+  };
+  /** Chi resta completa ciò che manca, prova e scrive il resoconto. */
   const takeOver = async (p: Provider, parts: Split['parts']) => {
-    const lost = otherProvider(p);
-    emit({ type: 'notice', text: `${lastError!.message} La parte di ${AGENT_NAME[lost]} la completa ${AGENT_NAME[p]}.` });
-    if (!(await mayWrite(p, describeParts(split, lost)))) throw new CouncilError(lastError!);
-    if (!(await close(p, { parts: parts.map((x) => ({ ...x, provider: p })) }))) throw new CouncilError(lastError!);
+    lost(otherProvider(p));
+    if (!(await mayWrite(p, describeParts(split, otherProvider(p))))) throw new CouncilError(lastError!);
+    if (!(await doPart(p, 'last', handTo(p, parts)))) throw new CouncilError(lastError!);
   };
 
-  const done = await act('work', first, prompts.part(requestFor(first), changed, split, first, second), { tolerant: true, part: split });
-  if (!done) return takeOver(second, split.parts);
-  if (!(await close(second, split, done.text))) await takeOver(first, partsOf(split, second));
+  const first = turnOrder(split, writer);
+  if (first) {
+    const second = otherProvider(first);
+    const done = await doPart(first, 'first');
+    if (!done) return takeOver(second, split.parts);
+    if (!(await doPart(second, 'last', split, done.text))) await takeOver(first, partsOf(split, second));
+    return;
+  }
+
+  const [mine, theirs] = await both((p) => doPart(p, 'together'));
+  if (!mine && !theirs) throw new CouncilError(lastError!);
+  if (!mine) return takeOver(partner, partsOf(split, writer));
+  if (!theirs) return takeOver(writer, partsOf(split, partner));
+  // Le due parti non sono mai state provate insieme: lo fa una volta sola chi ne conosce già metà, con poco sforzo.
+  const close = (p: Provider, other: string) => act('join', p, prompts.close(requestFor(p), otherProvider(p), other), { tolerant: true, brisk: true });
+  if (!(await close(writer, theirs.text)) && !(await close(partner, mine.text))) throw new CouncilError(lastError!);
 }

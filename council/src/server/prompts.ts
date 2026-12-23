@@ -94,12 +94,13 @@ const FORMAT = `Per la divisione usa questo blocco, scritto esattamente in quest
 
 const HOW = `Come dividere:
 - parti indipendenti e di peso simile, che insieme coprono tutta la domanda senza sovrapporsi;
-- se una parte dipende da una scelta comune (ipotesi, nomi, unità, struttura), decidila qui, così nessuno deve aspettare;
+- le due metà devono dire cose che stanno bene insieme: decidi qui la conclusione o la scelta principale e tutto ciò che serve a entrambi (ipotesi, nomi, numeri, unità);
+- mai una parte che per cominciare ha bisogno dell'altra;
 - anche se la domanda è piccola, dai a ognuno domande diverse: mai uno che risponde e l'altro che verifica, costerebbe il doppio;
 - affida ogni parte a chi la può fare meglio.`;
 
 export const split = (me: Provider, other: Provider) =>
-  task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}, l'altro modello è ${PROVIDER_NAME[other]}. Il lavoro si divide sempre: tutti e due dovete avere una parte vera. Prima trovate una soluzione comune, poi ognuno fa la sua metà: comincia ${PROVIDER_NAME[other]}, tu parti dal suo lavoro e scrivi la risposta. Proponi il piano all'altro, senza svolgerlo: in al massimo 4 righe, come interpreti la richiesta, quali vincoli contano e la soluzione che proponi. L'altro vede solo gli ultimi messaggi: se la richiesta riprende cose dette prima, riportale. ${MESSAGE}
+  task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}, l'altro modello è ${PROVIDER_NAME[other]}. Il lavoro si divide sempre: tutti e due dovete avere una parte vera. Prima trovate una soluzione comune, poi ognuno scrive la sua metà della risposta nello stesso momento, senza vedere quella dell'altro. L'utente leggerà le due metà una dopo l'altra, prima la tua: dentro ci va la risposta diretta alla domanda, nell'altra ciò che la completa. Proponi il piano all'altro, senza svolgerlo: in al massimo 4 righe, come interpreti la richiesta, quali vincoli contano e la soluzione che proponi. L'altro vede solo gli ultimi messaggi: se la richiesta riprende cose dette prima, riportale. ${MESSAGE}
 ${HOW}
 ${FORMAT}
 
@@ -120,28 +121,26 @@ ${task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}. ${PROVIDER_NAME[other
 - Solo se c'è un errore vero, manca qualcosa o le due parti si sovrappongono, scrivi in al massimo 2 righe cosa cambi, poi la divisione corretta. Vale la tua versione e si comincia subito.
 ${FORMAT}`)}`;
 
-export const part = (text: string, s: Split, who: Provider) =>
+/** Una metà della risposta, già pronta per l'utente. `opens` è quella che si legge per prima. */
+export const part = (text: string, s: Split, owner: Provider, opens: boolean) =>
   `${plan(text, s)}
 
-${task(`Fase 2, lavoro diviso. Avete deciso insieme il piano. Tu sei ${PROVIDER_NAME[who]}: fai solo la tua parte.
-${partsOf(s, who).map((p) => `- ${p.title}`).join('\n')}
-Nessuno la rifarà o la ricontrollerà, quindi consegnala giusta e completa. Scrivi appunti essenziali, non il testo finale: la risposta verrà scritta partendo da qui. Metti per intero solo il codice e i risultati. Rispetta le scelte comuni del piano; se ha un errore, dillo in una riga. Vai dritto al contenuto, senza introduzioni.`)}`;
-
-/**
- * Chi scrive la risposta ci mette dentro la propria parte: un intervento solo invece di due.
- * `owners` sono le parti ancora da fare, `ready` è quella già pronta.
- */
-export const finish = (text: string, s: Split, me: Provider, owners: Provider[], ready?: string) =>
-  `${plan(text, s)}
-
-${ready ? `${block('parte', ready)}\n\n` : ''}${task(`Fase 3, risposta finale. Tu sei ${PROVIDER_NAME[me]}. Vi siete divisi il lavoro: ${
-    ready ? 'sopra trovi la parte già pronta, resta da fare questa' : "l'altro modello non è riuscito a fare la sua parte, quindi fai tutto tu"
-  }:
-${owners.flatMap((o) => partsOf(s, o)).map((p) => `- ${p.title}`).join('\n')}
-Falla adesso e scrivi direttamente la risposta definitiva per l'utente, completa di tutto.${
-    ready ? ' La parte già pronta non va rifatta né ricontrollata: usala così com’è. Correggila solo se noti un errore evidente.' : ''
+${task(`Fase 2, lavoro diviso. Avete deciso insieme il piano. Ora scrivete la risposta nello stesso momento, metà a testa. La metà che scrivi tu:
+${partsOf(s, owner).map((p) => `- ${p.title}`).join('\n')}
+Fai solo questa: il resto lo sta scrivendo l'altro modello. L'utente leggerà le due metà una dopo l'altra, così come sono: nessuno le riscriverà.
+- ${
+    opens
+      ? 'La tua si legge per prima: comincia dalla risposta diretta, senza introduzioni e senza una conclusione finale.'
+      : "La tua si legge per seconda: comincia con un titolo breve (##) e vai al punto. Non ripetere la risposta principale, non salutare e non riassumere."
   }
-${ANSWER}`)}`;
+- Rispetta la soluzione del piano, così le due metà dicono la stessa cosa.
+- Non parlare del piano, dei modelli o della divisione del lavoro.
+- Sii breve: solo ciò che serve. Allunga solo se l'utente chiede dettagli, codice o un testo lungo.
+- Usa parole semplici, e tabelle o elenchi solo dove aiutano davvero.
+- Se resta un'incertezza importante, dilla in una frase.`)}`;
+
+/** Uno solo risponde a tutto, perché l'altro non è disponibile. */
+export const whole = () => task(`Rispondi tu a tutta la domanda dell'utente.\n${ANSWER}`);
 
 export type Material = { tag: 'proposta' | 'critica'; text: string };
 

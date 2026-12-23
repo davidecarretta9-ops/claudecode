@@ -258,8 +258,8 @@ describe('server', () => {
     await vi.waitFor(() => expect(code.liveTask(task.id)).toBeUndefined(), 25_000);
     const [saved] = db.listCodeTasks(session.id, code.liveTask);
     expect(saved).toMatchObject({ status: 'done', notices: [] });
-    expect(saved.steps!.map((s) => s.kind)).toEqual(['brief', 'agree', 'work', 'join']);
-    expect(saved.steps!.at(-1)).toMatchObject({ provider: 'openai', status: 'done' });
+    expect(saved.steps!.map((s) => s.kind)).toEqual(['brief', 'agree', 'work', 'work', 'join']);
+    expect(saved.steps!.at(-1)).toMatchObject({ provider: 'anthropic', status: 'done' });
     expect(saved.steps![0].split?.parts).toHaveLength(2);
     const swapped: CodeConfig = { ...config, provider: 'openai', model: 'gpt-6.2-sol', partner: { model: 'claude-sonnet-5-6', effort: 'low' } };
     expect(code.configureSession(session, { config: swapped }).config.provider).toBe('openai');

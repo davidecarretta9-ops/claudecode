@@ -55,7 +55,7 @@ describe('preparazione del prompt', () => {
     expect(brief.prompt).not.toContain('divisione');
     expect(task.items[0]).toMatchObject({ text: 'Il prompt.' });
     expect(task.steps![0].split).toEqual(brief.split);
-    expect((await play('ok', { ...both, access: 'read' })).call.prompt).toContain('Rispondete insieme: Claude Agent studia una parte');
+    expect((await play('ok', { ...both, access: 'read' })).call.prompt).toContain('Rispondete insieme, nello stesso momento');
   });
 
   it('se non riesce usa la richiesta originale, ma conta la spesa', async () => {

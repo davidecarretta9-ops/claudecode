@@ -195,11 +195,11 @@ ${titles(mine)}
 La parte di ${other}, che non devi fare:
 ${titles(theirs)}
 
-Fai solo la tua, con al massimo ${PART_SEARCHES} ricerche sul web. Non scrivere alla persona e non usare le sezioni del formato: scrivi a ${other}, dandogli del tu, cosa hai trovato in poche righe, con i link e ciò di cui non sei sicuro.${
+Fai solo la tua, con al massimo ${PART_SEARCHES} ricerche sul web. Non usare le sezioni del formato.${
   check
-    ? `
+    ? ` Scrivi a ${other}, dandogli del tu, cosa hai trovato in poche righe, con i link e ciò di cui non sei sicuro.
 Se nella tua parte non c'è nulla da segnalare e nulla da annotare, scrivi soltanto <nulla>motivo in una frase</nulla>. Non usarlo se una pagina non si apre, se hai un dubbio o se l'incarico chiede comunque un testo: in quei casi spiegalo.`
-    : ''
+    : ' Scrivi il testo già pronto per la persona, breve e con i link: verrà messo insieme a quello dell’altro senza rifarlo.'
 }`;
 
 export const joinTask = (task: string, own: string, theirs: string | null, missing: Part[], other: string) => `${task}
@@ -211,20 +211,6 @@ ${block('tua_parte', own)}
 ${theirs === null ? `${other} non è riuscito a fare la sua parte. Falla tu:\n${titles(missing)}` : block('altra_parte', theirs)}
 
 Tu e ${other} vi siete divisi il lavoro. ${MATERIAL}
-Unisci tutto in una risposta sola per la persona, nel formato previsto. ${
+Unisci tutto in una risposta sola per la persona, nel formato previsto, senza perdere informazioni e senza aggiungerne. ${
   theirs === null ? `Fai al massimo ${PART_SEARCHES} ricerche sul web, solo per la parte che manca.` : 'Le ricerche sono già state fatte: usa ciò che avete trovato e, se resta un dubbio importante, dillo.'
-} Non parlare della divisione del lavoro.`;
-
-/** Chi scrive la risposta ci mette dentro la propria parte. `todo` sono le parti ancora da fare, `ready` quella già pronta. */
-export const finishTask = (task: string, todo: Part[], ready: string | null, other: string) => `${task}
-
----
-
-${ready === null ? '' : `${block('parte_pronta', ready)}\n\n`}Tu e ${other} vi siete divisi il lavoro. ${
-  ready === null ? `${other} non è riuscito a fare la sua parte: fai tutto tu.` : `Sopra trovi la parte già pronta. ${MATERIAL}`
-}
-Resta da fare questo:
-${titles(todo)}
-Fallo adesso${ready === null ? '' : `, con al massimo ${PART_SEARCHES} ricerche sul web,`} e scrivi una risposta sola per la persona, nel formato previsto.${
-  ready === null ? '' : ' Non rifare la parte già pronta e non cercare di nuovo ciò che c’è già: correggila solo se contiene un errore evidente.'
 } Non parlare della divisione del lavoro.`;
