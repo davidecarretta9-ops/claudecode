@@ -31,3 +31,24 @@ export const subtractUsage = (a: Usage, b: Usage) => combine(a, b, -1);
 export const tokensOf = (u: Usage) => u.input + u.cacheRead + u.cacheWrite + u.output;
 
 export const usageOf = (table: TokenTable, provider: Provider) => Object.values(table[provider]).reduce(addUsage, NO_USE);
+
+/** Chi oggi ha lavorato meno, e di quanto. */
+export interface Behind {
+  provider: Provider;
+  /** L'altro ha usato almeno una volta e mezza i suoi token. */
+  far: boolean;
+}
+
+/** Null se sono quasi pari o se hanno appena cominciato: poche migliaia di token non dicono nulla. */
+export function behindOf(used: Record<Provider, number>): Behind | null {
+  const provider = used.openai < used.anthropic ? 'openai' : 'anthropic';
+  const [less, more] = [used.openai, used.anthropic].sort((a, b) => a - b);
+  if (more < 10_000 || more < less * 1.1) return null;
+  return { provider, far: more >= less * 1.5 };
+}
+
+/** Come dirlo a chi divide il lavoro. */
+export const shareRule = (behind: Behind | null | undefined, names: Record<Provider, string>) =>
+  behind
+    ? `Oggi ${names[behind.provider]} ha lavorato ${behind.far ? 'molto ' : ''}meno: per pareggiare, la sua parte deve essere ${behind.far ? 'circa il doppio dell’altra' : 'un po’ più grande'}.`
+    : 'Le due parti devono pesare uguale.';

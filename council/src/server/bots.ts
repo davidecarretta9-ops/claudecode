@@ -25,6 +25,7 @@ import { COMPANY_NAME, quickModel } from '@/lib/catalog';
 import type { ErrorCode, Provider, Usage } from '@/lib/types';
 import { botSystem, checkTask, introTask, PASS, reminderTask, replyTask, scoutTask, withFindings, wokeUp } from './bot-prompts';
 import { liveBotCaller, type BotCall, type BotCaller } from './bot-providers';
+import { behindToday } from './balance';
 import { answerTogether, type Voice } from './bot-together';
 import {
   countUnread,
@@ -348,7 +349,7 @@ async function work(
     const { signal } = job.abort;
     const full = async (task: string) =>
       bot.partner && kind !== 'intro'
-        ? await answerTogether({ bot, kind, routine: kind === 'check' && !opts.asked, history, task, parts, signal, speak, onStage: (doing) => (job.doing = doing) })
+        ? await answerTogether({ bot, kind, routine: kind === 'check' && !opts.asked, behind: demo ? null : behindToday(userId, plan), history, task, parts, signal, speak, onStage: (doing) => (job.doing = doing) })
         : { ...(await speak(undefined, bot.provider, [...history, { role: 'user', content: task, parts }], signal)), steps: [], notices: [] };
 
     /** Prima prova il modello più leggero: molti messaggi e quasi tutti i controlli finiscono qui. */

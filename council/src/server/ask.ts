@@ -3,6 +3,7 @@ import { ONLY_FILES, type Attachment } from '@/lib/attachments';
 import { finalStep } from '@/lib/turn';
 import { MAX_QUESTION } from '@/lib/validation';
 import type { ChatSummary, Provider, Turn } from '@/lib/types';
+import { behindToday } from './balance';
 import { getUser, listTurns } from './db';
 import { demoCaller } from './demo';
 import { materials } from './files';
@@ -91,6 +92,7 @@ export function ask(chat: ChatSummary, question: string, attachments: Attachment
     notices: [],
     createdAt: Date.now(),
   };
-  startRun(turn, history, parts.at(-1), demo ? call : metered({ userId, area: 'chat', ref: chat.id, plan }, call));
+  const counted = demo ? call : metered({ userId, area: 'chat', ref: chat.id, plan }, call);
+  startRun(turn, history, parts.at(-1), counted, demo ? null : behindToday(userId, plan));
   return turn;
 }

@@ -31,7 +31,7 @@ interface Outcome {
  * Claude Agent e Codex insieme. Nessuno rifà o ricontrolla il lavoro dell'altro.
  *
  *   accordo       chi ha preparato il prompt ha già proposto una soluzione: l'altro la approva o la cambia, una volta sola
- *   metà a testa  lavorano nello stesso momento, ognuno sui suoi file. Poi chi coordina prova l'insieme una volta
+ *   metà a testa  lavorano nello stesso momento, ognuno sui suoi file. Poi chi non ha preparato il lavoro prova l'insieme una volta
  *   a turno       solo se servono gli stessi file: il secondo parte dal lavoro del primo e prova l'insieme
  *   una domanda   ognuno risponde a una metà, nello stesso momento
  */
@@ -223,7 +223,10 @@ export async function workTogether({ config, brief, signal, run, emit, ask }: De
   if (!mine && !theirs) throw new CouncilError(lastError!);
   if (!mine) return takeOver(partner, partsOf(split, writer));
   if (!theirs) return takeOver(writer, partsOf(split, partner));
-  // Le due parti non sono mai state provate insieme: lo fa una volta sola chi ne conosce già metà, con poco sforzo.
+  // Le due parti non sono mai state provate insieme: lo fa una volta sola, con poco sforzo, chi non ha
+  // preparato il lavoro. Così nessuno dei due ha un passaggio pesante in più.
   const close = (p: Provider, other: string) => act('join', p, prompts.close(requestFor(p), otherProvider(p), other), { tolerant: true, brisk: true });
-  if (!(await close(writer, theirs.text)) && !(await close(partner, mine.text))) throw new CouncilError(lastError!);
+  const said = { [writer]: mine.text, [partner]: theirs.text } as Record<Provider, string>;
+  const closer = otherProvider(brief.by ?? partner);
+  if (!(await close(closer, said[otherProvider(closer)])) && !(await close(otherProvider(closer), said[closer]))) throw new CouncilError(lastError!);
 }

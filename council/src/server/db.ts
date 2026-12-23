@@ -571,6 +571,15 @@ export function addTokens(where: { userId: string; area: TokenArea; ref: string;
 
 const TOKEN_SUMS = 'SUM(input) AS input, SUM(cache_read) AS cache_read, SUM(cache_write) AS cache_write, SUM(output) AS output';
 
+/** Token usati oggi da ognuno dei due. */
+export function tokensToday(userId: string): Record<Provider, number> {
+  const use = { openai: 0, anthropic: 0 };
+  for (const r of all('SELECT provider, SUM(input + cache_read + cache_write + output) AS n FROM token_use WHERE user_id = ? AND day >= ? GROUP BY provider', userId, daysAgo(0))) {
+    use[r.provider as Provider] = Number(r.n);
+  }
+  return use;
+}
+
 /** `ref` è la conversazione aperta: di quella si dà il totale da quando è nata. */
 export function tokenReport(userId: string, ref: string | null): Pick<TokenReport, 'periods' | 'here'> {
   const since = (day: string) => {

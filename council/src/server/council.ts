@@ -2,6 +2,7 @@ import { ONLY_FILES } from '@/lib/attachments';
 import { estimateCost, lightEffort, lightModel, modelOf, PROVIDER_NAME, quickModel } from '@/lib/catalog';
 import { evenSplit, isShared, parseOpinion, parseSplit, partsOf, withoutSplit, type Split } from '@/lib/split';
 import { chooseWriter } from '@/lib/task';
+import type { Behind } from '@/lib/tokens';
 import { parseVerdict } from '@/lib/turn';
 import type { AppError, Provider, Step, StepRole, Turn, TurnEvent } from '@/lib/types';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
@@ -28,6 +29,8 @@ const SHORT = 400;
 const other = (p: Provider): Provider => (p === 'openai' ? 'anthropic' : 'openai');
 
 interface Deps {
+  /** Chi oggi ha lavorato meno, se c'è differenza. */
+  behind?: Behind | null;
   turn: Turn;
   history: Exchange[];
   /** Allegati della domanda. */
@@ -48,7 +51,7 @@ interface Deps {
  * Non conosce né database né rete: riceve `call` per parlare con i modelli ed `emit`
  * per raccontare cosa succede. Per questo si può provare senza chiavi API.
  */
-export async function deliberate({ turn, history, parts, call, emit, signal }: Deps): Promise<void> {
+export async function deliberate({ turn, history, parts, behind, call, emit, signal }: Deps): Promise<void> {
   const { config } = turn;
   const question = turn.question || ONLY_FILES;
   // Se un errore ferma la discussione, questo interrompe anche l'altro modello ancora al lavoro.
@@ -232,7 +235,7 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
    */
   async function divide(coordinator: Provider) {
     const helper = other(coordinator);
-    const draft = await speak(1, 'split', coordinator, prompts.split(coordinator, helper));
+    const draft = await speak(1, 'split', coordinator, prompts.split(coordinator, helper, behind));
     if (!draft) {
       emit({ type: 'notice', text: `${lastError!.message} Questa risposta si basa solo su ${PROVIDER_NAME[helper]}.` });
       if (await speak(3, 'synthesis', helper, prompts.whole(), { tolerant: true })) return;
@@ -304,7 +307,7 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
 
   const start = Date.now();
   try {
-    const writer = chooseWriter(config.writer, question);
+    const writer = chooseWriter(config.writer, question, behind);
     emit({ type: 'writer', writer });
     await { split: divide, debate, devil }[config.mode](writer.provider);
     emit({ type: 'end', status: 'done', ms: Date.now() - start });

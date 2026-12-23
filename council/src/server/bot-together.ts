@@ -1,3 +1,4 @@
+import type { Behind } from '@/lib/tokens';
 import { parseReply, soloBot, type Bot, type BotStep, type EntryKind, type Source } from '@/lib/bots';
 import { lightEffort, lightModel, otherProvider, PROVIDER_NAME, quickModel } from '@/lib/catalog';
 import { evenSplit, isShared, parseOpinion, parseSplit, partsOf, withoutSplit } from '@/lib/split';
@@ -18,6 +19,8 @@ export interface Voice {
 type Messages = BotCall['messages'];
 
 interface Deps {
+  /** Chi oggi ha lavorato meno, se c'è differenza. */
+  behind?: Behind | null;
   bot: Bot;
   kind: EntryKind;
   /** Un controllo partito da solo: le ricerche le fanno i modelli più leggeri. */
@@ -68,7 +71,7 @@ const isFatal = (e: AppError) => NEEDS_USER.has(e.code) && e.code !== 'too_long'
  * Nei controlli automatici l'incarico è sempre lo stesso, quindi il piano lo fa uno solo. Le due parti le fanno i modelli
  * leggeri: se nessuno trova novità ci si ferma lì, altrimenti il messaggio lo scrive il modello scelto.
  */
-export async function answerTogether({ bot, kind, routine, history, task, parts, signal, speak, onStage }: Deps): Promise<Outcome> {
+export async function answerTogether({ bot, kind, routine, behind, history, task, parts, signal, speak, onStage }: Deps): Promise<Outcome> {
   const writer = bot.provider;
   const partner = otherProvider(writer);
   const steps: BotStep[] = [];
@@ -107,8 +110,9 @@ export async function answerTogether({ bot, kind, routine, history, task, parts,
   // ---------- 1. Chi fa cosa
   onStage('Si dividono il lavoro');
   const quick = (p: Provider): Voice => ({ ...(lightest(p) ?? plannerOf(bot, p)), web: false });
-  const planner = quick(writer);
-  const planned = await attempt('split', writer, planner, ask(prompts.splitTask(task, PROVIDER_NAME[writer], PROVIDER_NAME[partner], check), enough));
+  // Organizza chi non scriverà la risposta: così ognuno dei due ha un passaggio in più.
+  const planner = quick(partner);
+  const planned = await attempt('split', partner, planner, ask(prompts.splitTask(task, PROVIDER_NAME[partner], PROVIDER_NAME[writer], check, behind), enough));
   if (!check && usable(planned) && !planned.truncated && SIMPLE.test(planned.text) && parseReply(planned.text).message)
     return { text: planned.text, truncated: false, sources: planned.sources, steps, notices, model: planner.model };
   // Se il piano non riesce o affida tutto a uno solo si divide comunque, senza un altro giro.
@@ -119,20 +123,20 @@ export async function answerTogether({ bot, kind, routine, history, task, parts,
   let idea = isShared(read) && usable(planned) ? withoutSplit(planned.text).replace(/<[^>]*>/g, '').trim() : '';
   const share = (p: Provider) => partsOf(split, p);
   const titles = (p: Provider) => share(p).map((x) => x.title).join('; ');
-  log('split', writer, planner, {
-    text: `${idea || 'Ci dividiamo il lavoro così.'}\n\n- Io: ${titles(writer)}\n- Tu: ${titles(partner)}`,
+  log('split', partner, planner, {
+    text: `${idea || 'Ci dividiamo il lavoro così.'}\n\n- Io: ${titles(partner)}\n- Tu: ${titles(writer)}`,
   });
   if (!routine) {
-    const voice = quick(partner);
-    const opinion = await attempt('agree', partner, voice, ask(prompts.agreeTask(task, idea, split.parts, PROVIDER_NAME[writer]), last(AGREE_HISTORY)));
+    const voice = quick(writer);
+    const opinion = await attempt('agree', writer, voice, ask(prompts.agreeTask(task, idea, split.parts, PROVIDER_NAME[partner]), last(AGREE_HISTORY)));
     if (usable(opinion)) {
       const own = parseOpinion(opinion.text);
       if (!own.agrees) {
         idea = [idea, own.text].filter(Boolean).join('\n');
         split = own.split ?? split;
       }
-      const changed = own.split ? `\n\n- Io: ${titles(partner)}\n- Tu: ${titles(writer)}` : '';
-      log('agree', partner, voice, { text: (own.text || 'Va bene così.') + changed, agrees: own.agrees });
+      const changed = own.split ? `\n\n- Io: ${titles(writer)}\n- Tu: ${titles(partner)}` : '';
+      log('agree', writer, voice, { text: (own.text || 'Va bene così.') + changed, agrees: own.agrees });
     }
   }
   const job = prompts.withIdea(task, idea);

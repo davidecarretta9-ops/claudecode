@@ -1,4 +1,5 @@
 import { PROVIDER_NAME } from './catalog';
+import type { Behind } from './tokens';
 import type { Provider, Turn, Writer } from './types';
 
 interface Kind {
@@ -8,8 +9,8 @@ interface Kind {
 }
 
 /**
- * Scelta automatica di chi scrive la risposta finale.
- * È una regola semplice basata sulle parole della domanda: per cambiarla basta
+ * Scelta automatica di chi scrive la risposta finale: chi oggi ha usato meno token.
+ * Se sono pari decide l'argomento. È una regola semplice basata sulle parole della domanda: per cambiarla basta
  * modificare questa tabella.
  */
 const KINDS: Kind[] = [
@@ -39,8 +40,9 @@ const KINDS: Kind[] = [
   },
 ];
 
-export function chooseWriter(choice: Writer, question: string): NonNullable<Turn['writer']> {
+export function chooseWriter(choice: Writer, question: string, behind?: Behind | null): NonNullable<Turn['writer']> {
   if (choice !== 'auto') return { provider: choice, reason: 'scelto da te' };
+  if (behind) return { provider: behind.provider, reason: 'oggi ha lavorato meno' };
 
   let best: { kind: Kind; score: number } | null = null;
   for (const kind of KINDS) {

@@ -467,16 +467,16 @@ it('insieme: si dividono il lavoro, ognuno fa la sua parte e uno le unisce', asy
   const bot = await make({ ...PAIR, model: 'claude-sonnet-5-6' });
   const flow = pair((who, stage) => (stage === 'split' ? divide() : stage === 'part' ? `trovato da ${who}, https://nodejs.org/part` : `${text('Ecco https://nodejs.org/part')}<memoria>nota</memoria>`));
   await wake(bot.id);
-  expect([flow[0], ...flow.slice(1, 3).sort(), ...flow.slice(3)]).toEqual(['claude:split', 'chatgpt:part', 'claude:part', 'claude:final']);
+  expect([flow[0], ...flow.slice(1, 3).sort(), ...flow.slice(3)]).toEqual(['chatgpt:split', 'chatgpt:part', 'claude:part', 'claude:final']);
   const e = lastOf(bot.id);
   expect(e).toMatchObject({ text: 'Ecco https://nodejs.org/part', status: 'done' });
   expect(e.steps!.map((s) => [s.kind, s.provider, s.model])).toEqual([
-    ['split', 'anthropic', 'claude-haiku-5-5'],
+    ['split', 'openai', 'gpt-6-luna'],
     ['part', 'anthropic', 'claude-haiku-5-5'],
     ['part', 'openai', 'gpt-6-luna'],
     ['final', 'anthropic', 'claude-sonnet-5-6'],
   ]);
-  expect(e.steps![0].text).toMatch(/Io: il sito ufficiale[\s\S]*Tu: le altre notizie/);
+  expect(e.steps![0].text).toMatch(/Io: le altre notizie[\s\S]*Tu: il sito ufficiale/);
   expect(e.sources.map((s) => s.url)).toEqual(['https://nodejs.org/part']);
   expect(get(bot.id).memory).toBe('nota');
   expect(e.usage!.input).toBe(4000);
@@ -491,8 +491,8 @@ it('insieme: si dividono il lavoro, ognuno fa la sua parte e uno le unisce', asy
   bots.say(user, get(bot.id), 'Quando esce?');
   await idle(bot.id);
   const reply = flow.slice(4);
-  expect([...reply.slice(0, 2), ...reply.slice(2, 4).sort(), ...reply.slice(4)]).toEqual(['claude:split', 'chatgpt:agree', 'chatgpt:part', 'claude:part', 'claude:final']);
-  expect(lastOf(bot.id).steps!.map((s) => s.model)).toEqual(['claude-haiku-5-5', 'gpt-6-luna', 'claude-sonnet-5-6', 'gpt-6-luna', 'claude-haiku-5-5']);
+  expect([...reply.slice(0, 2), ...reply.slice(2, 4).sort(), ...reply.slice(4)]).toEqual(['chatgpt:split', 'claude:agree', 'chatgpt:part', 'claude:part', 'claude:final']);
+  expect(lastOf(bot.id).steps!.map((s) => s.model)).toEqual(['gpt-6-luna', 'claude-haiku-5-5', 'claude-sonnet-5-6', 'gpt-6-luna', 'claude-haiku-5-5']);
   expect(seen.at(-1)!.body.tools).toBeUndefined();
 });
 
@@ -502,14 +502,14 @@ it('insieme: prima si accordano, e se l’altro cambia il piano vale la sua vers
   const flow = pair((_, stage) => (stage === 'split' ? `Partiamo dalle date.${divide()}` : stage === 'agree' ? `Meglio così.${other}` : text(stage)));
   bots.say(user, bot, 'Quando esce?');
   await idle(bot.id);
-  expect(flow.slice(0, 2)).toEqual(['claude:split', 'chatgpt:agree']);
+  expect(flow.slice(0, 2)).toEqual(['chatgpt:split', 'claude:agree']);
   expect(flow).toHaveLength(5);
   expect(seen[1].body.tools).toBeUndefined();
   const mine = seen.slice(2, 4).find((s) => s.body.messages)!;
   expect(JSON.stringify(mine.body.messages.at(-1))).toMatch(/Partiamo dalle date\.[\s\S]*Meglio così\.[\s\S]*- solo le date/);
   const { steps } = lastOf(bot.id);
   expect(steps![0].text).toMatch(/^Partiamo dalle date\./);
-  expect(steps![1]).toMatchObject({ kind: 'agree', agrees: false, text: 'Meglio così.\n\n- Io: le altre notizie\n- Tu: solo le date' });
+  expect(steps![1]).toMatchObject({ kind: 'agree', agrees: false, text: 'Meglio così.\n\n- Io: solo le date\n- Tu: le altre notizie' });
 });
 
 it('insieme: ci si ferma prima se nessuno dei due trova novità o se il messaggio è un saluto', async () => {
@@ -526,8 +526,8 @@ it('insieme: ci si ferma prima se nessuno dei due trova novità o se il messaggi
   flow = pair(() => `${text('Prego!')}<semplice/>`);
   bots.say(user, get(bot.id), 'grazie');
   await idle(bot.id);
-  expect(flow).toEqual(['claude:split']);
-  expect(lastOf(bot.id)).toMatchObject({ text: 'Prego!', model: 'claude-haiku-5-5' });
+  expect(flow).toEqual(['chatgpt:split']);
+  expect(lastOf(bot.id)).toMatchObject({ text: 'Prego!', model: 'gpt-6-luna' });
 });
 
 it('insieme: se uno dei due ha un problema la sua parte la fa l’altro, e lo dice', async () => {

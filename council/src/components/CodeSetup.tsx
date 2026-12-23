@@ -199,8 +199,8 @@ export function CodeSetup({
             options={(['openai', 'anthropic'] as const).map((p) => ({ id: p, label: AGENT_NAME[p] }))}
           />
           <p className="mt-2.5 text-[15px] text-muted">
-            {AGENT_NAME[c.provider]} prepara il lavoro e propone come dividerlo. Poi lavorano nello stesso momento,
-            metà a testa, e alla fine prova il risultato.
+            {AGENT_NAME[c.provider]} prepara il lavoro e propone come dividerlo, poi lavorano nello stesso momento.
+            Alla fine {AGENT_NAME[otherProvider(c.provider)]} prova il risultato. Chi oggi ha usato meno token prende la parte più grande.
           </p>
         </Group>
       )}

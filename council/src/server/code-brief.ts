@@ -1,6 +1,7 @@
 import { AGENT_NAME, soloConfig, type CodeConfig, type CodeStep } from '@/lib/code';
 import { lightEffort } from '@/lib/catalog';
 import { parseSplit, withoutSplit, type Split } from '@/lib/split';
+import type { Behind } from '@/lib/tokens';
 import type { AppError, Provider, Usage } from '@/lib/types';
 import type { Agent, StageCall } from './code-agents';
 import * as prompts from './code-prompts';
@@ -14,8 +15,8 @@ interface Deps {
   signal: AbortSignal;
   /** I lavori precedenti in breve, se chi prepara il prompt non li ricorda più. */
   history?: string;
-  /** Chi ha più margine nell'abbonamento, se si sa. */
-  roomier?: Provider | null;
+  /** Chi oggi ha lavorato meno, se c'è differenza. */
+  behind?: Behind | null;
   run: (call: StageCall) => ReturnType<Agent>;
   emit: StageCall['emit'];
   ask: StageCall['ask'];
@@ -37,7 +38,7 @@ export interface Brief {
  * la richiesta in un prompt completo. Se sono in due decide anche chi fa cosa. Usa la sua memoria, quindi capisce anche "fai lo stesso con l'altra".
  * Se non riesce per un problema passeggero si lavora con la richiesta originale.
  */
-export async function prepareBrief({ config, request, history, signal, roomier, run, emit, ask }: Deps): Promise<Brief> {
+export async function prepareBrief({ config, request, history, signal, behind, run, emit, ask }: Deps): Promise<Brief> {
   // Nel cloud Claude ha un numero massimo di avvii all'ora: se c'è, il prompt lo prepara Codex.
   const provider = config.cloud && config.partner ? 'openai' : config.provider;
   const solo = soloConfig({ ...config, access: 'read' }, provider);
@@ -61,7 +62,7 @@ export async function prepareBrief({ config, request, history, signal, roomier, 
 
   emit({ type: 'step', step });
   try {
-    await run({ config: { ...solo, effort }, prompt: prompts.brief(request, config, provider, roomier, history), stage: 'brief', signal, ask, emit: record.emit });
+    await run({ config: { ...solo, effort }, prompt: prompts.brief(request, config, provider, behind, history), stage: 'brief', signal, ask, emit: record.emit });
     signal.throwIfAborted();
     const last = record.result();
     const split = (config.partner && last && inside(config.folder, parseSplit(last.text))) || undefined;

@@ -66,7 +66,7 @@ const YES = 'Tutto bene.\n\nVERDETTO: CONCORDO';
 
 /** Risposte tranquille: ognuno fa il suo e il piano va bene. */
 const reply = (over: Partial<Record<CodeStep['kind'], Reply>> = {}) => (c: Call): Reply => over[c.kind] ?? (c.kind === 'agree' ? YES : `testo ${c.kind} ${c.provider}`);
-const FLOW = ['openai:agree', 'anthropic:work', 'openai:work', 'anthropic:join'];
+const FLOW = ['openai:agree', 'anthropic:work', 'openai:work', 'openai:join'];
 const IN_TURN = ['openai:agree', 'anthropic:work', 'openai:join'];
 const busy = (p: Provider) => new CouncilError(appError('no_credit', p));
 
@@ -80,7 +80,8 @@ describe('metà lavoro a testa', () => {
     expect(calls[1].prompt).toContain('nello stesso momento');
     expect(calls[1].avoid).toEqual(['./server/']);
     expect(calls[2].avoid).toEqual(['src/pagina.ts']);
-    expect(calls[3].prompt).toContain('testo work openai');
+    // Prova chi non ha preparato il lavoro: così nessuno ha un passaggio pesante in più.
+    expect(calls[3].prompt).toContain('testo work anthropic');
     expect(calls[3].prompt).toContain('non rileggere i file');
     expect(asks).toEqual([]);
     expect(task.notices).toEqual([]);
@@ -133,7 +134,7 @@ describe('metà lavoro a testa', () => {
   it('per accordarsi basta il modello più leggero, senza i ricordi della sessione', async () => {
     const config: CodeConfig = { ...CONFIG, partner: { model: 'gpt-6.2-sol', effort: 'medium' } };
     const { calls, task } = await play(reply(), { config, split: BOTH });
-    expect(calls.map((c) => [c.model, !!c.fresh])).toEqual([['gpt-6-luna', true], ['claude-opus-5-6', false], ['gpt-6.2-sol', false], ['claude-opus-5-6', false]]);
+    expect(calls.map((c) => [c.model, !!c.fresh])).toEqual([['gpt-6-luna', true], ['claude-opus-5-6', false], ['gpt-6.2-sol', false], ['gpt-6.2-sol', false]]);
     // Per la prova finale basta poco sforzo.
     expect(task.steps!.map((s) => s.effort)).toEqual(['low', 'high', 'medium', 'low']);
   });
@@ -161,8 +162,16 @@ describe('metà lavoro a testa', () => {
 
   it('nel cloud vale il piano di chi prepara, e ogni intervento riceve la richiesta intera', async () => {
     const { calls, flow } = await play(reply(), { split: BOTH, config: { ...CONFIG, cloud: { base: 'main' } } });
+    // Lì prepara sempre Codex, quindi prova Claude; qui la preparazione è di Claude.
     expect(flow).toEqual(FLOW.slice(1));
     expect(calls.every((c) => c.prompt.includes('Sistema il login'))).toBe(true);
+  });
+
+  it('se la prova finale non riesce la fa l’altro', async () => {
+    const { flow, error, calls } = await play((c) => (c.kind === 'join' && c.provider === 'openai' ? busy('openai') : reply()(c)), { split: BOTH });
+    expect(error).toBeUndefined();
+    expect(flow).toEqual([...FLOW, 'anthropic:join']);
+    expect(calls[4].prompt).toContain('testo work openai');
   });
 
   it('a una domanda rispondono insieme, a un saluto uno solo', async () => {
@@ -221,7 +230,7 @@ describe('metà lavoro a testa', () => {
   it('se uno dei due non finisce, l’altro completa solo ciò che manca', async () => {
     const half = await play((c) => (c.kind === 'work' && c.provider === 'openai' ? busy('openai') : reply()(c)), { split: BOTH });
     expect(half.error).toBeUndefined();
-    expect(half.flow).toEqual(FLOW);
+    expect(half.flow).toEqual([...FLOW.slice(0, 3), 'anthropic:join']);
     expect(half.calls[3].prompt).toContain('Fai solo la tua parte:\n- il server (file: ./server/)\n');
     expect(half.task.notices[0]).toMatch(/La parte di Codex la completa Claude Agent/);
 

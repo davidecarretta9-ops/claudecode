@@ -1,3 +1,4 @@
+import { shareRule, type Behind } from '@/lib/tokens';
 import { PROVIDER_NAME } from '@/lib/catalog';
 import { partsOf, type Split } from '@/lib/split';
 import type { Provider } from '@/lib/types';
@@ -93,15 +94,16 @@ const FORMAT = `Per la divisione usa questo blocco, scritto esattamente in quest
 - "cosa" la legge anche l'utente: una frase semplice, nella sua lingua.`;
 
 const HOW = `Come dividere:
-- parti indipendenti e di peso simile, che insieme coprono tutta la domanda senza sovrapporsi;
+- parti indipendenti, che insieme coprono tutta la domanda senza sovrapporsi;
 - le due metà devono dire cose che stanno bene insieme: decidi qui la conclusione o la scelta principale e tutto ciò che serve a entrambi (ipotesi, nomi, numeri, unità);
 - mai una parte che per cominciare ha bisogno dell'altra;
 - anche se la domanda è piccola, dai a ognuno domande diverse: mai uno che risponde e l'altro che verifica, costerebbe il doppio;
-- affida ogni parte a chi la può fare meglio.`;
+- a parità di peso, affida ogni parte a chi la può fare meglio.`;
 
-export const split = (me: Provider, other: Provider) =>
+export const split = (me: Provider, other: Provider, behind?: Behind | null) =>
   task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}, l'altro modello è ${PROVIDER_NAME[other]}. Il lavoro si divide sempre: tutti e due dovete avere una parte vera. Prima trovate una soluzione comune, poi ognuno scrive la sua metà della risposta nello stesso momento, senza vedere quella dell'altro. L'utente leggerà le due metà una dopo l'altra, prima la tua: dentro ci va la risposta diretta alla domanda, nell'altra ciò che la completa. Proponi il piano all'altro, senza svolgerlo: in al massimo 4 righe, come interpreti la richiesta, quali vincoli contano e la soluzione che proponi. L'altro vede solo gli ultimi messaggi: se la richiesta riprende cose dette prima, riportale. ${MESSAGE}
 ${HOW}
+- ${shareRule(behind, PROVIDER_NAME)}
 ${FORMAT}
 
 Unica eccezione: se non c'è nulla da dividere, cioè per un saluto, un ringraziamento o una risposta che sta in una frase, rispondi subito all'utente senza parlare del piano o dell'altro modello, e chiudi invece con:

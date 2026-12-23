@@ -171,10 +171,10 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 
 **Insieme** funziona così:
 
-1. **Uno prepara**, e lo scegli tu: scrive il prompt e propone una soluzione e come dividerla. Se l'abbonamento di uno dei due ha più margine, la parte più grande va a lui.
+1. **Uno prepara**, e lo scegli tu: scrive il prompt e propone una soluzione e come dividerla. Se oggi uno dei due ha usato meno token, la parte più grande va a lui.
 2. **L'altro approva**, oppure cambia il piano una volta sola. È un passaggio breve, con un modello leggero e senza aprire i file. Nel cloud si salta, perché lì ogni passaggio è un avvio completo.
 3. **Lavorano insieme:** ognuno fa la sua metà nello stesso momento, sui suoi file.
-4. **Chi ha preparato il lavoro prova l'insieme** una volta sola, con poco sforzo e senza rileggere tutto.
+4. **L'altro prova l'insieme** una volta sola, con poco sforzo e senza rileggere tutto.
 
 Se servono gli stessi file, o una metà ha bisogno dell'altra, lavorano a turno. A una domanda rispondono metà a testa, nello stesso momento.
 
@@ -256,6 +256,7 @@ Per nascondere token e percentuali: **Impostazioni → Mostra tempo e token**. I
 Council lo fa già da solo:
 
 - **Unire costa poco:** in Chat le due metà sono già pronte e Council le mette una dopo l'altra, senza chiamare nessuno. Con i bot lo fa un modello leggero, in Code basta una prova finale con poco sforzo.
+- **Lavoro in parti uguali:** chi oggi ha usato meno token prende la parte più grande e, in Chat, scrive la prima metà (con **Automatico**). Chi prepara il lavoro non fa anche la prova finale. Pareggiano nell'arco della giornata, non in ogni singola richiesta. Se il suo abbonamento è oltre l'85% le parti restano uguali.
 - **Accordarsi sul piano**, in Chat e con i bot, tocca ai modelli leggeri: GPT-6 Luna e Claude Haiku 5.5, circa 20 volte più economici. Fanno anche le ricerche dei controlli automatici.
 - **Nulla si fa due volte:** dopo l'accordo ognuno fa la sua metà, senza controlli o correzioni dell'altro.
 - **Bot con un modello solo:** prova prima il modello leggero, e quello che hai scelto parte solo se serve.
@@ -352,7 +353,7 @@ tests/
 - **Come ragionano e discutono:** `src/server/prompts.ts`.
 - **Istruzioni degli agenti e del prompt preparato:** `src/server/code-prompts.ts`.
 - **Istruzioni dei bot:** `src/server/bot-prompts.ts`. I modelli pronti sono in `src/components/BotDialog.tsx`.
-- **Regola della scelta automatica:** `src/lib/task.ts`.
+- **Regola della scelta automatica:** `src/lib/task.ts`. Come si pareggia il lavoro: `src/lib/tokens.ts`.
 - **Ambienti e colori tra cui scegliere:** `src/lib/look.ts`.
 - **Vetro e animazioni:** `src/app/globals.css`. Lo sfondo è in `src/components/Lights.tsx`.
 

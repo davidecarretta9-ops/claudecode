@@ -37,6 +37,7 @@ describe('scelta automatica di chi redige', () => {
     ['Quali sono le priorità della roadmap?', 'openai'],
     ['Perché il cielo è blu?', 'anthropic'],
   ])('%s', (q, p) => expect(chooseWriter('auto', q).provider).toBe(p));
+  it('prima di tutto pareggia il lavoro di oggi', () => expect(chooseWriter('auto', 'Trova il bug', { provider: 'openai', far: true }).provider).toBe('openai'));
   it('rispetta la scelta esplicita', () => expect(chooseWriter('openai', 'bug nel codice').provider).toBe('openai'));
 });
 

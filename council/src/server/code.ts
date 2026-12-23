@@ -16,8 +16,7 @@ import { go } from './code-prompts';
 import { demoAgent } from './code-demo';
 import { cloudKeys, finalText, inShort, openCloud, type Cloud, type CloudKeys } from './code-cloud';
 import { addUsage } from '@/lib/tokens';
-import { roomier } from '@/lib/limits';
-import { planUses } from './plan-limits';
+import { behindToday } from './balance';
 import { workTogether } from './code-together';
 import {
   deleteCodeSession,
@@ -266,11 +265,11 @@ function start(
         cloud = await openCloud({ sessionId: session.id, config, keys: keys.cloud, signal, emit, earlier: listCodeTasks(session.id, liveTask).filter((t) => t.id !== task.id) });
       }
       const request = [prompt || ONLY_FILES, files?.note].filter(Boolean).join('\n\n');
-      // Nel cloud ogni agente riparte da zero e Claude è quello che consegna meglio: il margine non sposta la scelta.
-      const spare = plan && config.partner && !config.cloud ? roomier(planUses()) : null;
+      // Il lavoro nel cloud non passa dal contatore dei token.
+      const behind = !demo && config.partner && !config.cloud ? behindToday(userId, plan) : null;
       const forgotten = demo || cloud ? [] : await dropCold(session.id);
       const history = forgotten.includes(config.provider) ? inShort(listCodeTasks(session.id, liveTask).filter((t) => t.id !== task.id)) : '';
-      const brief = await prepareBrief({ config, request, history, signal, roomier: spare, emit, ask, run: (call) => runAgent(call.config.provider, call) });
+      const brief = await prepareBrief({ config, request, history, signal, behind, emit, ask, run: (call) => runAgent(call.config.provider, call) });
       // Chi lavora comunica solo la propria spesa: si aggiunge quella del prompt.
       const { usage: spent } = brief;
       const relay: StageCall['emit'] = (ev) =>
