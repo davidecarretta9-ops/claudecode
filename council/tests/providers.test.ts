@@ -198,3 +198,17 @@ it('ai livelli più alti lascia più spazio alla risposta', async () => {
   await request('openai', { effort: 'none', model: 'gpt-6-luna' }).result;
   expect(seen[2].body).toMatchObject({ reasoning: { effort: 'none' }, max_output_tokens: 64_000 });
 });
+
+it('OpenAI distingue gli aggiornamenti di lavoro dal testo finale anche senza delta conclusivi', async () => {
+  handler = (_p, _b, res) => sse(res, [
+    { type: 'response.output_item.added', output_index: 0, item: { type: 'message', phase: 'commentary' } },
+    { type: 'response.output_text.delta', output_index: 0, delta: 'Sto verificando' },
+    { type: 'response.completed', response: { status: 'completed', output: [
+      { type: 'message', phase: 'commentary', content: [{ type: 'output_text', text: 'Sto verificando' }] },
+      { type: 'message', phase: 'final_answer', content: [{ type: 'output_text', text: '42' }] },
+    ] } },
+  ]);
+  const { result, chunks } = request('openai');
+  expect((await result).text).toBe('42');
+  expect(chunks).toEqual([]);
+});

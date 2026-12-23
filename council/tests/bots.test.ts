@@ -428,9 +428,13 @@ it('demo: funziona senza chiavi e senza costi, e non si mescola con i modelli ve
   expect(seen).toHaveLength(0);
   db.updateUser(user, { demo: false });
   says('<messaggio>vero</messaggio>');
-  await wake(id);
-  await idle(id);
-  expect(JSON.stringify(seen[0].body.messages)).not.toContain('modalità demo:');
+  await wake(id); // il promemoria demo scaduto rimane simulato
+  expect(seen).toHaveLength(0);
+  expect(get(id).reminders).toHaveLength(0);
+  expect(bots.entriesOf(id).at(-1)).toMatchObject({ kind: 'reminder', demo: true });
+  await wake(id); // il controllo reale in attesa può ora partire
+  expect(seen).toHaveLength(1);
+  expect(JSON.stringify(seen[0].body.messages)).not.toMatch(/modalità demo:|bere/);
 }, 10_000);
 
 // ---------- ChatGPT e Claude insieme ----------

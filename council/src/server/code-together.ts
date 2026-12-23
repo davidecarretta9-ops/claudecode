@@ -91,12 +91,12 @@ export async function workTogether({ config, request, guide, signal, run, emit, 
   const prompt = note ? `${request}\n\n${received(note)}` : request;
   if (!(await mayWrite())) {
     emit({ type: 'notice', text: `${AGENT_NAME[HAND]} non ha il permesso di modificare i file: fa tutto ${AGENT_NAME[BRAIN]}.` });
-    if (await act(kind, BRAIN, prompt)) return;
+    if (await act(kind, BRAIN, request)) return;
     throw new CouncilError(lastError!);
   }
   if (await act(kind, HAND, prompt)) return;
   emit({ type: 'notice', text: `${lastError!.message} Continua ${AGENT_NAME[BRAIN]}.` });
   // Codex può aver già modificato qualcosa.
-  const left = readOnly ? prompt : `${prompt}\n\n(${AGENT_NAME[HAND]} aveva cominciato questo lavoro ma si è fermato: guarda nei file cosa c’è già.)`;
+  const left = readOnly ? request : `${request}\n\n(${AGENT_NAME[HAND]} aveva cominciato questo lavoro ma si è fermato: guarda nei file cosa c’è già.)`;
   if (!(await act(kind, BRAIN, left))) throw new CouncilError(lastError!);
 }

@@ -147,15 +147,12 @@ const run = (sql: string, ...args: Arg[]) => db().prepare(sql).run(...args);
 
 /** Restituisce false se l'email è già registrata. Chi accede con Google o GitHub ha `passwordHash` vuoto. */
 export function createUser(id: string, email: string, passwordHash: string): boolean {
-  return (
-    run(
-      'INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(email) DO NOTHING',
-      id,
-      email,
-      passwordHash,
-      Date.now(),
-    ).changes === 1
-  );
+  const inserted = run(
+    'INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(email) DO NOTHING',
+    id, email, passwordHash, Date.now(),
+  ).changes === 1;
+  if (inserted) updateUser(id, { source: planOn() && isOwner(id) ? 'plan' : 'api' });
+  return inserted;
 }
 
 export function findCredentials(email: string): { id: string; passwordHash: string } | null {
@@ -184,6 +181,11 @@ export function getUser(id: string): User | null {
   const keys: Record<Provider, KeyInfo | null> = { openai: null, anthropic: null };
   for (const p of Object.keys(keys) as Provider[]) keys[p] = getKeyInfo(id, p);
   const plan = planOn() && isOwner(id);
+  // Nei vecchi database il metodo predefinito non era memorizzato. Se ci sono
+  // chiavi salvate e il piano è indisponibile, serve una scelta prima di spendere.
+  if (r.source == null && (plan || (!keys.openai && !keys.anthropic))) {
+    updateUser(id, { source: plan ? 'plan' : 'api' });
+  }
   return {
     email: String(r.email),
     demo: !!r.demo,
@@ -192,6 +194,7 @@ export function getUser(id: string): User | null {
     look: (r.look && parseLook(JSON.parse(String(r.look)))) || DEFAULT_LOOK,
     source: plan && r.source !== 'api' ? 'plan' : 'api',
     canPlan: plan,
+    apiConfirmationRequired: !plan && (r.source === 'plan' || (r.source == null && !!(keys.openai || keys.anthropic))),
     planElsewhere: planOn() && !plan,
     keys,
     hasPassword: r.password_hash !== '',
@@ -401,6 +404,27 @@ export function saveEntry(botId: string, entry: BotEntry, unread = false) {
     botId,
   );
 }
+/**
+ * Consegna e rimozione sono indivisibili. Se il processo si chiude prima del
+ * commit, lo scheduler ritrova il promemoria e lo riprende al prossimo avvio.
+ */
+export function deliverReminder(botId: string, entry: BotEntry, due: Bot['reminders']) {
+  const d = db();
+  const ids = new Set(due.map((r) => r.id));
+  d.exec('BEGIN IMMEDIATE');
+  try {
+    const found = findBot(botId);
+    if (found && found.bot.reminders.some((r) => ids.has(r.id))) {
+      saveEntry(botId, entry, true);
+      patchBot(botId, (b) => ({ reminders: b.reminders.filter((r) => !ids.has(r.id)) }));
+    } else deleteEntry(entry.id);
+    d.exec('COMMIT');
+  } catch (e) {
+    d.exec('ROLLBACK');
+    throw e;
+  }
+}
+
 /** Le ultime righe della chat, dalla più vecchia. */
 export function listEntries(botId: string, limit = 200): BotEntry[] {
   return all('SELECT data FROM bot_entries WHERE bot_id = ? ORDER BY seq DESC LIMIT ?', botId, limit)

@@ -7,7 +7,7 @@ import { codeEfforts, parseCodeConfig } from '@/lib/code';
 import { isSimple, needsGuide } from '@/lib/task';
 import { titleFrom } from '@/lib/turn';
 import { validateCredentials } from '@/lib/validation';
-import { recent } from '@/server/ask';
+import { chatHistory, HISTORY } from '@/server/history';
 import { checkPassword, decrypt, encrypt, hashPassword } from '@/server/crypto';
 import { keyFormatError } from '@/server/keys';
 
@@ -114,15 +114,22 @@ it('dice quanto consuma un modello rispetto a quello equilibrato', () => {
 
 it('manda ai modelli solo la parte recente di una conversazione', () => {
   const past = (n: number, size: number) => Array.from({ length: n }, (_, i) => ({ question: `${i}`, answer: 'x'.repeat(size) }));
-  expect(recent(past(4, 10))).toHaveLength(4);
-  expect(recent(past(300, 10))).toHaveLength(300);
-  // Quelle che restano arrivano intere.
-  expect(recent(past(20, 50_000)).map((p) => p.answer.length)).toEqual(Array(7).fill(50_000));
-  // L'ultima c'è sempre, anche se è lunghissima.
-  expect(recent(past(3, 500_000)).map((p) => p.question)).toEqual(['2']);
+  expect(chatHistory(past(4, 10))).toEqual({ past: past(4, 10), reduced: false });
+  expect(chatHistory(past(300, 10)).past).toHaveLength(300);
+  const old = past(20, 50_000);
+  for (const context of ['balanced', 'extended'] as const) {
+    const { past: selected, reduced } = chatHistory(old, context);
+    expect(reduced).toBe(true);
+    expect(selected.at(-1)?.question).toBe('19');
+    expect(selected.reduce((n, p) => n + p.question.length + p.answer.length, 0)).toBeLessThanOrEqual(HISTORY[context]);
+  }
+  expect(chatHistory(old, 'extended').past.slice(1)).toEqual(old.slice(-7));
+  const large = chatHistory(past(3, 500_000)).past;
+  expect(large.map((p) => p.question)).toEqual(['2']);
+  expect(large[0].answer).toContain('omesso');
 });
 
-it('una sessione nuova riprende i modelli scelti, con uno sforzo almeno medio', () => {
+it('una sessione nuova riprende i modelli e lo sforzo scelti', () => {
   const last = { ...DEFAULT_CONFIG, openaiModel: 'gpt-6.3-astra', openaiEffort: 'low', anthropicModel: 'claude-opus-5-6', anthropicEffort: 'max', mode: 'debate' } as const;
-  expect(startFrom(last)).toEqual({ ...last, openaiEffort: 'medium' });
+  expect(startFrom(last)).toEqual(last);
 });

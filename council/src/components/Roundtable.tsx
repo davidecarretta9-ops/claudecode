@@ -67,7 +67,9 @@ export function Roundtable({ turn, showMetrics, onInspect }: { turn: Turn; showM
   const phase = turn.steps.at(-1)?.phase ?? 1;
   const elapsed = formatDuration(turn.ms ?? now - turn.createdAt);
   const status = running
-    ? answering
+    ? turn.config.mode === 'direct'
+      ? `${PROVIDER_NAME[turn.config.writer === 'auto' ? 'openai' : turn.config.writer]} risponde`
+      : answering
       ? 'Conversazione conclusa, risposta in arrivo'
       : turn.config.mode !== 'split'
         ? STATUS[phase - 1]

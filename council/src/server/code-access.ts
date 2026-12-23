@@ -128,7 +128,9 @@ export async function pendingChanges(folder: string): Promise<string | null> {
   const diff = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--relative'];
   try {
     const saved = await git(['rev-parse', '--verify', '-q', 'HEAD'], [0, 1]);
-    const parts = [await git([...diff, ...(saved ? ['HEAD'] : []), '--', '.'])];
+    const parts = saved
+      ? [await git([...diff, 'HEAD', '--', '.'])]
+      : [await git([...diff, '--cached', '--', '.']), await git([...diff, '--', '.'])];
     const fresh = (await git(['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').filter(Boolean);
     for (const file of fresh.slice(0, MAX_NEW_FILES)) {
       parts.push(await git([...diff, '--no-index', '--', '/dev/null', file], [0, 1]));

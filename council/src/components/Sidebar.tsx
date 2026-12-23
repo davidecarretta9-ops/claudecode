@@ -1,8 +1,8 @@
 'use client';
 
 import { Palette, PanelLeftClose, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
-import { modelName } from '@/lib/catalog';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { chatTeam, modelName, modelOf } from '@/lib/catalog';
 import { dayGroup, shortDate } from '@/lib/format';
 import type { BotSummary } from '@/lib/bots';
 import { folderName, type CodeSessionSummary } from '@/lib/code';
@@ -147,10 +147,12 @@ export function Sidebar({
                   onRename={(t) => onRename(c.id, t)}
                   onDelete={() => onDelete(c)}
                 >
-                  <Mark provider="openai" size={12} working={runningIds.has(c.id)} />
-                  <span className="truncate">{short(modelName('openai', c.config.openaiModel))}</span>
-                  <Mark provider="anthropic" size={12} working={runningIds.has(c.id)} />
-                  <span className="truncate">{short(modelName('anthropic', c.config.anthropicModel))}</span>
+                  {chatTeam(c.config).map((provider) => (
+                    <Fragment key={provider}>
+                      <Mark provider={provider} size={12} working={runningIds.has(c.id)} />
+                      <span className="truncate">{short(modelName(provider, modelOf(c.config, provider).model))}</span>
+                    </Fragment>
+                  ))}
                   <span className="ml-auto whitespace-nowrap">{shortDate(c.updatedAt)}</span>
                 </Item>
               ))}

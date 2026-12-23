@@ -1,6 +1,15 @@
 # Council
 
-Fai una domanda: Claude decide come procedere, ChatGPT riceve le tue parole e la sua proposta, fa il lavoro e risponde. In più: bot che lavorano da soli e una modalità Code, con Claude Agent e Codex che lavorano, insieme o da soli, sui file del tuo computer o su un progetto GitHub.
+Puoi rivolgere la domanda a un solo modello oppure far collaborare ChatGPT e Claude. I bot lavorano anche in background. La modalità Code usa Claude Agent e Codex sui file del computer o su un progetto GitHub.
+
+**Per cominciare con consumi contenuti**, apri **Configura la sessione**, scegli **Risposta diretta**, seleziona il modello e imposta lo sforzo su **Medio** e la cronologia su **Bilanciata**. Se vedi **Demo**, disattivala nelle impostazioni per ottenere risposte reali. Con le API le richieste sono a pagamento.
+
+### Aggiornare un’installazione esistente
+
+1. Ferma il server. Fai una copia della cartella dei dati (di norma `data/`, oppure quella di `COUNCIL_DATA_DIR`) e del file `.env.local`. Conserva anche la chiave di cifratura `data/secret.key` o il valore di `COUNCIL_SECRET`.
+2. Estrai la nuova versione in una cartella separata. Ripristina la configurazione e riutilizza la stessa cartella dati. Per i percorsi relativi copia i dati nella posizione corrispondente. Mantieni attiva una sola istanza per database.
+3. Dalla nuova cartella `council` esegui `npm ci`, poi `npm run build` e infine `npm start`. Verifica che le chat precedenti siano presenti prima di rimuovere la vecchia installazione.
+4. Se l’abbonamento scelto è diventato indisponibile, Council sospende l’uso delle chiavi salvate. In **Impostazioni** puoi confermare esplicitamente le API a consumo. Anche alcuni account precedenti senza preferenza registrata richiedono conferma.
 
 ## Avvio in locale
 
@@ -12,10 +21,7 @@ npm install
 npm run dev
 ```
 
-Apri <http://localhost:3000>, crea un account e scegli:
-
-- **i tuoi abbonamenti** ChatGPT e Claude, per risposte vere comprese nel tuo piano;
-- **modalità demo**, per vedere il flusso con risposte simulate.
+Apri <http://localhost:3000> e crea un account. Collega l’abbonamento o la chiave API di almeno un modello. Puoi anche scegliere la **modalità demo** per vedere risposte simulate.
 
 Per l'uso quotidiano è più veloce la versione ottimizzata: `npm run build`, poi `npm start`.
 
@@ -38,7 +44,7 @@ Come funziona: Council avvia sul tuo computer i programmi ufficiali Claude Code 
 
 Da sapere:
 
-- **Limiti:** valgono quelli dei tuoi abbonamenti. Una domanda usa di solito 2 passaggi, uno breve di Claude e uno di ChatGPT; con **Dibattito** e **Avvocato del diavolo** fino a 8: il limite può arrivare prima che in una chat normale. Se lo raggiungi, Council te lo dice e non passa mai da solo alle chiavi API. Se sui siti di Claude o ChatGPT hai attivato l'uso extra a pagamento, oltre il limite paghi quello.
+- **Limiti.** Valgono quelli dei tuoi abbonamenti. Una risposta diretta richiede un solo intervento. Il dibattito di norma ne richiede cinque. I programmi ufficiali possono eseguire più operazioni interne per ogni intervento. Se hai attivato l’uso extra a pagamento sul sito del fornitore, il superamento della quota può comportare costi.
 - **ChatGPT** consegna ogni risposta tutta insieme, non parola per parola.
 - **Audio e video:** la voce non si può trascrivere, serve la chiave API di OpenAI. Di un video restano i fotogrammi.
 - **PDF:** Claude vede il documento intero, ChatGPT solo il testo.
@@ -55,7 +61,7 @@ Da **Impostazioni → Come usare ChatGPT e Claude** scegli **Chiavi API**. Si pa
 3. Incollale lì e premi **Verifica e collega**.
 4. Se eri in modalità demo, disattivala dalle impostazioni.
 
-ChatGPT Plus e Claude Pro **non** includono le API: serve un credito separato su entrambi i siti. Conviene impostare un limite di spesa mensile per ciascuno.
+ChatGPT Plus e Claude Pro **non** includono le API: serve credito sul sito di ogni fornitore che usi tramite API. Conviene impostare un limite di spesa mensile per ciascuno.
 
 ## Accesso con Google e GitHub
 
@@ -113,7 +119,7 @@ Con **+** accanto al campo di testo alleghi immagini, audio, video e file. Puoi 
 - Un clic su un allegato già inviato mostra ciò che i modelli hanno ricevuto.
 - **Per la voce di audio e video serve una chiave API di OpenAI**, che fa la trascrizione. Con gli abbonamenti non è disponibile. Costa circa 0,27 $ per un'ora (0,0045 $ al minuto). Senza, di un video restano solo i fotogrammi. I suoni e la musica non vengono descritti.
 - La registrazione completa non viene salvata: il browser ne ricava voce e fotogrammi e invia solo quelli. Se il browser non sa aprire un formato, te lo dice: MP3 e MP4 vanno quasi sempre bene.
-- In una sessione gli allegati restano disponibili anche per le domande successive, e ogni volta contano come testo in ingresso. Se diventano troppi, dei più vecchi resta solo il nome. I bot rivedono quelli degli ultimi 10 messaggi, non durante i controlli automatici.
+- In Chat, **Bilanciata** include automaticamente i file dell’ultimo scambio precedente, **Estesa** quelli degli ultimi due. All’interno della stessa chat puoi richiamare un file precedente indicando il nome completo, ad esempio `dati.csv`. A parità di nome viene richiamata la versione più recente. Restano validi i limiti complessivi degli allegati. I bot riprendono gli allegati dei messaggi più recenti solo nelle risposte alle tue domande.
 - In Code gli agenti ricevono una copia dei file in una cartella temporanea e possono metterli nel progetto. Dei video ricevono solo fotogrammi e trascrizione.
 - Gli allegati stanno in `data/files` e si eliminano insieme alla conversazione. Ogni account ha 5 GB.
 
@@ -202,7 +208,7 @@ Scegli **Nel cloud**, il repository e il ramo da cui partire, poi scrivi la rich
 
 Da sapere:
 
-- Insieme funziona come sul computer: Claude dice come procedere, Codex fa il lavoro. I rami temporanei li elimina Council.
+- Insieme funziona come sul computer: Claude dice come procedere, Codex fa il lavoro. Prima di eliminare un ramo temporaneo, Council verifica il nome generato e il commit. Se la consegna fallisce o il ramo cambia, controlla il riferimento indicato nell’avviso su GitHub.
 - **Il computer deve restare acceso** con Council avviato: il lavoro è nel cloud, ma è Council che passa le indicazioni dall'uno all'altro.
 - **Limiti:** valgono quelli dei tuoi abbonamenti. Claude accetta 30 avvii all'ora per ogni attività, e un lavoro insieme ne usa uno.
 - **Modello e sforzo** si scelgono sui loro siti: per Claude nell'attività, per Codex su chatgpt.com/codex.
@@ -246,22 +252,15 @@ Per nascondere token e percentuali: **Impostazioni → Mostra tempo e token**. I
 
 ### Consumare meno
 
-Council lo fa già da solo:
+- **Risposta diretta** invia la richiesta a ChatGPT oppure a Claude. Basta un solo accesso. Council conserva il livello di sforzo che scegli anche quando è Basso. Se la risposta richiede più ragionamento puoi alzarlo.
+- **Claude pensa, ChatGPT fa** salta il piano per saluti, brevi definizioni, traduzioni semplici e altre richieste immediate. Dopo un piano riuscito, la sessione prosegue con ChatGPT. Il pulsante sotto il campo di testo permette di richiamare o escludere Claude.
+- **Bilanciata** è la cronologia predefinita anche per le chat già salvate senza una preferenza. Invia fino a 48.000 caratteri dei messaggi passati, privilegiando gli scambi recenti e, quando c’è spazio, l’inizio della conversazione. Può omettere dettagli intermedi. La cronologia salvata rimane intera.
+- **Estesa** porta questo limite a 400.000 caratteri. Usala se il lavoro dipende da dettagli lontani, oppure riporta il vincolo essenziale nel messaggio. I limiti dei singoli modelli continuano a valere.
+- Il limite di cronologia si applica al testo passato. La domanda corrente, gli allegati, le istruzioni e gli scambi della discussione in corso si conteggiano separatamente. La lunghezza massima della risposta finale rimane invariata.
+- **Bot** usa fino a 48.000 caratteri di cronologia per le risposte e 12.000 per le attività automatiche. Un promemoria creato in demo resta simulato anche se nel frattempo disattivi la demo.
+- **Code nel cloud** riduce il contesto precedente quando occorre e segnala se la richiesta attuale supera lo spazio disponibile.
 
-- **Claude pensa, ChatGPT fa:** in Chat e in Code Claude decide solo alla prima richiesta della sessione, poi continua ChatGPT. Il pulsante sotto il campo di testo lo richiama, o lo salta anche la prima volta.
-- **Se non c'è nulla da decidere** (un saluto, “ok, procedi”, un promemoria, il controllo di un bot) Claude non viene chiamato.
-- **Nulla si fa due volte:** nessuno rifà o ricontrolla il lavoro. I modelli sono sempre quelli che scegli tu.
-- **Allegati:** si rimandano solo per poche domande. Se servono ancora, ricaricali.
-- **In Code** gli agenti riassumono da soli le sessioni lunghe.
-- **Chat e sessioni nuove** riprendono i modelli dell'ultima, con sforzo almeno Medio. La prima volta sono Sol e Sonnet.
-
-Council non abbassa lo sforzo e non accorcia le conversazioni: decidi tu quanto spendere. Puoi fare tre cose:
-
-1. **Usa i modelli grandi solo quando servono.** GPT-6.3 Astra consuma circa 4 volte Sol, Claude Opus 5.6 il doppio di Sonnet e Fable 5.2 circa 4 volte. Sono stime dai prezzi di listino.
-2. **Apri una chat o una sessione nuova** quando cambi argomento: a ogni domanda i modelli rileggono tutta la conversazione.
-3. **Abbassa lo sforzo** di Claude, se il suo consumo sale troppo.
-
-**Se vuoi più qualità** scegli GPT-6.3 Astra e Claude Opus 5.6, o metti lo sforzo su **Alto**. La scelta resta anche per le chat e le sessioni successive.
+Per confrontare i consumi effettivi controlla i token in ingresso e in uscita sotto i messaggi. Il risparmio dipende dal modello, dagli allegati, dalla cache e dal numero di passaggi.
 
 ## Come funziona
 
@@ -274,18 +273,18 @@ Browser ──► server Next.js ──► Codex e Claude Code, con i tuoi abbon
 
 Il browser non chiama mai i provider: lo fa il server. Così non ci sono problemi di CORS e le chiavi non finiscono nella pagina.
 
-| Fase | Claude pensa, ChatGPT fa | Dibattito e sintesi | Avvocato del diavolo |
-|---|---|---|---|
-| 1. Inizio | Claude decide come procedere | Rispondono entrambi, in parallelo | Uno risponde |
-| 2. Confronto | Nessuno | Ognuno legge la risposta dell'altro e dice cosa ne pensa | L'altro cerca cosa non va |
-| 3. Risposta | ChatGPT fa il lavoro e risponde | Uno scrive la risposta finale | Chi ha risposto scrive quella finale |
-| Chiamate | 2 alla prima domanda, poi una | 5 | 3 |
+| Modalità | Interventi abituali | Come funziona |
+|---|---:|---|
+| Risposta diretta | 1 | Risponde il modello scelto. |
+| Claude pensa, ChatGPT fa | 1 o 2 | Claude propone un piano quando serve e ChatGPT svolge il lavoro. |
+| Dibattito e sintesi | 5 | Entrambi rispondono e si confrontano, poi uno scrive la risposta finale. |
+| Avvocato del diavolo | 3 | Uno risponde, l’altro cerca errori e il primo scrive la risposta finale. |
 
-**Claude pensa, ChatGPT fa** è la scelta di partenza. Le tue parole arrivano a ChatGPT intatte. Nulla viene ricontrollato: per una domanda delicata, dove vuoi un secondo parere, scegli **Dibattito e sintesi**, che consuma di più, anche di Claude. Lì, e con **Avvocato del diavolo**, puoi scegliere chi scrive la risposta: di partenza è ChatGPT.
+Con entrambi i modelli collegati, la prima sessione propone **Claude pensa, ChatGPT fa**. Con un solo modello collegato propone **Risposta diretta**. Per le sessioni successive Council riprende la configurazione precedente quando è compatibile.
 
 ### Cosa aggiunge Council
 
-I modelli lavorano con le loro istruzioni, i loro strumenti e lo sforzo che scegli tu. Council fa solo passare i messaggi dall'uno all'altro, con queste frasi (sono tutte in `src/server/prompts.ts`):
+I modelli lavorano con le loro istruzioni, i loro strumenti e lo sforzo che scegli tu. In **Risposta diretta** il modello riceve solo la tua domanda. Negli altri casi Council fa solo passare i messaggi dall'uno all'altro, con queste frasi (sono tutte in `src/server/prompts.ts`):
 
 - **A Claude, dopo la tua domanda:** “Decidi come procedere: il lavoro lo fa ChatGPT.” In Code sul computer nemmeno questa: usa la sua modalità piano.
 - **A chi lavora, dopo la tua domanda:** “Claude propone di procedere così:” e il testo di Claude.
@@ -306,7 +305,7 @@ La discussione gira sul server: se chiudi la pagina continua, e quando torni la 
 
 **Se qualcosa va storto**
 
-- Un modello non risponde (timeout, troppe richieste, guasto): si prosegue con l'altro e un avviso lo dichiara.
+- In **Risposta diretta**, se il modello fallisce, Council mostra l’errore. Nelle modalità collaborative può intervenire l’altro modello con un avviso.
 - Problema che puoi risolvere solo tu (accesso, chiave, credito, modello non disponibile): la discussione si ferma subito, per non spendere altri token.
 
 ### Cartelle

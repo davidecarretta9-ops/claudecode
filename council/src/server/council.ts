@@ -158,7 +158,7 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
       if (note?.text.trim()) instruction = prompts.received(note.text.trim());
       else emit({ type: 'notice', text: `${note ? '' : `${lastError!.message} `}${PROVIDER_NAME[HAND]} lavora senza le indicazioni di ${PROVIDER_NAME[BRAIN]}.` });
     }
-    const reply = (p: Provider) => speak(3, 'synthesis', p, instruction, { tolerant: true });
+    const reply = (p: Provider) => speak(3, 'synthesis', p, p === BRAIN ? '' : instruction, { tolerant: true });
     if (await reply(HAND)) return;
     emit({ type: 'notice', text: `${lastError!.message} Risponde ${PROVIDER_NAME[BRAIN]}.` });
     if (!(await reply(BRAIN))) throw new CouncilError(lastError!);
@@ -188,7 +188,9 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
   try {
     // Le vecchie chat possono avere ancora la scelta automatica.
     const writer = config.writer === 'auto' ? HAND : config.writer;
-    await { split: guided, debate, devil }[config.mode](writer);
+    if (config.mode === 'direct') {
+      if (!(await speak(3, 'synthesis', writer, ''))) throw new CouncilError(lastError!);
+    } else await { split: guided, debate, devil }[config.mode](writer);
     emit({ type: 'end', status: 'done', ms: Date.now() - start });
   } catch (e) {
     const stopped = signal.aborted;

@@ -9,10 +9,10 @@ export const POST = authed<{ id: string }>(async (req, userId, { id }) => {
   if (!bot) throw new HttpError(404, 'Bot non trovato.');
   const { text, files } = await body(req);
   const message = typeof text === 'string' ? text.trim() : '';
+  if (message.length > MAX_MESSAGE) throw new HttpError(400, 'Il messaggio è troppo lungo.');
   await assertReady(userId, bot);
   const attachments = claim(userId, id, files, !!getUser(userId)?.demo);
   if (!message && !attachments.length) throw new HttpError(400, 'Scrivi un messaggio.');
-  if (message.length > MAX_MESSAGE) throw new HttpError(400, 'Il messaggio è troppo lungo.');
   say(userId, bot, message, attachments);
   return Response.json({ bot: summaryOf(bot), entries: entriesOf(id) });
 });

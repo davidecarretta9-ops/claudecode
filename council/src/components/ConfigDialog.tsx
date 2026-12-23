@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { consumption, effortsFor, fitEffort, HAND, MODELS, MODES, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
+import { chatTeam, consumption, effortsFor, fitEffort, HAND, MODELS, MODES, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
 import type { Effort, Provider, SessionConfig, User } from '@/lib/types';
 import { MissingNotice } from './Access';
 import { EffortSelect, Group, Option, Segmented } from './form';
@@ -25,6 +25,7 @@ export function ConfigDialog({
   const [config, setConfig] = useState(initial);
   const set = (patch: Partial<SessionConfig>) => setConfig((c) => ({ ...c, ...patch }));
   const plan = user.source === 'plan';
+  const team = chatTeam(config);
 
   return (
     <Dialog
@@ -43,38 +44,8 @@ export function ConfigDialog({
       }
     >
       {editing && <p className="mb-4 text-muted">Le modifiche valgono dalla prossima domanda.</p>}
-      <MissingNotice user={user} className="mb-4" />
-
-      <div className="grid gap-x-8 gap-y-7 md:grid-cols-2">
-        <ProviderColumn
-          provider="openai"
-          prices={!plan}
-          model={config.openaiModel}
-          effort={config.openaiEffort}
-          onModel={(openaiModel) =>
-            set({ openaiModel, openaiEffort: fitEffort(effortsFor('openai', openaiModel), config.openaiEffort) })
-          }
-          onEffort={(openaiEffort) => set({ openaiEffort })}
-        />
-        <ProviderColumn
-          provider="anthropic"
-          prices={!plan}
-          model={config.anthropicModel}
-          effort={config.anthropicEffort}
-          onModel={(anthropicModel) =>
-            set({ anthropicModel, anthropicEffort: fitEffort(effortsFor('anthropic', anthropicModel), config.anthropicEffort) })
-          }
-          onEffort={(anthropicEffort) => set({ anthropicEffort })}
-        />
-      </div>
-      <p className="mt-3 text-sm text-faint">
-        {plan
-          ? 'I modelli più potenti e gli sforzi più alti ragionano meglio, ma sono più lenti e consumano prima il limite dei tuoi abbonamenti.'
-          : 'Prezzi indicativi per milione di token, in ingresso e in uscita. Uno sforzo più alto migliora il ragionamento ma aumenta tempi e costi.'}
-      </p>
-
-      <Group title="Come collaborano" className="mt-7">
-        <div className="grid gap-2 md:grid-cols-3">
+      <Group title="Come rispondono" className="mb-5">
+        <div className="grid gap-2 md:grid-cols-2">
           {MODES.map((m) => (
             <Option
               key={m.id}
@@ -89,7 +60,7 @@ export function ConfigDialog({
       </Group>
 
       {config.mode !== 'split' && (
-        <Group title="Chi scrive la risposta finale" className="mt-7">
+        <Group title={config.mode === 'direct' ? 'Chi risponde' : 'Chi scrive la risposta finale'} className="mb-5">
           <Segmented
             value={config.writer === 'auto' ? HAND : config.writer}
             onChange={(w) => set({ writer: w as Provider })}
@@ -97,6 +68,49 @@ export function ConfigDialog({
           />
         </Group>
       )}
+      <MissingNotice team={team} user={user} className="mb-4" />
+
+      <div className={team.length === 2 ? 'grid gap-x-8 gap-y-7 md:grid-cols-2' : ''}>
+        {team.includes('openai') && <ProviderColumn
+          provider="openai"
+          prices={!plan}
+          model={config.openaiModel}
+          effort={config.openaiEffort}
+          onModel={(openaiModel) =>
+            set({ openaiModel, openaiEffort: fitEffort(effortsFor('openai', openaiModel), config.openaiEffort) })
+          }
+          onEffort={(openaiEffort) => set({ openaiEffort })}
+        />}
+        {team.includes('anthropic') && <ProviderColumn
+          provider="anthropic"
+          prices={!plan}
+          model={config.anthropicModel}
+          effort={config.anthropicEffort}
+          onModel={(anthropicModel) =>
+            set({ anthropicModel, anthropicEffort: fitEffort(effortsFor('anthropic', anthropicModel), config.anthropicEffort) })
+          }
+          onEffort={(anthropicEffort) => set({ anthropicEffort })}
+        />}
+      </div>
+      <p className="mt-3 text-sm text-faint">
+        {plan
+          ? 'I modelli più potenti e gli sforzi più alti ragionano meglio, ma sono più lenti e consumano prima il limite dei tuoi abbonamenti.'
+          : 'Prezzi indicativi per milione di token, in ingresso e in uscita. Uno sforzo più alto migliora il ragionamento ma aumenta tempi e costi.'}
+      </p>
+
+      <Group title="Cronologia della chat" className="mt-6">
+        <Segmented
+          value={config.context ?? 'balanced'}
+          onChange={(value) => set({ context: value === 'extended' ? 'extended' : 'balanced' })}
+          options={[{ id: 'balanced', label: 'Bilanciata' }, { id: 'extended', label: 'Estesa' }]}
+        />
+        <p className="mt-2 text-sm text-muted">
+          {config.context === 'extended'
+            ? 'Fino a 400.000 caratteri dei messaggi precedenti. Utile per rileggere lavori lunghi. Consuma più token.'
+            : 'Fino a 48.000 caratteri dei messaggi precedenti, con priorità alle ultime risposte e alla richiesta iniziale.'}
+          {' '}La domanda attuale e la lunghezza della risposta restano invariate.
+        </p>
+      </Group>
     </Dialog>
   );
 }

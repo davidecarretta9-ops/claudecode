@@ -18,6 +18,7 @@ export function useMissing(user: User, team: Provider[] = PROVIDERS): { missing:
   const onPlan = !user.demo && user.source === 'plan';
   const { value } = plan.use(onPlan);
   if (user.demo) return { missing: [], known: true };
+  if (user.apiConfirmationRequired) return { missing: team, known: true };
   if (onPlan) return { missing: value ? team.filter((p) => value[p] !== 'ready') : [], known: !!value };
   return { missing: team.filter((p) => !user.keys[p]), known: true };
 }
@@ -26,6 +27,7 @@ export function useMissing(user: User, team: Provider[] = PROVIDERS): { missing:
 export function MissingNotice({ user, team, className }: { user: User; team?: Provider[]; className?: string }) {
   const { missing } = useMissing(user, team);
   if (!missing.length) return null;
+  if (user.apiConfirmationRequired) return <p className={className}>Conferma l’uso delle API a consumo nelle impostazioni.</p>;
   const names = (of: Record<Provider, string>) => missing.map((p) => of[p]).join(' e ');
   const both = missing.length > 1;
   return (
@@ -53,6 +55,12 @@ export function Access({ user, onUser, wide }: { user: User; onUser: (u: User) =
   const cards = wide ? 'grid items-start gap-4 md:grid-cols-2' : 'space-y-3';
   return (
     <div className="space-y-4">
+      {user.apiConfirmationRequired && (
+        <div className="space-y-3 rounded-2xl bg-fill-strong p-4" role="status">
+          <p>Le chiamate a pagamento sono sospese. Se confermi, la chat, i bot automatici e Code in locale potranno usare le chiavi API salvate e il relativo credito.</p>
+          <Button onClick={() => void choose('api')}>Conferma l’uso delle API a consumo</Button>
+        </div>
+      )}
       {user.canPlan && (
         <Segmented
           label="Come usare i modelli"

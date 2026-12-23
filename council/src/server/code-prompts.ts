@@ -42,7 +42,7 @@ Fallo anche se non sei riuscito a finire: in quel caso spiega nella risposta cos
 
 export const codexDelivery = (branch: string) =>
   `Quando hai finito, salva le modifiche in un commit e pubblicale su GitHub nel ramo ${branch}: git push origin HEAD:refs/heads/${branch}
-Se il push non è permesso, pubblica con il tuo collegamento a GitHub, anche con una richiesta di modifica in bozza: è l’unico caso in cui puoi aprirne una.
+Se il push non è permesso, usa il tuo collegamento a GitHub solo per pubblicare sullo stesso ramo concordato. Se non riesci, segnalalo.
 Chiudi la risposta con una riga che contiene solo:
 - RAMO: nome del ramo che hai pubblicato
 - RAMO: nessuna modifica, se non c’era nulla da cambiare

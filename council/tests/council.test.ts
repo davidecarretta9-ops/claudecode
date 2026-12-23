@@ -194,3 +194,17 @@ describe('Claude pensa, ChatGPT fa', () => {
     expect((await run(mode, () => ['timeout'])).turn.status).toBe('error');
   });
 });
+
+describe('risposta diretta', () => {
+  it.each(['openai', 'anthropic'] as const)('usa solo %s senza far riscrivere il testo', async (writer) => {
+    const { calls, turn } = await run({ mode: 'direct', writer });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ provider: writer, role: 'synthesis', instruction: '', question: turn.question });
+    expect(finalStep(turn)?.provider).toBe(writer);
+  });
+  it('un errore non coinvolge un secondo provider', async () => {
+    const { calls, turn } = await run({ mode: 'direct', writer: 'anthropic' }, () => ['timeout']);
+    expect(calls).toHaveLength(1);
+    expect(turn.status).toBe('error');
+  });
+});

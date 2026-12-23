@@ -6,7 +6,7 @@ import type { Effort, Provider, Usage } from '@/lib/types';
 import { RefusalError } from './errors';
 import type { Part } from './files';
 import { claudeCounter } from './meter';
-import { anthropicUsage, claudeContent, claudeEffort, guarded, isDeep, openAIContent, openAIUsage, stepTimeout } from './providers';
+import { anthropicUsage, finalOpenAIText, claudeContent, claudeEffort, guarded, isDeep, openAIContent, openAIUsage, stepTimeout } from './providers';
 
 export interface BotCall {
   /** Fase del lavoro a due. Serve solo alla demo. */
@@ -105,7 +105,7 @@ async function callOpenAI(apiKey: string, req: BotCall, signal: AbortSignal): Pr
         const truncated = ev.response.incomplete_details?.reason === 'max_output_tokens';
         if (refusal || (ev.type === 'response.incomplete' && !truncated)) throw new RefusalError(refusal);
         return {
-          text,
+          text: finalOpenAIText(ev.response.output, text),
           truncated,
           usage: openAIUsage(ev.response.usage),
           paidSearches: ev.response.tool_usage?.web_search?.num_requests ?? searches,

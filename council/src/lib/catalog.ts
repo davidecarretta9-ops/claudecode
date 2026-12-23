@@ -137,16 +137,14 @@ export function fitEffort<E extends CodeEffort>(efforts: E[], effort: CodeEffort
 export const BRAIN: Provider = 'anthropic';
 export const HAND: Provider = 'openai';
 
-/** Una sessione nuova riprende le scelte dell'ultima, ma con uno sforzo basso i modelli rendono molto meno: si parte almeno da Medio. */
-export const startEffort = <E extends CodeEffort>(e: E): E | 'medium' => (e === 'none' || e === 'low' ? 'medium' : e);
+export function chatTeam(c: SessionConfig): Provider[] {
+  return c.mode === 'direct' ? [c.writer === 'auto' ? HAND : c.writer] : PROVIDERS;
+}
 
 const balanced = (p: Provider) => MODELS[p].find((m) => m.balanced)!;
 
-export const startFrom = (c: SessionConfig): SessionConfig => ({
-  ...c,
-  openaiEffort: startEffort(c.openaiEffort),
-  anthropicEffort: startEffort(c.anthropicEffort),
-});
+/** La scelta di sforzo vale anche nella prossima sessione. */
+export const startFrom = (c: SessionConfig): SessionConfig => ({ ...c });
 
 /** Quanto consuma un modello rispetto a quello equilibrato, in base al prezzo: gli abbonamenti non danno un numero esatto. */
 export function consumption({ price }: ModelInfo, provider: Provider): string {
@@ -155,6 +153,11 @@ export function consumption({ price }: ModelInfo, provider: Provider): string {
 }
 
 export const MODES: { id: Mode; label: string; hint: string }[] = [
+  {
+    id: 'direct',
+    label: 'Risposta diretta',
+    hint: 'Una sola chiamata a ChatGPT o Claude. Scegli tu chi risponde.',
+  },
   {
     id: 'split',
     label: 'Claude pensa, ChatGPT fa',
@@ -216,6 +219,7 @@ export function parseConfig(raw: unknown): SessionConfig | null {
   if (!effort(c.anthropicEffort, 'anthropic', c.anthropicModel)) return null;
   const mode = MODES.find((m) => m.id === c.mode)?.id;
   if (!mode) return null;
+  if (c.context !== undefined && c.context !== 'balanced' && c.context !== 'extended') return null;
   if (c.writer !== 'openai' && c.writer !== 'anthropic' && c.writer !== 'auto') return null;
   return {
     openaiModel: c.openaiModel,
@@ -224,5 +228,6 @@ export function parseConfig(raw: unknown): SessionConfig | null {
     anthropicEffort: c.anthropicEffort,
     mode,
     writer: c.writer,
+    ...(c.context && { context: c.context }),
   };
 }

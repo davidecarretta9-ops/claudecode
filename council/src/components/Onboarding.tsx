@@ -12,6 +12,7 @@ export function Onboarding({ user, onUser }: { user: User; onUser: (u: User) => 
   const [busy, setBusy] = useState(false);
   const { missing, known } = useMissing(user);
 
+  const available = known && missing.length < 2;
   async function finish(demo: boolean) {
     setBusy(true);
     try {
@@ -26,11 +27,11 @@ export function Onboarding({ user, onUser }: { user: User; onUser: (u: User) => 
     <main className="mx-auto min-h-dvh max-w-3xl px-5 py-10 sm:py-20">
       <Lights mood="idle" />
       <Logo size={44} animate />
-      <h1 className="mt-6 text-[2.2rem] leading-tight font-semibold tracking-[-0.03em]">Collega i due modelli</h1>
+      <h1 className="mt-6 text-[2.2rem] leading-tight font-semibold tracking-[-0.03em]">Collega uno o due modelli</h1>
       <p className="mt-3 max-w-prose text-lg text-muted">
         {user.source === 'plan'
-          ? 'Council fa lavorare insieme ChatGPT e Claude con i tuoi abbonamenti. Serve un accesso per ciascuno, una volta sola.'
-          : 'Council fa lavorare insieme ChatGPT e Claude, quindi serve una chiave API per ciascuno.'}
+          ? 'Con un abbonamento puoi usare Risposta diretta. Collegali entrambi per far collaborare ChatGPT e Claude.'
+          : 'Con una chiave API puoi usare Risposta diretta. Aggiungile entrambe per far collaborare ChatGPT e Claude.'}
       </p>
 
       <div className="mt-9">
@@ -38,7 +39,7 @@ export function Onboarding({ user, onUser }: { user: User; onUser: (u: User) => 
       </div>
 
       <div className="mt-8 flex flex-wrap items-center gap-3">
-        <Button variant="primary" disabled={busy || !known || missing.length > 0} onClick={() => finish(false)}>
+        <Button variant="primary" disabled={busy || !available} onClick={() => finish(false)}>
           Inizia
         </Button>
         <Button disabled={busy} onClick={() => finish(true)}>

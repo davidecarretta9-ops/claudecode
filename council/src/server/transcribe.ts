@@ -3,6 +3,7 @@ import { VOICE_PRICE, VOICE_RATE } from '@/lib/attachments';
 import { getUser } from './db';
 import { toAppError } from './errors';
 import { HttpError } from './http';
+import { CONFIRM_API } from '@/lib/plan';
 import { loadKey } from './keys';
 
 const DEMO_TEXT = 'Esempio di trascrizione: in modalità demo l’audio non viene ascoltato.';
@@ -16,6 +17,7 @@ export async function transcribe(userId: string, wav: Buffer, signal: AbortSigna
   if (user?.demo) return { text: DEMO_TEXT, cost: 0 };
   // I programmi degli abbonamenti non ascoltano l'audio. Una chiave salvata non si usa di nascosto.
   if (user?.source === 'plan') throw new HttpError(409, 'Con gli abbonamenti Council non può trascrivere l’audio: serve una chiave API di OpenAI.');
+  if (user?.apiConfirmationRequired) throw new HttpError(409, CONFIRM_API);
   const apiKey = loadKey(userId, 'openai');
   if (!apiKey) throw new HttpError(409, 'Per capire l’audio serve la chiave API di OpenAI. Aggiungila dalle impostazioni.');
   try {

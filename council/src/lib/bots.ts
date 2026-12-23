@@ -47,6 +47,7 @@ export const soloBot = (b: BotConfig, provider: Provider): { model: string; effo
 export const botTeam = (b: BotConfig): Provider[] => (b.partner ? [b.provider, otherProvider(b.provider)] : [b.provider]);
 
 export interface Reminder {
+  demo?: boolean;
   id: string;
   at: number;
   text: string;

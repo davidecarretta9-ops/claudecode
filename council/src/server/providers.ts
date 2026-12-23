@@ -92,6 +92,17 @@ export const claudeContent = (text: string, parts?: Part[]): string | Anthropic.
 /** Le parole dell'utente, seguite dal messaggio dell'altro modello se c'è. */
 export const asked = (req: Pick<CallRequest, 'question' | 'instruction'>) => [req.question, req.instruction].filter(Boolean).join('\n\n');
 
+// Un aggiornamento sul lavoro non è la risposta finale. Alcuni flussi
+// consegnano il testo completo solo nell'evento conclusivo.
+export function finalOpenAIText(output: OpenAI.Responses.ResponseOutputItem[] | undefined, streamed: string) {
+  const messages = output?.filter((item) => item.type === 'message') ?? [];
+  if (!messages.length) return streamed;
+  const answers = messages.filter((m) => m.phase === 'final_answer');
+  const visible = answers.length ? answers : messages.filter((m) => m.phase !== 'commentary');
+  if (!visible.length) return '';
+  return visible.flatMap((m) => m.content.filter((part) => part.type === 'output_text').map((part) => part.text)).join('\n') || streamed;
+}
+
 async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal): Promise<CallResult> {
   const client = new OpenAI({ apiKey, timeout: stepTimeout(req.effort) });
   const stream = await client.responses.create(
@@ -115,9 +126,14 @@ async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal)
 
   let text = '';
   let refusal = '';
+  const commentary = new Set<number>();
   for await (const ev of stream) {
     switch (ev.type) {
+      case 'response.output_item.added':
+        if (ev.item.type === 'message' && ev.item.phase === 'commentary') commentary.add(ev.output_index);
+        break;
       case 'response.output_text.delta':
+        if (commentary.has(ev.output_index)) break;
         text += ev.delta;
         req.onText(ev.delta);
         break;
@@ -128,7 +144,7 @@ async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal)
       case 'response.incomplete': {
         const truncated = ev.response.incomplete_details?.reason === 'max_output_tokens';
         if (refusal || (ev.type === 'response.incomplete' && !truncated)) throw new RefusalError(refusal);
-        return { text, truncated, usage: openAIUsage(ev.response.usage) };
+        return { text: finalOpenAIText(ev.response.output, text), truncated, usage: openAIUsage(ev.response.usage) };
       }
       case 'response.failed':
         throw new OpenAI.APIError(undefined, ev.response.error ?? undefined, undefined, undefined);
@@ -212,11 +228,12 @@ export async function guarded<T extends { text: string }>(
 }
 
 /** Modelli reali, con le chiavi dell'utente. */
-export function liveCaller(keys: Record<Provider, string>): Caller {
-  return (req) =>
-    guarded(req, req.signal, (signal) =>
-      (req.provider === 'openai' ? callOpenAI : callAnthropic)(keys[req.provider], req, signal),
-    );
+export function liveCaller(keys: Partial<Record<Provider, string>>): Caller {
+  return (req) => guarded(req, req.signal, (signal) => {
+    const key = keys[req.provider];
+    if (!key) throw new CouncilError({ code: 'missing_key', provider: req.provider, message: 'Chiave API mancante.' });
+    return (req.provider === 'openai' ? callOpenAI : callAnthropic)(key, req, signal);
+  });
 }
 
 /**

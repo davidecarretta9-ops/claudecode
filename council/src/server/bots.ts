@@ -31,6 +31,7 @@ import {
   countUnread,
   deleteBot,
   deleteEntry,
+  deliverReminder,
   dueBots,
   findBot,
   getUser,
@@ -42,8 +43,10 @@ import {
 } from './db';
 import { demoBotCaller } from './bot-demo';
 import { NEEDS_USER, toAppError } from './errors';
+import { excerpt, HISTORY } from './history';
 import { materials, removeFilesOf } from './files';
 import { HttpError } from './http';
+import { CONFIRM_API } from '@/lib/plan';
 import { loadKey } from './keys';
 import { metered } from './meter';
 import { planBotCaller } from './plan-callers';
@@ -70,8 +73,8 @@ const MAX_RETRIES = 2;
 /** Problemi passeggeri: un controllo programmato vale la pena di ripeterlo poco dopo. */
 const TRANSIENT: ReadonlySet<ErrorCode> = new Set(['network', 'timeout', 'overloaded', 'rate_limit']);
 
-/** I modelli ricevono la chat com'è. Il tetto serve solo a non superare ciò che possono leggere. */
-const HISTORY_CHARS = 400_000;
+/** Controlli e promemoria hanno già l'incarico e gli appunti aggiornati. */
+const AUTOMATIC_HISTORY = 12_000;
 /** Gli allegati si rimandano ai modelli solo mentre se ne parla: a ogni controllo sarebbe una spesa inutile. */
 const FILE_MESSAGES = 4;
 
@@ -188,6 +191,7 @@ export async function retryLast(userId: string, bot: Bot) {
   await assertReady(userId, bot);
   const last = entriesOf(bot.id).at(-1);
   const failed = last?.status === 'error' || last?.status === 'stopped';
+  if (last && !!last.demo !== !!getUser(userId)?.demo) throw new HttpError(409, 'La modalità è cambiata. Invia un nuovo messaggio.');
   if (live.has(bot.id) || !failed || last.kind === 'reminder' || last.kind === 'user') {
     throw new HttpError(409, 'Non c’è nulla da riprovare.');
   }
@@ -200,6 +204,7 @@ export async function retryLast(userId: string, bot: Bot) {
 export async function assertReady(userId: string, bot: BotConfig | Bot): Promise<void> {
   const user = getUser(userId);
   if (user?.demo) return;
+  if (user?.apiConfirmationRequired) throw new HttpError(409, CONFIRM_API);
   if (user?.source === 'plan') return assertPlan(botTeam(bot));
   const missing = botTeam(bot).find((p) => !loadKey(userId, p));
   if (missing) {
@@ -218,17 +223,22 @@ function answerPending(id: string) {
 }
 
 /** La chat così come la vede il modello. Gli esempi della demo non finiscono nel contesto di quelli veri. */
-function historyFor(entries: BotEntry[], demo: boolean, timezone: string) {
+function historyFor(entries: BotEntry[], demo: boolean, timezone: string, budget: number) {
   const messages: { role: 'user' | 'assistant'; content: string; files?: Attachment[] }[] = [];
   let size = 0;
   for (const e of entries.toReversed()) {
     if (e.status !== 'done' || e.quiet || !(e.text || e.attachments) || !!e.demo !== demo) continue;
-    size += e.text.length;
-    if (size > HISTORY_CHARS) break;
-    if (e.kind === 'user') messages.unshift({ role: 'user', content: e.text || ONLY_FILES, files: e.attachments });
+    const wake = e.kind === 'user' || e.kind === 'reply' ? '' : wokeUp(e.createdAt, timezone);
+    const room = budget - size - wake.length;
+    if (room <= 0) break;
+    // Anche una risposta molto lunga deve lasciare spazio alla domanda che l'ha generata.
+    const limit = e.kind === 'reply' ? room - Math.min(2000, Math.floor(room / 2)) : room;
+    const content = excerpt(e.text || ONLY_FILES, limit);
+    size += content.length + wake.length;
+    if (e.kind === 'user') messages.unshift({ role: 'user', content, files: e.attachments });
     else {
-      messages.unshift({ role: 'assistant', content: e.text });
-      if (e.kind !== 'reply') messages.unshift({ role: 'user', content: wokeUp(e.createdAt, timezone) });
+      messages.unshift({ role: 'assistant', content });
+      if (wake) messages.unshift({ role: 'user', content: wake });
     }
   }
   while (messages[0]?.role === 'assistant') messages.shift();
@@ -249,9 +259,12 @@ async function work(
 ): Promise<void> {
   const found = findBot(id);
   if (!found || live.has(id)) return;
-  const { bot, userId } = found;
+  const { userId } = found;
+  const delivered = new Set(opts.due?.map((r) => r.id));
+  // Escludili dal testo dei promemoria futuri, ma lasciali su disco fino alla consegna.
   const user = getUser(userId);
-  const demo = !!user?.demo;
+  const demo = kind === 'reminder' ? !!opts.due?.[0]?.demo || !!user?.demo : !!user?.demo;
+  const bot = { ...found.bot, reminders: found.bot.reminders.filter((r) => !delivered.has(r.id) && !!r.demo === demo) };
   /** Con gli abbonamenti non c'è un costo a consumo: il limite di spesa non serve. */
   const plan = !demo && user?.source === 'plan';
   const paid = !demo && !plan;
@@ -279,7 +292,9 @@ async function work(
   /** Chiude il lavoro. `unread` fa comparire il pallino accanto al bot. */
   const close = (patch: Partial<BotEntry>, unread: boolean) => {
     live.delete(id);
-    saveEntry(id, { ...job.entry, ...patch, ms: Date.now() - startedAt }, unread);
+    const completed = { ...job.entry, ...patch, ms: Date.now() - startedAt };
+    if (kind === 'reminder') deliverReminder(id, completed, opts.due ?? []);
+    else saveEntry(id, completed, unread);
   };
 
   // Si aggiorna a ogni intervento concluso: se il lavoro si ferma a metà, quelli già fatti sono stati pagati.
@@ -288,7 +303,10 @@ async function work(
   const pay = (b: Bot, now: number) => ({ spent: spentNow(b, now) + cost, spentMonth: monthOf(now, b.timezone) });
 
   try {
-    const pending = before.slice(before.findLastIndex((e) => e.kind !== 'user') + 1);
+    if (paid && user?.apiConfirmationRequired) throw new NotReady('missing_key', CONFIRM_API);
+    const pendingStart = before.findLastIndex((e) => e.kind !== 'user') + 1;
+    const pending = before.slice(pendingStart).filter((e) => !!e.demo === demo);
+    if (kind === 'reply' && !pending.length) throw new NotReady('stopped', 'Modalità cambiata. Invia di nuovo il messaggio.');
     const message = pending.map((e) => e.text).filter(Boolean).join('\n\n') || ONLY_FILES;
     const sent = kind === 'reply' ? pending.flatMap((e) => e.attachments ?? []) : [];
     const task =
@@ -336,9 +354,10 @@ async function work(
     };
 
     const past = historyFor(
-      kind === 'reply' ? before.slice(0, before.length - pending.length) : before,
+      kind === 'reply' ? before.slice(0, pendingStart) : before,
       demo,
       bot.timezone,
+      kind === 'reply' ? HISTORY.balanced : AUTOMATIC_HISTORY,
     );
     const ready = materials([...past.map((m) => m.files), sent], kind === 'reply' ? FILE_MESSAGES : 0);
     const history = past.map(({ role, content }, i) => ({ role, content, parts: ready[i] }));
@@ -359,14 +378,14 @@ async function work(
     for (const r of reply.reminders) {
       const at = reminderTime(r.when, bot.timezone, now);
       if (at === null || !r.text || bot.reminders.length + set.length >= MAX_REMINDERS) missed++;
-      else set.push({ id: randomUUID(), at, text: r.text.slice(0, 500) });
+      else set.push({ id: randomUUID(), at, text: r.text.slice(0, 500), ...(demo && { demo }) });
     }
 
     const after = patchBot(id, (b) => ({
       ...pay(b, now),
       reminders: [...b.reminders, ...set].sort((x, y) => x.at - y.at),
       // Se nel frattempo l'utente ha corretto gli appunti, vince la sua versione.
-      ...(reply.memory !== null && b.memory === bot.memory && { memory: reply.memory.slice(0, MAX_MEMORY) }),
+      ...(!demo && reply.memory !== null && b.memory === bot.memory && { memory: reply.memory.slice(0, MAX_MEMORY) }),
       retries: 0,
       // Il problema che lo aveva fermato è risolto: riprende da solo.
       ...(b.problem && { problem: undefined, active: true, nextCheckAt: nextCheck(b.schedule, b.timezone, now) }),
@@ -447,8 +466,7 @@ export function tick(now = Date.now()) {
 
     const due = bot.reminders.filter((r) => r.at <= now);
     if (due.length) {
-      patchBot(id, { reminders: bot.reminders.filter((r) => r.at > now) });
-      void work(id, 'reminder', { due });
+      void work(id, 'reminder', { due: due.filter((r) => !!r.demo === !!due[0].demo) });
       continue; // un eventuale controllo parte al giro successivo
     }
 
@@ -458,6 +476,7 @@ export function tick(now = Date.now()) {
       nextCheckAt: planned && planned > now ? planned : nextCheck(bot.schedule, bot.timezone, now),
     });
     const user = getUser(userId);
+    if (user?.apiConfirmationRequired && !user.demo) continue;
     if (!limitReached(bot, now) || user?.demo || user?.source === 'plan') void work(id, 'check');
   }
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { parseConfig } from '@/lib/catalog';
+import { chatTeam, parseConfig } from '@/lib/catalog';
 import { titleFrom } from '@/lib/turn';
 import { ask, callerFor, parseGuide, parseQuestion } from '@/server/ask';
 import { createChat } from '@/server/db';
@@ -11,7 +11,7 @@ export const POST = authed(async (req, userId) => {
   const data = await body(req);
   const config = parseConfig(data.config);
   if (!config) throw new HttpError(400, 'Configurazione non valida. Riapri la configurazione della sessione.');
-  const caller = await callerFor(userId);
+  const caller = await callerFor(userId, chatTeam(config));
   const id = randomUUID();
   // Prima il testo: se non va bene gli allegati devono restare disponibili per riprovare.
   parseQuestion(data.question, Array.isArray(data.files) ? data.files : []);

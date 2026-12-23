@@ -162,10 +162,10 @@ export function claudeCounter(onUsage?: (u: Usage) => void) {
 // ---------- Codex ----------
 
 /** Come `openAIUsage`, per il programma di Codex. */
-export const codexUsage = (u: { input_tokens: number; cached_input_tokens: number; cache_write_input_tokens: number; output_tokens: number }): Usage => ({
-  input: Math.max(0, u.input_tokens - u.cached_input_tokens - u.cache_write_input_tokens),
-  cacheRead: u.cached_input_tokens,
-  cacheWrite: u.cache_write_input_tokens,
+export const codexUsage = (u: { input_tokens: number; cached_input_tokens?: number; cache_write_input_tokens?: number; output_tokens: number }): Usage => ({
+  input: Math.max(0, u.input_tokens - (u.cached_input_tokens ?? 0) - (u.cache_write_input_tokens ?? 0)),
+  cacheRead: u.cached_input_tokens ?? 0,
+  cacheWrite: u.cache_write_input_tokens ?? 0,
   output: u.output_tokens,
 });
 

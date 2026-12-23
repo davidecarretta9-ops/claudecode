@@ -32,6 +32,7 @@ import { CouncilError } from './errors';
 import { agentFiles, claim, removeFilesOf, type AgentFiles } from './files';
 import { compare, openPull } from './github';
 import { HttpError } from './http';
+import { CONFIRM_API } from '@/lib/plan';
 import { loadKey } from './keys';
 import { openMeter } from './meter';
 import { assertPlan } from './plan-programs';
@@ -80,6 +81,7 @@ async function crewFor(userId: string, { provider, partner, cloud }: CodeConfig)
   const team = partner ? [provider, otherProvider(provider)] : [provider];
   if (user?.demo) return { demo: true, keys: {} };
   if (cloud) return { demo: false, plan: true, keys: { cloud: await cloudKeys(userId, team) } };
+  if (user?.apiConfirmationRequired) throw new HttpError(409, CONFIRM_API);
   if (user?.source === 'plan') {
     await assertPlan(team);
     return { demo: false, plan: true, keys: {} };
@@ -129,6 +131,7 @@ export async function startSession(userId: string, raw: CodeConfig, text: unknow
 
 export async function continueSession(userId: string, session: CodeSession, text: unknown, files?: unknown, guide?: unknown) {
   const ready = prepare(await crewFor(userId, session.config), session.id, session.config, files);
+  parseQuestion(text, Array.isArray(files) ? files : []);
   const attachments = claim(userId, session.id, files, ready.demo);
   const task = start(userId, session, parseQuestion(text, attachments), attachments, ready, parseGuide(guide));
   touchCodeSession(session.id);
@@ -158,7 +161,7 @@ function start(
   { demo, plan, keys, config }: Crew & { config: CodeConfig },
   chosen?: boolean,
 ): CodeTask {
-  const past = listCodeTasks(session.id, liveTask);
+  const past = listCodeTasks(session.id, liveTask).filter((t) => !!t.demo === demo);
   const guide = !!config.partner && needsGuide(prompt, attachments.length, past, chosen);
   const earlier = demo ? [] : past.flatMap((t) => t.attachments ?? []);
   const task: CodeTask = {
@@ -273,7 +276,13 @@ function start(
     }
     if (files) await rm(files.dir, { recursive: true, force: true }).catch(console.error);
     // Anche se qualcosa è andato storto: il lavoro già consegnato non deve andare perso.
-    await cloud?.finish().catch(console.error);
+    try {
+      await cloud?.finish();
+    } catch (e) {
+      const delivery: AppError = e instanceof CouncilError ? e.app : { code: 'internal', message: 'Consegna su GitHub non completata. Controlla i rami di lavoro.' };
+      if (error || signal.aborted) emit({ type: 'notice', text: delivery.message });
+      else error = delivery;
+    }
     const ms = Date.now() - task.createdAt;
     if (signal.aborted) {
       const message = config.cloud ? 'Lavoro interrotto.' : 'Lavoro interrotto. Le modifiche già fatte restano nella cartella.';

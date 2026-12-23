@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, errorText, type FolderList } from '@/lib/api';
 import { CLOUD_ACCESS } from '@/lib/cloud';
 import { accessFor, AGENT_HINT, AGENT_MODEL, AGENT_NAME, codeEfforts, folderName, soloConfig, type Access, type CodeConfig } from '@/lib/code';
-import { BRAIN, fitEffort, startEffort, MODELS, otherProvider, PROVIDERS } from '@/lib/catalog';
+import { BRAIN, fitEffort, MODELS, otherProvider, PROVIDERS } from '@/lib/catalog';
 import { canPropose } from '@/lib/plan';
 import type { CodeEffort, Provider, User } from '@/lib/types';
 import { MissingNotice } from './Access';
@@ -16,11 +16,7 @@ import { Button, cx, Dialog, ErrorText, Logo, Mark } from './ui';
 /** Si riparte dall'ultima sessione. Se è la prima lavorano insieme, a meno che manchi la chiave di uno dei due. */
 export function suggestCode(user: User, last?: CodeConfig): CodeConfig {
   if (last && MODELS[last.provider].some((m) => m.id === last.model)) {
-    return {
-      ...last,
-      effort: startEffort(last.effort),
-      ...(last.partner && { partner: { ...last.partner, effort: startEffort(last.partner.effort) } }),
-    };
+    return { ...last };
   }
   const provider = canPropose(user, 'anthropic') || !canPropose(user, 'openai') ? 'anthropic' : 'openai';
   const solo: CodeConfig = { provider, folder: '', model: AGENT_MODEL[provider], effort: 'medium', access: 'edit' };

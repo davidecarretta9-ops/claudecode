@@ -156,7 +156,11 @@ async function askClaude({ model, effort, system, content, web, signal, onText, 
         stopReason = m.stop_reason;
         if (m.subtype !== 'success') failure ??= planError('anthropic', m.errors.join('\n'));
         else if (m.is_error) failure ??= planError('anthropic', m.result);
-        else failure = null; // un errore passeggero, poi superato
+        else {
+          failure = null; // un errore passeggero, poi superato
+          // A volte il testo arriva solo nell'evento conclusivo.
+          if (!text.trim() && m.result?.trim()) text = m.result;
+        }
       }
     }
   } catch (e) {
@@ -241,7 +245,7 @@ async function askCodex(talk: Talk): Promise<Reply> {
     try {
       for await (const ev of codexEvents(args, prompt, agentHome('chat'), signal)) {
         if (ev.type === 'item.completed') {
-          if (ev.item.type === 'agent_message' && ev.item.phase !== 'commentary') text = ev.item.text;
+          if (ev.item.type === 'agent_message' && ev.item.phase !== 'commentary' && ev.item.text.trim()) text = ev.item.text;
           else if (ev.item.type === 'web_search' && ev.item.query) onSearch(ev.item.query);
           else if (ev.item.type === 'error' && ev.item.severity !== 'warning') failure = ev.item.message;
         } else if (ev.type === 'turn.completed') {

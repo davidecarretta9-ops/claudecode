@@ -4,7 +4,7 @@ import { FileDiff, PanelLeftOpen, SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError, errorText } from '@/lib/api';
 import { ACCESS, AGENT_NAME, crewName, folderName, type Ask, type CodeConfig, type CodeSessionSummary, type CodeTask } from '@/lib/code';
-import { hasGuide } from '@/lib/task';
+import { needsGuide } from '@/lib/task';
 import type { User } from '@/lib/types';
 import { CodeHome, CodeSetup, suggestCode } from './CodeSetup';
 import { CodeTaskView } from './CodeTaskView';
@@ -102,8 +102,11 @@ export function CodeRoom({
     [attempt, onUpdate, session],
   );
   const retry = useCallback(
-    (t: CodeTask) => id && void attempt(() => onSend(id, t.prompt, (t.attachments ?? []).map((a) => a.id), t.guide)),
-    [attempt, id, onSend],
+    (t: CodeTask) => {
+      if (t.demo !== user.demo) return setError('La modalità è cambiata. Invia una nuova richiesta.');
+      if (id) void attempt(() => onSend(id, t.prompt, (t.attachments ?? []).map((a) => a.id), t.guide));
+    },
+    [attempt, id, onSend, user.demo],
   );
   const pull = useCallback(() => id && void attempt(() => onPull(id)), [attempt, id, onPull]);
   const showChanges = useCallback(() => setDialog('changes'), []);
@@ -234,7 +237,7 @@ export function CodeRoom({
             files={files}
             attach={!(session?.config ?? config).cloud}
             focusKey={id ?? 'nuova'}
-            guide={(session?.config ?? config).partner ? { on: guide ?? !hasGuide(tasks ?? []), set: setGuide, worker: AGENT_NAME.openai } : undefined}
+            guide={(session?.config ?? config).partner ? { on: needsGuide(text, files.items.length, (tasks ?? []).filter((t) => t.demo === user.demo), guide), set: setGuide, worker: AGENT_NAME.openai } : undefined}
             label="Richiesta"
             placeholder={session ? 'Chiedi altro' : config.partner ? 'Cosa devono fare Claude e Codex?' : `Cosa deve fare ${AGENT_NAME[config.provider]}?`}
             stopLabel="Interrompi il lavoro"

@@ -84,7 +84,7 @@ export async function answerTogether({ bot, guide, history, task, parts, signal,
   if (!usable(done) && !isFatal(done)) {
     author = BRAIN;
     notices.push(`${done.message} La risposta l’ha scritta ${PROVIDER_NAME[author]}.`);
-    done = await attempt('final', author, soloBot(bot, author), job);
+    done = await attempt('final', author, soloBot(bot, author), task);
   }
   if (!usable(done)) throw new CouncilError(usable(first) ? done : first);
   return { text: done.text, truncated: done.truncated, sources: done.sources, steps, notices, model: soloBot(bot, author).model };

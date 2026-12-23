@@ -9,7 +9,7 @@ export type Provider = 'openai' | 'anthropic';
 export type Effort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 /** Livelli che esistono solo dentro Codex. */
 export type CodeEffort = Effort | 'ultra' | 'persistent';
-export type Mode = 'split' | 'debate' | 'devil';
+export type Mode = 'direct' | 'split' | 'debate' | 'devil';
 export type Writer = Provider | 'auto';
 
 export interface SessionConfig {
@@ -18,6 +18,8 @@ export interface SessionConfig {
   anthropicModel: string;
   anthropicEffort: Effort;
   mode: Mode;
+  /** Solo messaggi precedenti. La domanda corrente è sempre intera. */
+  context?: 'balanced' | 'extended';
   writer: Writer;
 }
 
@@ -140,6 +142,7 @@ export interface User {
   source: Source;
   /** Gli abbonamenti sono personali: può usarli solo il proprietario di Council. */
   canPlan: boolean;
+  apiConfirmationRequired?: boolean;
   /** Gli abbonamenti sono accesi, ma per un altro account: va spiegato, altrimenti sembra che manchino. */
   planElsewhere: boolean;
   keys: Record<Provider, KeyInfo | null>;

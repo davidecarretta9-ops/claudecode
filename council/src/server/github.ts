@@ -90,6 +90,17 @@ export interface Head {
   message: string;
 }
 
+/** Tutti i nomi dei rami, per riconoscere quelli nuovi. Null se sono troppi per leggerli tutti. */
+export async function branchNames(token: string, repo: string, signal?: AbortSignal): Promise<Set<string> | null> {
+  const names = new Set<string>();
+  for (let page = 1; page <= 10; page++) {
+    const list = await json<{ name: string }[]>(token, 'GET', at(repo, `/branches?per_page=100&page=${page}`), { signal });
+    for (const b of list) names.add(b.name);
+    if (list.length < 100) return names;
+  }
+  return null;
+}
+
 export async function branchHead(token: string, repo: string, branch: string, signal?: AbortSignal): Promise<Head | null> {
   const b = await maybe(json<{ commit: { sha: string; commit: { message: string } } }>(token, 'GET', at(repo, `/branches/${enc(branch)}`), { signal }));
   return b && { sha: b.commit.sha, message: b.commit.commit.message };

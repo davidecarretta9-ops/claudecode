@@ -5,8 +5,9 @@ import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, ApiError, errorText } from '@/lib/api';
-import { hasGuide } from '@/lib/task';
-import { DEFAULT_CONFIG, EFFORT_LABEL, modelName, MODES, parseConfig, startFrom } from '@/lib/catalog';
+import { needsGuide } from '@/lib/task';
+import { useMissing } from './Access';
+import { chatTeam, DEFAULT_CONFIG, EFFORT_LABEL, modelName, MODES, parseConfig, startFrom } from '@/lib/catalog';
 import { DEMO_QUESTION } from '@/lib/demo-question';
 import type { BotSummary } from '@/lib/bots';
 import type { CodeSessionSummary } from '@/lib/code';
@@ -229,7 +230,14 @@ export function Workspace({
 
   // Si riparte dall'ultima configurazione usata, se i suoi modelli esistono ancora.
   const last = parseConfig(config) ?? parseConfig(chats[0]?.config);
-  const suggested = last ? (dialog?.kind === 'config' && dialog.editing ? last : startFrom(last)) : DEFAULT_CONFIG;
+  const { missing } = useMissing(user);
+  const single = missing.length === 1;
+  const initial: SessionConfig = single
+    ? { ...DEFAULT_CONFIG, mode: 'direct', writer: missing[0] === 'anthropic' ? 'openai' : 'anthropic' }
+    : DEFAULT_CONFIG;
+  const suggested = dialog?.kind === 'config' && dialog.editing && last
+    ? last
+    : last && (!single || !chatTeam(last).includes(missing[0])) ? startFrom(last) : initial;
   const empty = !activeId;
   /** Sessione di codice con un lavoro in corso, in primo piano. */
   const coding = !!codeSession?.runningId;
@@ -352,7 +360,7 @@ export function Workspace({
                   title="Le risposte sono simulate. Apri le impostazioni per collegare le chiavi."
                   className="press glass ml-auto min-h-12 shrink-0 rounded-full px-5 text-[15px] font-medium text-muted hover:text-text max-sm:px-4"
                 >
-                  Demo
+                  Demo<span className="hidden sm:inline"> · risposte simulate</span>
                 </button>
               )}
             </header>
@@ -416,7 +424,7 @@ export function Workspace({
                 busy={busy || (!!activeId && !loaded)}
                 files={files}
                 focusKey={`${activeId}${draft ? 1 : 0}`}
-                guide={(config ?? suggested).mode === 'split' ? { on: guide ?? !hasGuide(list ?? []), set: setGuide, worker: 'ChatGPT' } : undefined}
+                guide={(config ?? suggested).mode === 'split' ? { on: needsGuide(text, files.items.length, (list ?? []).filter((t) => t.demo === user.demo), guide), set: setGuide, worker: 'ChatGPT' } : undefined}
               />
             </div>
           </>
@@ -577,8 +585,8 @@ function ConfigSummary({ config, onClick }: { config: SessionConfig; onClick: ()
       data-slide
       className="press glass flex min-h-12 min-w-0 flex-wrap items-center gap-x-5 gap-y-0.5 rounded-[24px] px-5 py-1.5 text-left text-[15px] max-sm:px-4 max-sm:text-sm"
     >
-      {entry('openai', config.openaiModel, EFFORT_LABEL[config.openaiEffort])}
-      {entry('anthropic', config.anthropicModel, EFFORT_LABEL[config.anthropicEffort])}
+      {chatTeam(config).includes('openai') && entry('openai', config.openaiModel, EFFORT_LABEL[config.openaiEffort])}
+      {chatTeam(config).includes('anthropic') && entry('anthropic', config.anthropicModel, EFFORT_LABEL[config.anthropicEffort])}
       <span className="flex items-center gap-2 text-muted max-lg:hidden">
         {MODES.find((m) => m.id === config.mode)?.label}
       </span>
@@ -598,7 +606,7 @@ function Welcome({ onExample }: { onExample: (t: string) => void }) {
         Quale problema mettiamo sul tavolo?
       </h1>
       <p className="mt-4 max-w-prose text-lg leading-relaxed text-muted">
-        Claude decide come procedere, ChatGPT fa il lavoro e risponde. Può volerci qualche minuto.
+        Scegli Risposta diretta per usare un solo modello oppure fai collaborare Claude e ChatGPT.
       </p>
       <h2 className="mt-10 mb-2.5 px-5 text-[15px] font-medium text-muted">Esempi</h2>
       <ul className="pane divide-y divide-line overflow-hidden rounded-[26px]">

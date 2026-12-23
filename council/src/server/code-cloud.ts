@@ -6,7 +6,7 @@ import { claudeCloud, cloudLinks, codexCloud, parseClaudeTask, type ClaudeTask }
 import type { StageCall } from './code-agents';
 import * as prompts from './code-prompts';
 import { CouncilError } from './errors';
-import { branchHead, compare, dropBranch, findPull, isBranch, isRepo, moveBranch } from './github';
+import { branchHead, branchNames, compare, dropBranch, findPull, isBranch, isRepo, moveBranch } from './github';
 import { HttpError } from './http';
 import { loadKey } from './keys';
 
@@ -44,7 +44,7 @@ const WRITES = new Set<CodeStep['kind'] | undefined>([undefined, 'work', 'join',
 const MAX_PROMPT: Record<Provider, number> = { anthropic: 48_000, openai: 120_000 };
 
 /** I lavori precedenti, per chi non li ricorda: interi, dal più recente, finché ci stanno. */
-export function inShort(tasks: CodeTask[], room = 200_000): string {
+export function inShort(tasks: CodeTask[], room = 48_000): string {
   const kept: string[] = [];
   for (const t of tasks.toReversed()) {
     const text = `Richiesta: ${t.prompt}\nRisposta: ${finalText(t)}`;
@@ -104,10 +104,16 @@ export async function openCloud({
   let head = start;
   /** Lavori finiti nello stesso momento di un altro: chi unisce li aggiunge. */
   let loose: Point[] = [];
-  const temporary = new Set<string>();
+  // Solo rami nati durante questo lavoro, con lo SHA consegnato.
+  const temporary = new Map<string, string>();
+  async function checkNew(branch: string, stop: AbortSignal) {
+    if (await branchHead(github, repo, branch, stop)) {
+      throw new CouncilError({ code: 'bad_request', message: 'Il ramo temporaneo esiste già. Riprova per generarne uno diverso.' });
+    }
+  }
   const said: Record<Provider, string[]> = { openai: [], anthropic: [] };
   const open = new Set<Provider>();
-  const run8 = randomUUID().slice(0, 8);
+  const runId = randomUUID();
   let counter = 0;
 
   const history = inShort(earlier, 16_000);
@@ -116,13 +122,21 @@ export async function openCloud({
     const writes = access !== 'read' && WRITES.has(stage);
     const from = head;
     const merging = writes ? loose : [];
-    const name = `council-${run8}-${++counter}`;
+    const name = `council-${runId}-${++counter}`;
     const show = (item: CodeItem) => send({ type: 'item', item });
-    const instructions = (delivery: string) =>
-      clip(
-        prompts.cloud({ repo, branch: from.branch, merge: merging.map((p) => p.branch), history, said: said[provider], request: prompt, delivery }),
-        MAX_PROMPT[provider],
-      );
+    const instructions = (delivery: string) => {
+      const build = (past: string, previous: string[]) =>
+        prompts.cloud({ repo, branch: from.branch, merge: merging.map((p) => p.branch), history: past, said: previous, request: prompt, delivery });
+      const full = build(history, said[provider]);
+      if (full.length <= MAX_PROMPT[provider]) return full;
+      const required = build('', []);
+      if (required.length > MAX_PROMPT[provider]) {
+        throw new CouncilError({ code: 'too_long', provider,
+          message: `La richiesta supera lo spazio disponibile per ${AGENT_NAME[provider]} nel cloud. Dividila in due parti o inserisci i dati nel repository.` });
+      }
+      emit({ type: 'notice', text: 'Cronologia precedente ridotta per inviare la richiesta completa.' });
+      return required;
+    };
 
     let text: string;
     let point: Point | null = null;
@@ -130,22 +144,25 @@ export async function openCloud({
     if (provider === 'anthropic') {
       const branch = `claude/${name}`;
       const code = `Council: consegna ${randomUUID().slice(0, 8)}`;
-      temporary.add(branch);
+      await checkNew(branch, stop);
       const done = await claudeCloud(
         { prompt: instructions(prompts.claudeDelivery(branch, code, writes)), signal: stop, show },
         { task: keys.claude!, github, repo, branch, code },
       );
+      temporary.set(branch, done.sha);
       text = done.text;
       show({ id: 'reply', status: 'done', kind: 'text', text });
       if (writes) point = { branch, sha: done.sha };
     } else {
       const branch = `codex/${name}`;
+      if (writes) await checkNew(branch, stop);
+      const before = writes ? await branchNames(github, repo, stop) : null;
       const reply = await codexCloud({ prompt: instructions(writes ? prompts.codexDelivery(branch) : prompts.CODEX_READ), signal: stop, show }, env);
-      const line = /^[\s*_>`-]*RAMO:[*_`\s]*(.*?)[*_`\s.]*$/im.exec(reply.text);
+      const line = /^[ \t*_>`-]*RAMO:[*_` \t]*(.*?)[*_` \t.]*$/im.exec(reply.text);
       text = (line ? reply.text.replace(line[0], '') : reply.text).trim();
       // Prende il posto della versione con la riga per Council.
       show({ id: reply.id, status: 'done', kind: 'text', text });
-      if (writes) point = await published(branch, line?.[1] ?? '', text, stop);
+      if (writes) point = await published(branch, line?.[1] ?? '', before, text, stop);
     }
     open.delete(provider);
     if (text) said[provider].push(clip(text, 6000));
@@ -156,13 +173,21 @@ export async function openCloud({
   }
 
   /** Il ramo pubblicato da Codex. Null se non c'era nulla da cambiare. */
-  async function published(expected: string, said: string, text: string, stop: AbortSignal): Promise<Point | null> {
-    const names = [expected, said].filter((n) => isBranch(n) && n !== base && n !== start.branch);
-    for (const branch of new Set(names)) {
-      const found = await branchHead(github, repo, branch, stop);
-      if (!found) continue;
-      temporary.add(branch);
-      return { branch, sha: found.sha };
+  async function published(expected: string, said: string, before: Set<string> | null, text: string, stop: AbortSignal): Promise<Point | null> {
+    const found = await branchHead(github, repo, expected, stop);
+    if (found) {
+      temporary.set(expected, found.sha);
+      return { branch: expected, sha: found.sha };
+    }
+    if (isBranch(said) && said !== expected) {
+      // A volte Codex sceglie il nome da solo. Va bene solo se il ramo prima non c'era: gli altri non sono suoi.
+      const own = before && !before.has(said) && (await branchHead(github, repo, said, stop));
+      if (own) {
+        temporary.set(said, own.sha);
+        return { branch: said, sha: own.sha };
+      }
+      throw new CouncilError({ code: 'bad_request', provider: 'openai',
+        message: `Codex ha indicato il ramo “${said}” invece di quello concordato. Controllalo su GitHub. Council lo ha lasciato intatto.` });
     }
     if (/^nessuna modifica/i.test(said)) return null;
     console.error('Codex non ha pubblicato il lavoro:', text.slice(-500));
@@ -179,7 +204,16 @@ export async function openCloud({
     }
     const keep = new Set(loose.map((p) => p.branch));
     if (keep.size) emit({ type: 'notice', text: `Su GitHub resta anche una parte non ancora unita, nel ramo ${[...keep].join(', ')}.` });
-    if (head !== start && (await compare(github, repo, start.sha, head.sha))) {
+    let changed = false;
+    if (head !== start) {
+      try {
+        changed = !!(await compare(github, repo, start.sha, head.sha));
+      } catch {
+        throw new CouncilError({ code: 'network',
+          message: `Consegna incompleta. Verifica su GitHub il ramo ${head.branch} (commit ${head.sha}). Council non ha eliminato i rami di lavoro.` });
+      }
+    }
+    if (changed) {
       let { branch } = head;
       try {
         await moveBranch(github, repo, target, head.sha);
@@ -188,10 +222,20 @@ export async function openCloud({
         // Ad esempio se nel frattempo qualcuno ha aggiunto altro a quel ramo: non si sovrascrive nulla.
         console.error(e);
         keep.add(branch);
+        emit({ type: 'notice', text: `Il ramo della sessione non è stato aggiornato. Le modifiche restano su ${branch}.` });
       }
       emit({ type: 'result', result: { branch, url: `https://github.com/${repo}/compare/${base}...${branch}` } });
     }
-    await Promise.all([...temporary].filter((b) => !keep.has(b)).map((b) => dropBranch(github, repo, b).catch(console.error)));
+    await Promise.all([...temporary].map(async ([branch, sha]) => {
+      if (keep.has(branch) || branch === base || branch === target) return;
+      try {
+        const current = await branchHead(github, repo, branch);
+        if (current?.sha === sha) await dropBranch(github, repo, branch);
+        else if (current) emit({ type: 'notice', text: `Il ramo ${branch} è cambiato e resta su GitHub.` });
+      } catch {
+        emit({ type: 'notice', text: `Verifica su GitHub se il ramo temporaneo ${branch} è ancora presente.` });
+      }
+    }));
   }
 
   return { run, finish };
