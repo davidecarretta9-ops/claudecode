@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ONLY_FILES, type Attachment } from '@/lib/attachments';
+import { needsGuide } from '@/lib/task';
 import { finalStep } from '@/lib/turn';
 import { MAX_QUESTION } from '@/lib/validation';
 import type { ChatSummary, Provider, Turn } from '@/lib/types';
@@ -21,6 +22,9 @@ export function parseQuestion(raw: unknown, files: Attachment[] = []): string {
   if (q.length > MAX_QUESTION) throw new HttpError(400, 'La domanda è troppo lunga.');
   return q;
 }
+
+/** Cosa ha scelto l'utente per questa richiesta. Se non ha scelto, decide `needsGuide`. */
+export const parseGuide = (raw: unknown) => (typeof raw === 'boolean' ? raw : undefined);
 
 interface Voice {
   userId: string;
@@ -62,8 +66,9 @@ export function recent<T extends { question: string; answer: string }>(past: T[]
 }
 
 /** Avvia la discussione su una domanda e restituisce subito: il seguito arriva dallo stream. */
-export function ask(chat: ChatSummary, question: string, attachments: Attachment[], { userId, call, demo, plan }: Voice): Turn {
-  const all = listTurns(chat.id, liveTurn).flatMap((t) => {
+export function ask(chat: ChatSummary, question: string, attachments: Attachment[], { userId, call, demo, plan }: Voice, guide?: boolean): Turn {
+  const before = listTurns(chat.id, liveTurn);
+  const all = before.flatMap((t) => {
     const answer = t.status === 'done' ? finalStep(t)?.text : undefined;
     // Le risposte demo non devono finire nel contesto dei modelli veri.
     return answer && t.demo === demo ? [{ question: t.question || ONLY_FILES, answer, files: t.attachments }] : [];
@@ -79,6 +84,7 @@ export function ask(chat: ChatSummary, question: string, attachments: Attachment
     config: chat.config,
     demo,
     ...(plan && { plan }),
+    ...(chat.config.mode === 'split' && { guide: needsGuide(question, attachments.length, before, guide) }),
     status: 'running',
     steps: [],
     notices: [],

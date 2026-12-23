@@ -168,9 +168,9 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 1. **Claude pensa.** Lavora nella sua modalità piano, quella normale di Claude Code: guarda il progetto quanto serve, con lo sforzo che hai scelto, e prepara un piano senza modificare nulla.
 2. **Codex fa.** Riceve le tue parole così come sono, più il piano di Claude. Legge, modifica, prova e ti risponde.
 
-Se rispondi solo “ok” o “procedi”, lavora subito Codex.
+Succede alla prima richiesta di una sessione. Dopo continua Codex da solo, perché conosce già il lavoro. Per richiamare Claude premi **Solo Codex** sotto il campo di testo: diventa **Prima decide Claude** e vale per quella richiesta.
 
-- **Costi:** 2 interventi. Claude legge il progetto per fare il piano, quindi consuma anche lui: per spendere meno scegli per lui uno sforzo più basso, oppure **Solo Codex**.
+- **Costi:** 2 interventi la prima volta, poi uno. Claude legge il progetto per fare il piano, quindi consuma anche lui: per spendere meno scegli per lui uno sforzo più basso, oppure **Solo Codex**.
 - **Nulla si fa due volte:** nessuno ricontrolla il lavoro. Per questo conviene dare un'occhiata alle modifiche prima di usarle.
 - **Resoconto:** è la risposta di Codex, lunga quanto decide lui. Nella **Tavola rotonda** trovi il piano di Claude e, sotto ogni messaggio, letture, modifiche e comandi.
 - **Chiede prima:** Codex non sa chiedere permessi mentre lavora, quindi te ne chiede uno solo, per tutto il lavoro. Se rifiuti, lavora Claude Agent.
@@ -248,7 +248,7 @@ Per nascondere token e percentuali: **Impostazioni → Mostra tempo e token**. I
 
 Council lo fa già da solo:
 
-- **Claude pensa, ChatGPT fa:** Claude decide solo come procedere. Il lavoro è di ChatGPT.
+- **Claude pensa, ChatGPT fa:** in Chat e in Code Claude decide solo alla prima richiesta della sessione, poi continua ChatGPT. Il pulsante sotto il campo di testo lo richiama, o lo salta anche la prima volta.
 - **Se non c'è nulla da decidere** (un saluto, “ok, procedi”, un promemoria, il controllo di un bot) Claude non viene chiamato.
 - **Nulla si fa due volte:** nessuno rifà o ricontrolla il lavoro. I modelli sono sempre quelli che scegli tu.
 - **Allegati:** si rimandano solo per poche domande. Se servono ancora, ricaricali.
@@ -279,7 +279,7 @@ Il browser non chiama mai i provider: lo fa il server. Così non ci sono problem
 | 1. Inizio | Claude decide come procedere | Rispondono entrambi, in parallelo | Uno risponde |
 | 2. Confronto | Nessuno | Ognuno legge la risposta dell'altro e dice cosa ne pensa | L'altro cerca cosa non va |
 | 3. Risposta | ChatGPT fa il lavoro e risponde | Uno scrive la risposta finale | Chi ha risposto scrive quella finale |
-| Chiamate | 2. Una per un saluto | 5 | 3 |
+| Chiamate | 2 alla prima domanda, poi una | 5 | 3 |
 
 **Claude pensa, ChatGPT fa** è la scelta di partenza. Le tue parole arrivano a ChatGPT intatte. Nulla viene ricontrollato: per una domanda delicata, dove vuoi un secondo parere, scegli **Dibattito e sintesi**, che consuma di più, anche di Claude. Lì, e con **Avvocato del diavolo**, puoi scegliere chi scrive la risposta: di partenza è ChatGPT.
 

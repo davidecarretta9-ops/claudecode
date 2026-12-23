@@ -1,6 +1,6 @@
 import type { Attachment } from '@/lib/attachments';
 import { parseConfig } from '@/lib/catalog';
-import { ask, callerFor, parseQuestion } from '@/server/ask';
+import { ask, callerFor, parseGuide, parseQuestion } from '@/server/ask';
 import { deleteTurn, getChat, listTurns, updateChat } from '@/server/db';
 import { claim } from '@/server/files';
 import { authed, body, HttpError } from '@/server/http';
@@ -30,5 +30,5 @@ export const POST = authed<{ id: string }>(async (req, userId, { id }) => {
     question = parseQuestion(data.question, files);
   }
   updateChat(id, { touch: true });
-  return Response.json({ turn: ask(chat, question, files, caller), replaced: data.retry ? last?.id : undefined });
+  return Response.json({ turn: ask(chat, question, files, caller, data.retry ? last?.guide : parseGuide(data.guide)), replaced: data.retry ? last?.id : undefined });
 });

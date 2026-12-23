@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowUp, Plus, Square, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { fileUrl } from '@/lib/attachments';
 import { KindIcon } from './Attachments';
-import { cx } from './ui';
+import { cx, Mark } from './ui';
 import type { Draft, useAttachments } from './useAttachments';
 
 export function Composer({
@@ -17,10 +17,11 @@ export function Composer({
   files,
   attach = true,
   focusKey,
+  guide,
   label = 'Domanda',
   placeholder = 'Descrivi un problema difficile',
   stopLabel = 'Interrompi la discussione',
-  hint = 'Invio per inviare, Maiusc + Invio per andare a capo. I modelli possono sbagliare: verifica le informazioni importanti.',
+  hint = 'Maiusc + Invio per andare a capo. I modelli possono sbagliare: verifica.',
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -35,6 +36,8 @@ export function Composer({
   attach?: boolean;
   /** Quando cambia, il cursore torna nel campo di testo. */
   focusKey: string;
+  /** Se Claude decide prima come procedere. Assente se i modelli non lavorano così. */
+  guide?: { on: boolean; set: (on: boolean) => void; worker: string };
   label?: string;
   placeholder?: string;
   stopLabel?: string;
@@ -144,7 +147,22 @@ export function Composer({
           )}
         </div>
       </div>
-      <p className="mt-2 hidden text-center text-sm text-faint sm:block">{hint}</p>
+      <div className="mt-2 flex items-center justify-center gap-3">
+        {guide && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={guide.on}
+            onClick={() => guide.set(!guide.on)}
+            title={guide.on ? `Claude decide come procedere, poi lavora ${guide.worker}` : `Lavora subito ${guide.worker}: consuma molto meno`}
+            className={cx('chip press flex min-h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-sm', guide.on ? 'text-text' : 'text-muted')}
+          >
+            <Mark provider={guide.on ? 'anthropic' : 'openai'} size={14} />
+            {guide.on ? 'Prima decide Claude' : `Solo ${guide.worker}`}
+          </button>
+        )}
+        <p className="hidden text-center text-sm text-faint sm:block">{hint}</p>
+      </div>
     </div>
   );
 }

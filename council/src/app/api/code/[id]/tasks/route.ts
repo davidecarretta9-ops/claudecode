@@ -8,5 +8,5 @@ export const POST = authed<{ id: string }>(async (req, userId, { id }) => {
   const session = getCodeSession(userId, id);
   if (!session) throw new HttpError(404, 'Sessione non trovata.');
   const data = await body(req);
-  return Response.json(await continueSession(userId, session, data.prompt, data.files));
+  return Response.json(await continueSession(userId, session, data.prompt, data.files, data.guide));
 });

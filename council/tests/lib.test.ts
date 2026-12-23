@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startFrom, consumption, DEFAULT_CONFIG, EFFORT_HINT, effortsFor, fitEffort, MODELS, parseConfig, PROVIDERS } from '@/lib/catalog';
 import { codeEfforts, parseCodeConfig } from '@/lib/code';
-import { isSimple } from '@/lib/task';
+import { isSimple, needsGuide } from '@/lib/task';
 import { titleFrom } from '@/lib/turn';
 import { validateCredentials } from '@/lib/validation';
 import { recent } from '@/server/ask';
@@ -21,6 +21,19 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 describe('richieste senza nulla da decidere', () => {
   it.each(['ciao', 'Grazie mille!', 'ok, procedi', 'Perfetto 👍', 'sì', 'Ricordami venerdì alle 9 di chiamare Anna'])('%s', (q) => expect(isSimple(q)).toBe(true));
   it.each(['', 'ciao, mi scrivi una lettera?', 'Trova il bug', 'ok ma cambia il titolo', 'sicurezza', 'okapi'])('non %s', (q) => expect(isSimple(q)).toBe(false));
+});
+
+it('Claude decide alla prima richiesta, poi solo se richiamato', () => {
+  const chat = [{ status: 'done', steps: [{ role: 'split', status: 'done' }] }];
+  expect(needsGuide('Trova il bug', 0, [])).toBe(true);
+  expect(needsGuide('ciao', 0, [])).toBe(false);
+  expect(needsGuide('ciao', 1, [])).toBe(true);
+  expect(needsGuide('Trova il bug', 1, chat)).toBe(false);
+  expect(needsGuide('Trova il bug', 0, [{ status: 'done', steps: [{ kind: 'brief', status: 'done' }] }])).toBe(false);
+  // Se non è andata a buon fine, o se finora erano solo saluti, tocca ancora a lui.
+  expect(needsGuide('Trova il bug', 0, [{ ...chat[0], status: 'error' }, { status: 'done', steps: [] }])).toBe(true);
+  expect(needsGuide('Trova il bug', 0, chat, true)).toBe(true);
+  expect(needsGuide('Trova il bug', 0, [], false)).toBe(false);
 });
 
 it('accorcia i titoli senza spezzare le parole', () => {

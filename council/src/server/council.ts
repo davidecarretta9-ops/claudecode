@@ -153,7 +153,7 @@ export async function deliberate({ turn, history, parts, call, emit, signal }: D
   /** Claude decide come procedere, ChatGPT fa il lavoro. Se uno dei due manca, prosegue l'altro. */
   async function guided() {
     let instruction = '';
-    if (parts?.length || !isSimple(turn.question)) {
+    if (turn.guide ?? (!!parts?.length || !isSimple(turn.question))) {
       const note = await speak(1, 'split', BRAIN, prompts.handOver(), { tolerant: true });
       if (note?.text.trim()) instruction = prompts.received(note.text.trim());
       else emit({ type: 'notice', text: `${note ? '' : `${lastError!.message} `}${PROVIDER_NAME[HAND]} lavora senza le indicazioni di ${PROVIDER_NAME[BRAIN]}.` });

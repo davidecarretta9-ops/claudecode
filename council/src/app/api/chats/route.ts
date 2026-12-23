@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { parseConfig } from '@/lib/catalog';
 import { titleFrom } from '@/lib/turn';
-import { ask, callerFor, parseQuestion } from '@/server/ask';
+import { ask, callerFor, parseGuide, parseQuestion } from '@/server/ask';
 import { createChat } from '@/server/db';
 import { claim } from '@/server/files';
 import { authed, body, HttpError } from '@/server/http';
@@ -18,6 +18,6 @@ export const POST = authed(async (req, userId) => {
   const files = claim(userId, id, data.files, caller.demo);
   const question = parseQuestion(data.question, files);
   const chat = createChat(userId, id, titleFrom(question || files[0].name), config);
-  const turn = ask(chat, question, files, caller);
+  const turn = ask(chat, question, files, caller, parseGuide(data.guide));
   return Response.json({ chat, turn });
 });

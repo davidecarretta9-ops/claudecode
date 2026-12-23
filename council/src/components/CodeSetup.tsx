@@ -184,7 +184,7 @@ export function CodeSetup({
 
       {c.partner && (
         <p className="text-[15px] text-muted">
-          Claude Agent prepara il piano, con la sua modalità piano. Codex riceve le tue parole e il piano, e fa il lavoro.
+          Claude Agent prepara il piano, con la sua modalità piano. Codex riceve le tue parole e il piano, e fa il lavoro. Dopo la prima richiesta continua Codex da solo: Claude lo richiami tu, sotto il campo di testo.
         </p>
       )}
 

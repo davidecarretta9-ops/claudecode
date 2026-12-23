@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, ApiError, errorText } from '@/lib/api';
+import { hasGuide } from '@/lib/task';
 import { DEFAULT_CONFIG, EFFORT_LABEL, modelName, MODES, parseConfig, startFrom } from '@/lib/catalog';
 import { DEMO_QUESTION } from '@/lib/demo-question';
 import type { BotSummary } from '@/lib/bots';
@@ -152,6 +153,9 @@ export function Workspace({
   }
 
   const files = useAttachments();
+  /** Se Claude decide prima come procedere. Vuoto finché l'utente non sceglie: vale per una richiesta sola. */
+  const [guide, setGuide] = useState<boolean>();
+  useEffect(() => setGuide(undefined), [activeId]);
   const tokens = useTokens(activeCodeId ?? activeBotId ?? activeId, user.showMetrics && !user.demo);
   const openTokens = useCallback(() => setDialog({ kind: 'tokens' }), []);
 
@@ -171,7 +175,7 @@ export function Workspace({
 
   const createChat = (cfg: SessionConfig) =>
     attempt(async () => {
-      const res = await api.createChat(cfg, text, files.ids);
+      const res = await api.createChat(cfg, text, files.ids, guide);
       addTurn(res.chat.id, res.turn, { chat: res.chat });
       setText((now) => (now === text ? '' : now));
       files.clear();
@@ -182,10 +186,11 @@ export function Workspace({
   function send() {
     if (activeId) {
       void attempt(async () => {
-        const res = await api.ask(activeId, { question: text, files: files.ids });
+        const res = await api.ask(activeId, { question: text, files: files.ids, guide });
         addTurn(activeId, res.turn);
         setText((now) => (now === text ? '' : now));
         files.clear();
+        setGuide(undefined);
       });
     } else if (draft) void createChat(draft);
     else setDialog({ kind: 'config', editing: false, sendAfter: true });
@@ -302,7 +307,7 @@ export function Workspace({
             onSidebar={() => toggleSidebar(true)}
             onSettings={openSettings}
             onLoad={code.load}
-            onStart={async (config, prompt, files) => go(`/code/${await code.start(config, prompt, files)}`)}
+            onStart={async (config, prompt, files, guide) => go(`/code/${await code.start(config, prompt, files, guide)}`)}
             onSend={code.send}
             onUpdate={code.update}
             onPull={code.pull}
@@ -411,6 +416,7 @@ export function Workspace({
                 busy={busy || (!!activeId && !loaded)}
                 files={files}
                 focusKey={`${activeId}${draft ? 1 : 0}`}
+                guide={(config ?? suggested).mode === 'split' ? { on: guide ?? !hasGuide(list ?? []), set: setGuide, worker: 'ChatGPT' } : undefined}
               />
             </div>
           </>

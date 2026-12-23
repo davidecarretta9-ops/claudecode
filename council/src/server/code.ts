@@ -7,13 +7,13 @@ import { inCloud } from '@/lib/cloud';
 import { AGENT_NAME, applyCodeEvent, clip, folderName, type Ask, type CodeConfig, type CodeEvent, type CodeSession, type CodeSessionSummary, type CodeTask } from '@/lib/code';
 import { titleFrom } from '@/lib/turn';
 import type { AppError, Provider } from '@/lib/types';
-import { parseQuestion } from './ask';
+import { parseGuide, parseQuestion } from './ask';
 import { workFolder } from './code-access';
 import { agentsDir, planMemories } from './agent-env';
 import { claudeAgent, codexAgent, type Agent, type Answer, type StageCall } from './code-agents';
 import { demoAgent } from './code-demo';
 import { cloudKeys, finalText, inShort, openCloud, type Cloud, type CloudKeys } from './code-cloud';
-import { isSimple } from '@/lib/task';
+import { needsGuide } from '@/lib/task';
 import { workTogether } from './code-together';
 import {
   deleteCodeSession,
@@ -113,7 +113,7 @@ function prepare(crew: Crew, sessionId: string | null, config: CodeConfig, files
   return { ...crew, config: { ...config, folder } };
 }
 
-export async function startSession(userId: string, raw: CodeConfig, text: unknown, files?: unknown) {
+export async function startSession(userId: string, raw: CodeConfig, text: unknown, files?: unknown, guide?: unknown) {
   const ready = prepare(await crewFor(userId, raw), null, raw, files);
   // Prima il testo: se non va bene gli allegati devono restare disponibili per riprovare.
   parseQuestion(text, Array.isArray(files) ? files : []);
@@ -123,14 +123,14 @@ export async function startSession(userId: string, raw: CodeConfig, text: unknow
   const prompt = parseQuestion(text, attachments);
   const session: CodeSession = { id, title: titleFrom(prompt || attachments[0].name), config: ready.config, createdAt: now, updatedAt: now };
   insertCodeSession(userId, session);
-  const task = start(userId, session, prompt, attachments, ready);
+  const task = start(userId, session, prompt, attachments, ready, parseGuide(guide));
   return { session: summaryOf(session), task };
 }
 
-export async function continueSession(userId: string, session: CodeSession, text: unknown, files?: unknown) {
+export async function continueSession(userId: string, session: CodeSession, text: unknown, files?: unknown, guide?: unknown) {
   const ready = prepare(await crewFor(userId, session.config), session.id, session.config, files);
   const attachments = claim(userId, session.id, files, ready.demo);
-  const task = start(userId, session, parseQuestion(text, attachments), attachments, ready);
+  const task = start(userId, session, parseQuestion(text, attachments), attachments, ready, parseGuide(guide));
   touchCodeSession(session.id);
   return { session: summaryOf({ ...session, updatedAt: Date.now() }), task };
 }
@@ -156,8 +156,11 @@ function start(
   prompt: string,
   attachments: Attachment[],
   { demo, plan, keys, config }: Crew & { config: CodeConfig },
+  chosen?: boolean,
 ): CodeTask {
-  const earlier = demo ? [] : listCodeTasks(session.id, liveTask).flatMap((t) => t.attachments ?? []);
+  const past = listCodeTasks(session.id, liveTask);
+  const guide = !!config.partner && needsGuide(prompt, attachments.length, past, chosen);
+  const earlier = demo ? [] : past.flatMap((t) => t.attachments ?? []);
   const task: CodeTask = {
     id: randomUUID(),
     sessionId: session.id,
@@ -166,6 +169,7 @@ function start(
     config,
     demo,
     ...(plan && { plan }),
+    ...(config.partner && { guide }),
     status: 'running',
     items: [],
     notices: [],
@@ -218,7 +222,6 @@ function start(
   /** Chi ha già visto le immagini allegate: le ricorda, non serve rimandarle. */
   const seen = new Set<Provider>();
   let cloud: Cloud | undefined;
-  const past = listCodeTasks(session.id, liveTask).filter((t) => t.id !== task.id);
   const runAgent = async (provider: Provider, call: StageCall) => {
     if (cloud) return cloud.run(provider, call);
     let memory = demo ? null : (getAgentMemories(session.id)[provider] ?? null);
@@ -258,11 +261,11 @@ function start(
       // In demo gli agenti non leggono nulla.
       if (!demo) files = await agentFiles(session.id, attachments, earlier);
       if (keys.cloud && inCloud(config)) {
-        cloud = await openCloud({ sessionId: session.id, config, keys: keys.cloud, signal, emit, earlier: listCodeTasks(session.id, liveTask).filter((t) => t.id !== task.id) });
+        cloud = await openCloud({ sessionId: session.id, config, keys: keys.cloud, signal, emit, earlier: past });
       }
       const request = [prompt || ONLY_FILES, files?.note].filter(Boolean).join('\n\n');
       if (config.partner) {
-        await workTogether({ config, request, guide: attachments.length > 0 || !isSimple(prompt), signal, emit, ask, run: runAgent });
+        await workTogether({ config, request, guide, signal, emit, ask, run: runAgent });
       } else await runAgent(config.provider, { config, prompt: request, signal, emit, ask });
     } catch (e) {
       if (!(e instanceof CouncilError)) console.error(e);

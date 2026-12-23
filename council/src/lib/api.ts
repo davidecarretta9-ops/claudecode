@@ -62,13 +62,13 @@ export const api = {
   removeKey: (p: Provider) => call<UserRes>('DELETE', `/keys/${p}`),
   tokens: (ref: string | null) => call<TokenReport>('GET', ref ? `/tokens?di=${encodeURIComponent(ref)}` : '/tokens'),
   plan: () => call<{ links: PlanLinks }>('GET', '/plan'),
-  createChat: (config: SessionConfig, question: string, files: string[]) =>
-    call<{ chat: ChatSummary; turn: Turn }>('POST', '/chats', { config, question, files }),
+  createChat: (config: SessionConfig, question: string, files: string[], guide?: boolean) =>
+    call<{ chat: ChatSummary; turn: Turn }>('POST', '/chats', { config, question, files, guide }),
   chat: (id: string) => call<{ chat: ChatSummary; turns: Turn[] }>('GET', `/chats/${id}`),
   updateChat: (id: string, patch: { title?: string; config?: SessionConfig }) =>
     call<{ chat: ChatSummary }>('PATCH', `/chats/${id}`, patch),
   deleteChat: (id: string) => call('DELETE', `/chats/${id}`),
-  ask: (id: string, body: { question: string; files: string[] } | { retry: true }) =>
+  ask: (id: string, body: { question: string; files: string[]; guide?: boolean } | { retry: true }) =>
     call<{ turn: Turn; replaced?: string }>('POST', `/chats/${id}/turns`, body),
   stop: (turnId: string) => call('POST', `/turns/${turnId}/stop`),
   /** `body` contiene il file già preparato dal browser. */
@@ -88,13 +88,13 @@ export const api = {
     call<BotThread>('POST', `/bots/${id}/messages`, { text, files }),
   botAction: (id: string, action: 'check' | 'retry' | 'stop' | 'read') =>
     call<BotThread>('POST', `/bots/${id}/actions`, { action }),
-  startCode: (config: CodeConfig, prompt: string, files: string[]) =>
-    call<CodeRes & { task: CodeTask }>('POST', '/code', { config, prompt, files }),
+  startCode: (config: CodeConfig, prompt: string, files: string[], guide?: boolean) =>
+    call<CodeRes & { task: CodeTask }>('POST', '/code', { config, prompt, files, guide }),
   code: (id: string) => call<CodeRes & { tasks: CodeTask[] }>('GET', `/code/${id}`),
   updateCode: (id: string, patch: { title?: string; config?: CodeConfig }) => call<CodeRes>('PATCH', `/code/${id}`, patch),
   deleteCode: (id: string) => call('DELETE', `/code/${id}`),
-  continueCode: (id: string, prompt: string, files: string[]) =>
-    call<CodeRes & { task: CodeTask }>('POST', `/code/${id}/tasks`, { prompt, files }),
+  continueCode: (id: string, prompt: string, files: string[], guide?: boolean) =>
+    call<CodeRes & { task: CodeTask }>('POST', `/code/${id}/tasks`, { prompt, files, guide }),
   codeChanges: (id: string) => call<{ diff: string | null }>('GET', `/code/${id}/changes`),
   cloud: () => call<LinksRes>('GET', '/cloud'),
   linkCloud: (what: CloudKey, value: string) => call<LinksRes>('PUT', `/cloud/${what}`, { value }),

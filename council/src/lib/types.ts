@@ -104,6 +104,8 @@ export interface Turn {
   demo: boolean;
   /** Svolta con gli abbonamenti: non ha un costo a consumo. */
   plan?: boolean;
+  /** Se Claude decide prima come procedere. Solo con mode = 'split'. */
+  guide?: boolean;
   status: 'running' | 'done' | 'error' | 'stopped';
   steps: Step[];
   /** Avvisi per l'utente, ad esempio quando un modello non ha risposto. */

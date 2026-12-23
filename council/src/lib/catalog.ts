@@ -158,7 +158,7 @@ export const MODES: { id: Mode; label: string; hint: string }[] = [
   {
     id: 'split',
     label: 'Claude pensa, ChatGPT fa',
-    hint: 'Claude decide come procedere. ChatGPT riceve le tue parole e la proposta di Claude, fa il lavoro e risponde.',
+    hint: 'Claude decide come procedere. ChatGPT riceve le tue parole e la proposta di Claude, fa il lavoro e risponde. Dopo la prima domanda continua ChatGPT: Claude lo richiami tu quando serve.',
   },
   {
     id: 'debate',

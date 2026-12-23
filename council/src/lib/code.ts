@@ -187,6 +187,8 @@ export interface CodeTask {
   demo: boolean;
   /** Svolto con gli abbonamenti: non ha un costo a consumo. */
   plan?: boolean;
+  /** Se Claude prepara prima il piano. Solo se gli agenti sono due. */
+  guide?: boolean;
   status: 'running' | 'done' | 'error' | 'stopped';
   items: CodeItem[];
   /** Manca se l'agente è uno solo. */

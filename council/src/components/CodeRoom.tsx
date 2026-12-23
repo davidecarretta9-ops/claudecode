@@ -4,6 +4,7 @@ import { FileDiff, PanelLeftOpen, SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError, errorText } from '@/lib/api';
 import { ACCESS, AGENT_NAME, crewName, folderName, type Ask, type CodeConfig, type CodeSessionSummary, type CodeTask } from '@/lib/code';
+import { hasGuide } from '@/lib/task';
 import type { User } from '@/lib/types';
 import { CodeHome, CodeSetup, suggestCode } from './CodeSetup';
 import { CodeTaskView } from './CodeTaskView';
@@ -43,14 +44,16 @@ export function CodeRoom({
   onSidebar: () => void;
   onSettings: () => void;
   onLoad: (id: string) => Promise<void>;
-  onStart: (config: CodeConfig, prompt: string, files: string[]) => Promise<void>;
-  onSend: (id: string, prompt: string, files: string[]) => Promise<unknown>;
+  onStart: (config: CodeConfig, prompt: string, files: string[], guide?: boolean) => Promise<void>;
+  onSend: (id: string, prompt: string, files: string[], guide?: boolean) => Promise<unknown>;
   onUpdate: (id: string, patch: { config: CodeConfig }) => Promise<void>;
   /** Apre la richiesta di modifica su GitHub. */
   onPull: (id: string) => Promise<void>;
 }) {
   const [text, setText] = useState('');
   const files = useAttachments();
+  /** Se Claude decide prima come procedere. Vuoto finché l'utente non sceglie: vale per una richiesta sola. */
+  const [guide, setGuide] = useState<boolean>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [config, setConfig] = useState(() => suggestCode(user, sessions[0]?.config));
@@ -82,10 +85,11 @@ export function CodeRoom({
 
   function send() {
     if (!session && !config.folder) return setError(`Prima scegli ${config.cloud ? 'il repository' : 'la cartella'} su cui lavorare.`);
-    void attempt(() => (session ? onSend(session.id, text, files.ids) : onStart(config, text, files.ids))).then((ok) => {
+    void attempt(() => (session ? onSend(session.id, text, files.ids, guide) : onStart(config, text, files.ids, guide))).then((ok) => {
       if (!ok) return;
       setText((now) => (now === text ? '' : now)); // nel frattempo si può aver scritto altro
       files.clear();
+      setGuide(undefined);
     });
   }
   const answer = useCallback(
@@ -98,7 +102,7 @@ export function CodeRoom({
     [attempt, onUpdate, session],
   );
   const retry = useCallback(
-    (t: CodeTask) => id && void attempt(() => onSend(id, t.prompt, (t.attachments ?? []).map((a) => a.id))),
+    (t: CodeTask) => id && void attempt(() => onSend(id, t.prompt, (t.attachments ?? []).map((a) => a.id), t.guide)),
     [attempt, id, onSend],
   );
   const pull = useCallback(() => id && void attempt(() => onPull(id)), [attempt, id, onPull]);
@@ -230,6 +234,7 @@ export function CodeRoom({
             files={files}
             attach={!(session?.config ?? config).cloud}
             focusKey={id ?? 'nuova'}
+            guide={(session?.config ?? config).partner ? { on: guide ?? !hasGuide(tasks ?? []), set: setGuide, worker: AGENT_NAME.openai } : undefined}
             label="Richiesta"
             placeholder={session ? 'Chiedi altro' : config.partner ? 'Cosa devono fare Claude e Codex?' : `Cosa deve fare ${AGENT_NAME[config.provider]}?`}
             stopLabel="Interrompi il lavoro"
