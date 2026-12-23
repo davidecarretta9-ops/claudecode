@@ -31,7 +31,7 @@ const STATUS = {
 /** Interventi in cui un modello risponde all'altro con un verdetto. */
 const VERDICT: Partial<Record<StepRole, [yes: string, no: string]>> = {
   review: ['Concorda con la proposta', 'Non concorda, servono correzioni'],
-  agree: ['Il piano va bene', 'Chiede di cambiare il piano'],
+  agree: ['Il piano va bene', 'Ha cambiato il piano'],
 };
 
 /** A quale messaggio dell'altro risponde un intervento. */
@@ -95,7 +95,7 @@ function Said({ step: s, quote, turn }: { step: Step; quote?: Step; turn: Turn }
     );
   }
   const verdict = VERDICT[s.role];
-  const text = verdict || s.role === 'check' ? s.text.replace(/\n+[*_`]*VERDETTO.*$/i, '') : s.role === 'split' ? withoutSplit(s.text) : s.role === 'quick' ? s.text.replace(/<passa.*/s, '') : s.text;
+  const text = verdict || s.role === 'check' ? withoutSplit(s.text).replace(/\n+[*_`]*VERDETTO.*$/i, '') : s.role === 'split' ? withoutSplit(s.text) : s.role === 'quick' ? s.text.replace(/<passa.*/s, '') : s.text;
   const other = s.servedBy && s.servedBy !== s.model ? `, risponde ${modelName(s.provider, s.servedBy)}` : '';
   return (
     <Message
@@ -124,7 +124,7 @@ function Said({ step: s, quote, turn }: { step: Step; quote?: Step; turn: Turn }
         </Clamp>
       )}
       {s.truncated && <p className="mt-2 text-sm text-muted">Testo troncato: ha raggiunto la lunghezza massima.</p>}
-      {s.role === 'split' && s.split && s.split.parts.length > 0 && (
+      {(s.role === 'split' || s.role === 'agree') && s.split && s.split.parts.length > 0 && (
         <PartList split={s.split} names={PROVIDER_NAME} className="mt-3 border-t border-line pt-3 pb-1" />
       )}
     </Message>

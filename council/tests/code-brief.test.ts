@@ -48,10 +48,10 @@ describe('preparazione del prompt', () => {
 
   it('se sono in due decide anche chi fa cosa, senza un altro giro', async () => {
     const both: CodeConfig = { ...CONFIG, partner: { model: 'claude-sonnet-5-6', effort: 'low' } };
-    const block = '<divisione>\n{"parti":[{"chi":"Claude","cosa":"tutto","file":["/x/a.ts"]}],"prima":null,"controllo":false}\n</divisione>';
+    const block = '<divisione>\n{"parti":[{"chi":"Claude","cosa":"tutto","file":["/x/a.ts"]}],"prima":null}\n</divisione>';
     const { brief, call, task } = await play(`Il prompt.\n\n${block}`, both);
     expect(call.prompt).toContain('decidi come dividervi il lavoro');
-    expect(brief.split).toEqual({ parts: [{ provider: 'anthropic', title: 'tutto', files: ['a.ts'] }], check: false });
+    expect(brief.split).toEqual({ parts: [{ provider: 'anthropic', title: 'tutto', files: ['a.ts'] }] });
     expect(brief.prompt).not.toContain('divisione');
     expect(task.items[0]).toMatchObject({ text: 'Il prompt.' });
     expect(task.steps![0].split).toEqual(brief.split);

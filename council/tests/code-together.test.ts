@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyCodeEvent, type Ask, type CodeConfig, type CodeEvent, type CodeStep, type CodeTask } from '@/lib/code';
-import { covers, parseSplit, withoutSplit } from '@/lib/split';
+import { parseOpinion, parseSplit, withoutSplit } from '@/lib/split';
 import type { Provider } from '@/lib/types';
 import type { StageCall } from '@/server/code-agents';
 import { KNOWN } from '@/server/code-prompts';
@@ -15,14 +15,14 @@ const CONFIG: CodeConfig = {
   access: 'edit',
   partner: { model: 'gpt-6.2-sol', effort: 'low' },
 };
-type Call = { provider: Provider; kind: CodeStep['kind']; access: string; model: string; prompt: string; avoid?: string[]; fresh?: boolean };
+type Call = { provider: Provider; kind: CodeStep['kind']; access: string; model: string; prompt: string; fresh?: boolean };
 type Reply = string | Error;
 
 /** Simula i due agenti dopo la preparazione del prompt, scritta da Claude. `split`: come ha deciso di dividere.
- * `reply` decide cosa risponde ognuno, `edits` se chi scrive tocca un file. */
+ * `reply` decide cosa risponde ognuno. */
 async function play(
   reply: (c: Call, n: number) => Reply | Promise<Reply>,
-  { config = CONFIG, allow = true, edits = true as boolean | ((c: Call) => string), git = null as string | null | (() => string), split = '', abort = new AbortController() } = {},
+  { config = CONFIG, allow = true, split = '', abort = new AbortController() } = {},
 ) {
   const calls: Call[] = [];
   const asks: Omit<Ask, 'id'>[] = [];
@@ -38,14 +38,13 @@ async function play(
       signal: abort.signal,
       emit,
       ask: async (q) => (asks.push(q), { allow }),
-      changes: async () => (typeof git === 'function' ? git() : git),
       run: async (provider, call: StageCall) => {
-        const c: Call = { provider, kind: call.stage!, access: call.config.access, model: call.config.model, prompt: call.prompt, avoid: call.avoid, fresh: call.fresh };
+        const c: Call = { provider, kind: call.stage!, access: call.config.access, model: call.config.model, prompt: call.prompt, fresh: call.fresh };
         calls.push(c);
         const r = await reply(c, calls.filter((x) => x.kind === c.kind && x.provider === provider).length);
         if (r instanceof Error) throw r;
-        if (edits && (c.kind === 'work' || c.kind === 'join' || c.kind === 'fix')) {
-          call.emit({ type: 'item', item: { id: '1', status: 'done', kind: 'edit', files: [{ path: typeof edits === 'function' ? edits(c) : 'login.ts', kind: 'update', diff: '+ok' }] } });
+        if (c.kind === 'work' || c.kind === 'join') {
+          call.emit({ type: 'item', item: { id: '1', status: 'done', kind: 'edit', files: [{ path: 'login.ts', kind: 'update', diff: '+ok' }] } });
         }
         call.emit({ type: 'item', item: { id: '2', status: 'done', kind: 'text', text: r } });
         call.emit({ type: 'usage', usage: { input: 1, cacheRead: 0, cacheWrite: 0, output: 1 }, cost: 0.5 });
@@ -57,105 +56,81 @@ async function play(
   return { calls, asks, task, error: error as CouncilError | undefined, flow: calls.map((c) => `${c.provider}:${c.kind}`) };
 }
 /** Il piano comune: `parts` come `[chi, cosa, file]`. */
-const plan = (parts: [string, string, string[]?][], prima: string | null = null, controllo = true) =>
-  `Il piano.\n\n<divisione>\n${JSON.stringify({ parti: parts.map(([chi, cosa, file]) => ({ chi, cosa, file })), prima, controllo })}\n</divisione>`;
-const SOLO = plan([['Claude', 'tutto', ['login.ts']]]);
-const BOTH = plan([['Claude', 'la pagina', ['src/pagina.ts']], ['Codex', 'il server', ['./server/']]]);
+const plan = (parts: [string, string, string[]?][], extra: object = {}) =>
+  `Il piano.\n\n<divisione>\n${JSON.stringify({ parti: parts.map(([chi, cosa, file]) => ({ chi, cosa, file })), ...extra })}\n</divisione>`;
+const BOTH = plan([['Claude', 'la pagina', ['src/pagina.ts']], ['Codex', 'il server', ['./server/']]], { prima: 'Claude' });
 const YES = 'Tutto bene.\n\nVERDETTO: CONCORDO';
-const NO = 'Manca un caso.\n\nVERDETTO: NON CONCORDO';
 
-/** Risposte tranquille: ognuno fa il suo e chi controlla è d'accordo. */
-const reply = (over: Partial<Record<CodeStep['kind'], Reply>> = {}) => (c: Call): Reply =>
-  over[c.kind] ?? (c.kind === 'agree' || c.kind === 'review' ? YES : `testo ${c.kind} ${c.provider}`);
+/** Risposte tranquille: ognuno fa il suo e il piano va bene. */
+const reply = (over: Partial<Record<CodeStep['kind'], Reply>> = {}) => (c: Call): Reply => over[c.kind] ?? (c.kind === 'agree' ? YES : `testo ${c.kind} ${c.provider}`);
+const FLOW = ['openai:agree', 'anthropic:work', 'openai:join'];
+const busy = (p: Provider) => new CouncilError(appError('no_credit', p));
 
-describe('anche un lavoro piccolo si divide', () => {
-  it('uno fa la modifica, l’altro la completa e la unisce, il primo controlla', async () => {
-    const { calls, flow, task, error } = await play(reply(), { split: SOLO });
+describe('metà lavoro a testa', () => {
+  it('si accordano, uno fa la sua parte, l’altro parte da lì e chiude: nessun controllo dopo', async () => {
+    const { calls, flow, task, error, asks } = await play(reply(), { split: BOTH });
     expect(error).toBeUndefined();
-    expect(flow).toEqual(['anthropic:work', 'openai:join', 'anthropic:review']);
-    expect(calls.map((c) => c.access)).toEqual(['edit', 'edit', 'read']);
+    expect(flow).toEqual(FLOW);
+    expect(calls.map((c) => c.access)).toEqual(['read', 'edit', 'edit']);
     // Chi ha preparato il prompt lo conosce già, l'altro lo riceve intero.
-    expect(calls[0].prompt).toContain(KNOWN);
-    expect(calls[0].prompt).not.toContain('Sistema il login');
-    expect(calls[1].prompt).toContain('Sistema il login');
-    expect(calls[1].prompt).toContain('testo work anthropic');
-    expect(calls[1].prompt).toContain('Poi unisci il lavoro');
-    expect(calls[2].prompt).toContain('login.ts');
+    expect(calls[1].prompt).toContain(KNOWN);
+    expect(calls[1].prompt).toContain('Fai solo la tua parte:\n- la pagina (file: src/pagina.ts)');
+    expect(calls[1].prompt).toContain('non provare l’insieme');
+    expect(calls[2].prompt).toContain('Sistema il login');
+    expect(calls[2].prompt).toContain('testo work anthropic');
+    expect(calls[2].prompt).toContain('Fai solo la tua parte:\n- il server (file: ./server/)');
+    expect(calls[2].prompt).toContain('Non rifarla e non ricontrollarla');
+    expect(asks).toEqual([]);
+    expect(task.notices).toEqual([]);
     expect(task.cost).toBe(1.5);
-    expect(task.steps!.at(-1)).toMatchObject({ status: 'done', agrees: true });
-    expect(task.items.at(-1)).toMatchObject({ text: 'Tutto bene.' });
     // I due agenti usano gli stessi numeri per i passaggi: non devono sovrascriversi.
     expect(new Set(task.items.map((i) => i.id)).size).toBe(task.items.length);
   });
 
-  it('chi ha già lavorato controlla con i suoi ricordi e il suo modello', async () => {
-    const { calls } = await play(reply(), { split: SOLO });
-    expect(calls.filter((c) => c.fresh)).toEqual([]);
-    expect(calls[2].model).toBe('claude-opus-5-6');
+  it('per accordarsi basta il modello più leggero, senza i ricordi della sessione', async () => {
+    const config: CodeConfig = { ...CONFIG, partner: { model: 'gpt-6.2-sol', effort: 'medium' } };
+    const { calls, task } = await play(reply(), { config, split: BOTH });
+    expect(calls.map((c) => [c.model, !!c.fresh])).toEqual([['gpt-6-luna', true], ['claude-opus-5-6', false], ['gpt-6.2-sol', false]]);
+    expect(task.steps!.map((s) => s.effort)).toEqual(['low', 'high', 'medium']);
   });
 
-  it('senza una divisione chiara si divide comunque, senza altri giri', async () => {
-    expect((await play(reply())).flow).toEqual(['anthropic:work', 'openai:join', 'anthropic:review']);
+  it('se l’altro cambia il piano vale la sua versione, senza altri giri', async () => {
+    const other = plan([['Claude', 'solo i testi'], ['Codex', 'tutto il resto']], { prima: 'Codex' }).replace('Il piano.', 'Manca un caso.');
+    const { flow, calls, task } = await play(reply({ agree: other }), { split: BOTH });
+    expect(flow).toEqual(['openai:agree', 'openai:work', 'anthropic:join']);
+    expect(calls[1].prompt).toContain('Manca un caso.');
+    expect(calls[1].prompt).toContain('- tutto il resto');
+    expect(task.steps![0]).toMatchObject({ agrees: false, split: { parts: [{ title: 'solo i testi' }, { title: 'tutto il resto' }] } });
+    expect(task.items.some((i) => 'text' in i && i.text.includes('divisione'))).toBe(false);
   });
 
-  it('può cominciare l’altro', async () => {
-    const { flow, calls } = await play(reply(), { split: plan([['Codex', 'tutto', ['login.ts']]]) });
-    expect(flow).toEqual(['openai:work', 'anthropic:join', 'openai:review']);
-    expect(calls[0].prompt).toContain('Sistema il login');
+  it('senza una divisione chiara si divide comunque', async () => {
+    expect((await play(reply())).flow).toEqual(FLOW);
+    expect((await play(reply(), { split: plan([['Codex', 'tutto', ['login.ts']]]) })).flow).toEqual(['openai:agree', 'openai:work', 'anthropic:join']);
   });
 
-  it('anche nel cloud chi finisce per ultimo unisce il lavoro', async () => {
-    const { flow } = await play(reply(), { split: SOLO, config: { ...CONFIG, cloud: { base: 'main' } } });
-    expect(flow).toEqual(['anthropic:work', 'openai:join', 'anthropic:review']);
+  it('se l’accordo non riesce vale il piano già scritto', async () => {
+    const { flow, error } = await play((c) => (c.kind === 'agree' ? busy('openai') : reply()(c)), { split: BOTH });
+    expect(error).toBeUndefined();
+    expect(flow).toEqual(FLOW);
   });
 
-  it('se lavorano a turno il piano non va approvato', async () => {
-    const { flow } = await play(reply(), { split: plan([['Claude', 'a', ['a.ts']], ['Codex', 'b', ['b.ts']]], 'Codex') });
-    expect(flow).toEqual(['openai:work', 'anthropic:join', 'openai:review']);
-  });
-
-  it('corregge una volta sola, poi si ferma', async () => {
-    const { flow, calls, task } = await play(reply({ review: NO }), { split: SOLO });
-    expect(flow).toEqual(['anthropic:work', 'openai:join', 'anthropic:review', 'openai:fix']);
-    expect(calls[3].prompt).toContain('Manca un caso.');
-    expect(calls[3].access).toBe('edit');
-    expect(task.notices).toEqual([]);
-  });
-
-  it('salta il controllo solo per un ritocco davvero piccolo', async () => {
-    const tiny = plan([['Claude', 'un testo', ['login.ts']]], null, false);
-    const small = await play(reply(), { split: tiny });
-    expect(small.flow).toEqual(['anthropic:work', 'openai:join']);
-    expect(small.task.notices[0]).toMatch(/modifica piccola/);
-    const apart = plan([['Claude', 'a', ['a.ts']], ['Codex', 'b', ['b.ts']]], null, false);
-    expect((await play(reply(), { split: apart })).flow).toEqual(['anthropic:work', 'openai:work', 'anthropic:join']);
-    // Lo dicono le righe cambiate, non chi le ha scritte.
-    let n = 0;
-    const big = await play(reply(), { split: tiny, git: () => (n++ ? `--- a\n+++ b\n${'+riga\n'.repeat(151)}` : '') });
-    expect(big.flow).toEqual(['anthropic:work', 'openai:join', 'anthropic:review']);
-    // Se nella cartella c'erano già altre modifiche contano solo quelle di adesso.
-    expect((await play(reply(), { split: tiny, git: '+x\n'.repeat(50) })).flow).toHaveLength(2);
+  it('nel cloud vale il piano di chi prepara, e ogni intervento riceve la richiesta intera', async () => {
+    const { calls, flow } = await play(reply(), { split: BOTH, config: { ...CONFIG, cloud: { base: 'main' } } });
+    expect(flow).toEqual(FLOW.slice(1));
+    expect(calls.every((c) => c.prompt.includes('Sistema il login'))).toBe(true);
   });
 
   it('a una domanda rispondono insieme, a un saluto uno solo', async () => {
-    const ask = await play((c) => `risposta ${c.kind}`, { split: plan([]), edits: false, git: 'uguale' });
+    const ask = await play((c) => `risposta ${c.kind}`, { split: plan([]) });
     expect(ask.flow).toEqual(['openai:plan', 'anthropic:work']);
     expect(ask.calls[1].prompt).toContain('risposta plan');
-    expect((await play(() => 'Prego!', { split: plan([], null, false), edits: false, git: 'uguale' })).flow).toEqual(['anthropic:work']);
-  });
-
-  it('organizzare e controllare non usano lo sforzo più alto', async () => {
-    const efforts: string[] = [];
-    await play(reply({ review: NO }), { split: SOLO, config: { ...CONFIG, partner: { model: 'gpt-6.2-sol', effort: 'max' } } }).then(({ task }) =>
-      efforts.push(...task.steps!.map((s) => `${s.kind}:${s.effort}`)),
-    );
-    expect(efforts).toEqual(['work:high', 'join:max', 'review:medium', 'fix:max']);
+    expect((await play(() => 'Prego!', { split: plan([], { pronta: true }) })).flow).toEqual(['anthropic:work']);
   });
 
   it('in sola lettura rispondono insieme, tranne a un saluto', async () => {
     const config: CodeConfig = { ...CONFIG, access: 'read' };
-    const one = await play(reply(), { config, split: plan([]) });
-    expect(one.flow).toEqual(['anthropic:answer']);
+    expect((await play(reply(), { config, split: plan([]) })).flow).toEqual(['anthropic:answer']);
     const two = await play(reply(), { config, split: plan([['Codex', 'se il login è sicuro']]) });
     expect(two.flow).toEqual(['openai:plan', 'anthropic:answer']);
     expect(two.calls[0].prompt).toContain('se il login è sicuro');
@@ -164,82 +139,17 @@ describe('anche un lavoro piccolo si divide', () => {
     expect((await play(reply(), { config })).flow).toEqual(['openai:plan', 'anthropic:answer']);
   });
 
-  it('si ferma se serve l’utente', async () => {
-    const key = new CouncilError(appError('invalid_key', 'anthropic'));
-    const { error, flow } = await play(() => key, { split: SOLO });
-    expect(error?.app.code).toBe('invalid_key');
-    expect(flow).toEqual(['anthropic:work', 'openai:work']);
-  });
-
-  it('se il controllo non riesce tiene il lavoro e avvisa', async () => {
-    const { error, task } = await play((c) => (c.kind === 'review' ? new CouncilError(appError('no_credit', 'anthropic')) : 'ok'));
-    expect(error).toBeUndefined();
-    expect(task.notices[0]).toMatch(/Claude Agent non l’ha controllato/);
+  it('si ferma se nessuno dei due può lavorare', async () => {
+    const { error, flow } = await play((c) => (c.kind === 'agree' ? YES : busy(c.provider)), { split: BOTH });
+    expect(error?.app.code).toBe('no_credit');
+    expect(flow).toEqual(FLOW);
   });
 
   it('si interrompe senza avviare altri interventi', async () => {
     const abort = new AbortController();
-    const { error, flow } = await play((c) => (c.kind === 'work' && abort.abort(), 'ok'), { abort });
+    const { error, flow } = await play((c) => (c.kind === 'work' && abort.abort(), YES), { abort });
     expect(error?.app.code).toBe('stopped');
-    expect(flow).toHaveLength(1);
-  });
-});
-
-describe('parti separate', () => {
-  const FLOW = ['openai:agree', 'anthropic:work', 'openai:work', 'anthropic:join', 'openai:review'];
-
-  it('l’altro approva, ognuno fa la sua parte, uno unisce e l’altro controlla', async () => {
-    const { calls, flow, task, error, asks } = await play(reply(), { split: BOTH });
-    expect(error).toBeUndefined();
-    expect(flow).toEqual(FLOW);
-    expect(calls.map((c) => c.access)).toEqual(['read', 'edit', 'edit', 'edit', 'read']);
-    expect(calls[1].prompt).toContain('Fai solo la tua parte:\n- la pagina (file: src/pagina.ts)');
-    expect(calls[1].avoid).toEqual(['./server/']);
-    expect(calls[2].avoid).toEqual(['src/pagina.ts']);
-    expect(calls[2].prompt).toContain(KNOWN); // l'ha già ricevuta quando ha approvato il piano
-    expect(calls[3].prompt).toContain('testo work openai');
-    expect(calls[4].prompt).toContain('testo join anthropic');
-    expect(asks).toEqual([]);
-    expect(task.notices).toEqual([]);
-    expect(task.steps!.filter((s) => s.split).map((s) => s.kind)).toEqual(['work', 'work']);
-  });
-
-  it('nel cloud ogni intervento riceve la richiesta intera', async () => {
-    const { calls } = await play(reply(), { split: BOTH, config: { ...CONFIG, cloud: { base: 'main' } } });
-    expect(calls.every((c) => c.prompt.includes('Sistema il login'))).toBe(true);
-  });
-
-  it('lavorano davvero nello stesso momento, ma a turno se condividono un file o uno aspetta l’altro', async () => {
-    const together = async (split: string) => {
-      let open = 0;
-      let max = 0;
-      const { flow, calls } = await play(
-        async (c) => {
-          if (c.kind !== 'work') return reply()(c);
-          max = Math.max(max, ++open);
-          await new Promise((r) => setTimeout(r, 5));
-          open--;
-          return `fatto ${c.provider}`;
-        },
-        { split },
-      );
-      return { max, order: flow.filter((f) => f.endsWith('work')), second: calls.filter((c) => c.kind === 'work' || c.kind === 'join')[1] };
-    };
-    expect((await together(BOTH)).max).toBe(2);
-    const shared = await together(plan([['Claude', 'a', ['src']], ['Codex', 'b', ['src/b.ts']]]));
-    expect(shared).toMatchObject({ max: 1, order: ['anthropic:work'] });
-    const waiting = await together(plan([['Claude', 'a', ['a.ts']], ['Codex', 'b', ['b.ts']]], 'Codex'));
-    expect(waiting).toMatchObject({ max: 1, order: ['openai:work'], second: { avoid: [] } });
-    expect(waiting.second.prompt).toContain('fatto openai');
-    expect((await together(plan([['Claude', 'a'], ['Codex', 'b', ['b.ts']]]))).max).toBe(1);
-  });
-
-  it('se l’altro non è d’accordo il piano cambia, una volta sola', async () => {
-    const { flow, calls, task } = await play(reply({ agree: NO, split: SOLO }), { split: BOTH });
-    expect(flow).toEqual(['openai:agree', 'anthropic:split', 'anthropic:work', 'openai:join', 'anthropic:review']);
-    expect(calls[1].prompt).toContain('Manca un caso.');
-    expect(calls[2].prompt).toContain('Il piano.');
-    expect(task.items.some((i) => 'text' in i && i.text.includes('divisione'))).toBe(false);
+    expect(flow).toEqual(FLOW.slice(0, 2));
   });
 
   it('con “Chiede prima” chiede il permesso anche per Codex', async () => {
@@ -248,33 +158,27 @@ describe('parti separate', () => {
     expect(yes.asks).toHaveLength(1);
     expect(yes.asks[0]).toMatchObject({ by: 'openai', detail: 'il server\n  ./server/' });
     const no = await play(reply(), { config, allow: false, split: BOTH });
-    expect(no.flow.slice(1)).toEqual(['anthropic:work', 'openai:review']);
-    expect(no.calls.every((c) => c.provider === 'anthropic' || c.access === 'read')).toBe(true);
+    expect(no.flow).toEqual(['openai:agree', 'anthropic:work']);
+    expect(no.calls[1].prompt).toContain('Realizza tu tutta la richiesta');
     expect(no.task.notices[0]).toMatch(/fa tutto Claude Agent/);
   });
 
   it('con “Fa tutto da solo” non chiede nulla', async () => {
     const { asks, calls } = await play(reply(), { config: { ...CONFIG, access: 'auto' }, split: BOTH });
     expect(asks).toEqual([]);
-    expect(calls.map((c) => c.access)).toEqual(['read', 'auto', 'auto', 'auto', 'read']);
+    expect(calls.map((c) => c.access)).toEqual(['read', 'auto', 'auto']);
   });
 
-  it('se uno dei due non finisce, l’altro completa la sua parte', async () => {
-    const busy = (p: Provider) => new CouncilError(appError('no_credit', p));
-    const helper = await play((c) => (c.kind === 'work' && c.provider === 'openai' ? busy('openai') : reply()(c)), { split: BOTH });
-    expect(helper.error).toBeUndefined();
-    expect(helper.flow).toEqual(FLOW);
-    expect(helper.calls[3].prompt).toMatch(/Codex non ha finito la sua parte.*\n- il server/);
-    expect(helper.task.notices[0]).toMatch(/La parte di Codex la completa Claude Agent/);
-    const leader = await play((c) => (c.kind === 'work' && c.provider === 'anthropic' ? busy('anthropic') : reply()(c)), { split: BOTH });
-    expect(leader.flow.slice(3)).toEqual(['openai:join', 'anthropic:review']);
-    const none = await play((c) => (c.kind === 'work' ? busy(c.provider) : reply()(c)), { split: BOTH });
-    expect(none.error?.app.code).toBe('no_credit');
-  });
-
-  it('segnala a chi unisce i file toccati fuori dalla propria parte', async () => {
-    const { calls } = await play(reply(), { split: BOTH, edits: () => 'src/pagina.ts' });
-    expect(calls[3].prompt).toContain('ha modificato anche file della tua parte (src/pagina.ts)');
+  it('se uno dei due non finisce, l’altro completa solo ciò che manca', async () => {
+    const start = await play((c) => (c.kind === 'work' ? busy('anthropic') : reply()(c)), { split: BOTH });
+    expect(start.error).toBeUndefined();
+    expect(start.flow).toEqual(FLOW);
+    expect(start.calls[2].prompt).toContain('- la pagina (file: src/pagina.ts)\n- il server (file: ./server/)');
+    expect(start.task.notices[0]).toMatch(/La parte di Claude Agent la completa Codex/);
+    const end = await play((c) => (c.kind === 'join' && c.provider === 'openai' ? busy('openai') : reply()(c)), { split: BOTH });
+    expect(end.error).toBeUndefined();
+    expect(end.flow).toEqual([...FLOW, 'anthropic:join']);
+    expect(end.calls[3].prompt).toContain('Fai solo la tua parte:\n- il server (file: ./server/)\n');
   });
 });
 
@@ -288,10 +192,8 @@ describe('lettura della divisione', () => {
     expect(withoutSplit('Il piano.\n\n<divisione>\n{"par')).toBe('Il piano.');
   });
 
-  it('riconosce i file di una cartella', () => {
-    expect(covers(['src/'], 'src/a.ts')).toBe(true);
-    expect(covers(['./src/**'], 'SRC\\a.ts')).toBe(true);
-    expect(covers(['src/a.ts'], 'src/a.tsx')).toBe(false);
-    expect(covers(['.'], 'qualunque')).toBe(true);
+  it('nel parere dell’altro la sua divisione vale più del verdetto', () => {
+    expect(parseOpinion(YES)).toEqual({ text: 'Tutto bene.', agrees: true });
+    expect(parseOpinion(`Cambio.\nVERDETTO: CONCORDO\n${BOTH.slice(BOTH.indexOf('<'))}`)).toMatchObject({ text: 'Cambio.', agrees: false, split: { first: 'anthropic' } });
   });
 });

@@ -28,6 +28,8 @@ interface Talk {
   system: string;
   content: Part[];
   web: boolean;
+  /** Ricerche al massimo, se meno di `MAX_SEARCHES`. */
+  searches?: number;
   signal: AbortSignal;
   onText: (text: string) => void;
   onSearch: (query: string) => void;
@@ -69,7 +71,7 @@ export function flatten(messages: Message[]): Part[] {
 
 // ---------- Claude ----------
 
-async function askClaude({ model, effort, system, content, web, signal, onText, onSearch, onUsage }: Talk): Promise<Reply> {
+async function askClaude({ model, effort, system, content, web, searches: most = MAX_SEARCHES, signal, onText, onSearch, onUsage }: Talk): Promise<Reply> {
   const { query } = await load(() => import(/* turbopackIgnore: true */ '@anthropic-ai/claude-agent-sdk'), 'anthropic');
   const abort = new AbortController();
   const stop = () => abort.abort();
@@ -78,7 +80,7 @@ async function askClaude({ model, effort, system, content, web, signal, onText, 
 
   let searches = 0;
   const count: HookCallback = async (input) => {
-    if (input.hook_event_name !== 'PreToolUse' || ++searches <= MAX_SEARCHES) return {};
+    if (input.hook_event_name !== 'PreToolUse' || ++searches <= most) return {};
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',

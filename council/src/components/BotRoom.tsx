@@ -12,7 +12,7 @@ import { BotFace } from './BotFace';
 import { Composer } from './Composer';
 import { Markdown } from './Markdown';
 import { Clamp, Happened, Message } from './Talk';
-import { Button, cx, IconButton, Logo, Mark } from './ui';
+import { Button, cx, IconButton, Logo } from './ui';
 import { useAttachments } from './useAttachments';
 import { useFollow } from './useFollow';
 
@@ -398,7 +398,7 @@ function Steps({ steps, onOpen }: { steps: BotStep[]; onOpen: () => void }) {
               provider={s.provider}
               name={PROVIDER_NAME[s.provider]}
               about={ABOUT[s.kind]}
-              verdict={s.kind === 'review' ? { agrees: !!s.agrees, text: s.agrees ? 'La risposta va bene' : 'C’è da correggere' } : undefined}
+              verdict={s.kind === 'agree' ? { agrees: !!s.agrees, text: s.agrees ? 'Il piano va bene' : 'Ha cambiato il piano' } : s.kind === 'review' ? { agrees: !!s.agrees, text: s.agrees ? 'La risposta va bene' : 'C’è da correggere' } : undefined}
             >
               <Clamp running={false} onOpen={onOpen}>
                 <Markdown text={s.text} />
@@ -418,6 +418,7 @@ function Steps({ steps, onOpen }: { steps: BotStep[]; onOpen: () => void }) {
 const ABOUT: Record<BotStep['kind'], string> = {
   scout: '',
   split: 'propone come dividersi il lavoro',
+  agree: 'valuta il piano',
   part: 'fa la sua parte',
   draft: 'propone una risposta',
   final: 'fa la sua parte e scrive la risposta',

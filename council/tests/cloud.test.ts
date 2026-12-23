@@ -101,9 +101,8 @@ describe('lavoro nel cloud', () => {
       earlier,
     });
     await cloud.run('anthropic', { config: CONFIG, prompt: 'Cambia il saluto', signal, emit, ask: async () => ({ allow: true }) });
-    const changes = await cloud.changes();
     await cloud.finish();
-    return { events, changes, result: events.find((e) => e.type === 'result')?.result };
+    return { events, result: events.find((e) => e.type === 'result')?.result };
   }
   const work = (code: string) => [
     { sha: 'm1', message: 'A metà' },
@@ -112,9 +111,8 @@ describe('lavoro nel cloud', () => {
 
   it('aspetta la consegna vera, la ripulisce e lascia un ramo solo', async () => {
     const { refs, sent } = fake(work);
-    const { events, changes, result } = await play();
+    const { events, result } = await play();
     expect(events.findLast((e) => e.type === 'item')).toMatchObject({ item: { kind: 'text', text: 'Fatto.\n\n# Titolo' } });
-    expect(changes).toBe('+riga');
     expect(result).toMatchObject({ branch: 'council/abcdefgh' });
     expect([...refs].map(([name, r]) => [name, r.sha])).toEqual([['main', 'm0'], ['council/abcdefgh', 'm2']]);
     expect(sent[0]).toContain('git fetch origin main');

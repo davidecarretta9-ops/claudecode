@@ -17,6 +17,8 @@ export interface BotCall {
   system: string;
   messages: { role: 'user' | 'assistant'; content: string; parts?: Part[] }[];
   web: boolean;
+  /** Ricerche al massimo, se meno di `MAX_SEARCHES`. */
+  searches?: number;
   timezone: string;
   signal: AbortSignal;
   /** Avvisa a ogni ricerca, per mostrare cosa sta facendo il bot. */
@@ -70,7 +72,7 @@ async function callOpenAI(apiKey: string, req: BotCall, signal: AbortSignal): Pr
           { type: 'web_search' as const, user_location: { type: 'approximate' as const, timezone: req.timezone } },
         ],
         // Conta anche le pagine aperte, non solo le ricerche.
-        max_tool_calls: MAX_SEARCHES * 2,
+        max_tool_calls: (req.searches ?? MAX_SEARCHES) * 2,
       }),
     },
     { signal },
@@ -150,7 +152,7 @@ async function callAnthropic(apiKey: string, req: BotCall, signal: AbortSignal):
             {
               type: 'web_search_20260318' as const,
               name: 'web_search' as const,
-              max_uses: MAX_SEARCHES,
+              max_uses: req.searches ?? MAX_SEARCHES,
               user_location: { type: 'approximate' as const, timezone: req.timezone },
             },
           ],

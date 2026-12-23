@@ -87,13 +87,13 @@ export interface Source {
 /** Un intervento, quando ChatGPT e Claude lavorano insieme. */
 export interface BotStep {
   /** `scout`: il modello più leggero, che prova per primo in un bot con un modello solo. Non si mostra.
-   * `draft` resta per i messaggi salvati. */
-  kind: 'scout' | 'split' | 'part' | 'draft' | 'final' | 'review' | 'fix';
+   * `draft`, `review` e `fix` restano per i messaggi salvati. */
+  kind: 'scout' | 'split' | 'agree' | 'part' | 'draft' | 'final' | 'review' | 'fix';
   provider: Provider;
   model: string;
   /** Proposta o osservazioni. */
   text?: string;
-  /** Solo per i controlli: la risposta va bene. */
+  /** Il piano va bene, o la risposta nei messaggi salvati. */
   agrees?: boolean;
   failed?: boolean;
 }

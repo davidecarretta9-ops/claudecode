@@ -54,7 +54,6 @@ interface Script {
   split: string;
   agree: string;
   part: string | Record<Provider, string>;
-  check: string;
   analysis: string | Record<Provider, string>;
   critique: string | Record<Provider, string>;
   criteria: string;
@@ -63,14 +62,12 @@ interface Script {
   synthesis: string;
 }
 
-const divided = (plan: string, parts: Record<Provider, string>, controllo = true) =>
+const divided = (plan: string, parts: Record<Provider, string>) =>
   `${plan}\n\n<divisione>\n${JSON.stringify({
     parti: [
       { chi: 'ChatGPT', cosa: parts.openai },
       { chi: 'Claude', cosa: parts.anthropic },
     ],
-    prima: null,
-    controllo,
   })}\n</divisione>`;
 
 const RATE_LIMITER: Script = {
@@ -97,9 +94,6 @@ ${LUA}
 
 **Meno sicuro di:** la raffica iniziale, pari alla capacità, potrebbe non essere gradita.`,
   },
-  check: `Il tuo script mi torna: è atomico e non dipende dall’orologio dei server.
-
-Ti manca solo una cosa: di’ che cosa fare con il secondo valore restituito. È l’attesa da mettere in \`Retry-After\`.`,
   analysis: { openai: FIXED_WINDOW, anthropic: SLIDING_LOG },
   critique: {
     openai: `Il tuo registro scorrevole salva una voce per richiesta. Un cliente con limite di 100.000 richieste al minuto occupa da solo diversi megabyte, e ogni pulizia del set costa di più proprio quando il traffico sale.
@@ -176,13 +170,11 @@ function generic(question: string): Script {
 
 > ${short}`,
       { openai: 'La prima metà del lavoro', anthropic: 'La seconda metà del lavoro' },
-      false,
     ),
-    agree: `*Testo simulato.* L’altro modello approva il piano oppure chiede di cambiarlo.
+    agree: `*Testo simulato.* L’altro modello approva il piano oppure lo cambia.
 
 VERDETTO: CONCORDO`,
-    part: `*Testo simulato.* Qui un modello svolge la sua parte. L’altro la controlla e aggiunge la propria nella risposta.`,
-    check: `*Testo simulato.* Qui un modello controlla la parte dell’altro e segnala errori e lacune.`,
+    part: `*Testo simulato.* Qui un modello svolge la sua parte. L’altro parte da qui e aggiunge la propria nella risposta.`,
     analysis: `*Testo simulato.* Con una chiave API reale, qui il modello analizzerebbe da solo la tua domanda:
 
 > ${short}
@@ -224,7 +216,7 @@ function scriptText(req: CallRequest): string {
   const script = req.question.trim() === DEMO_QUESTION ? RATE_LIMITER : generic(req.question);
   if (req.role === 'review') return script.review[Math.min(req.round ?? 1, 2) - 1];
   // In demo il modello leggero non prova: si vede il percorso completo.
-  if (req.role === 'quick') return '<passa/>';
+  if (req.role === 'quick' || req.role === 'check') return '<passa/>';
   const value = script[req.role];
   return typeof value === 'string' ? value : value[req.provider];
 }

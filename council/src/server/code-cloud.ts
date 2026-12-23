@@ -35,8 +35,6 @@ interface Point {
 export interface Cloud {
   /** Fa lavorare un agente nel cloud. Prende il posto degli agenti sul computer. */
   run: (provider: Provider, call: StageCall) => Promise<void>;
-  /** Le righe cambiate finora. */
-  changes: () => Promise<string>;
   /** Raccoglie il lavoro su un ramo solo e toglie quelli di passaggio. */
   finish: () => Promise<void>;
 }
@@ -170,11 +168,6 @@ export async function openCloud({
     });
   }
 
-  async function changes() {
-    const points = [head, ...loose].filter((p) => p.sha !== start.sha);
-    return (await Promise.all(points.map((p) => compare(github, repo, start.sha, p.sha, signal)))).filter(Boolean).join('\n');
-  }
-
   async function finish() {
     if (signal.aborted && open.has('anthropic')) {
       emit({ type: 'notice', text: 'Claude può continuare nel cloud: per fermarlo apri la sua sessione su claude.ai.' });
@@ -196,5 +189,5 @@ export async function openCloud({
     await Promise.all([...temporary].filter((b) => !keep.has(b)).map((b) => dropBranch(github, repo, b).catch(console.error)));
   }
 
-  return { run, changes, finish };
+  return { run, finish };
 }

@@ -8,7 +8,7 @@ import { AGENT_NAME, applyCodeEvent, clip, folderName, type Ask, type CodeConfig
 import { titleFrom } from '@/lib/turn';
 import type { AppError, Provider } from '@/lib/types';
 import { parseQuestion } from './ask';
-import { pendingChanges, workFolder } from './code-access';
+import { workFolder } from './code-access';
 import { agentsDir, planMemories } from './agent-env';
 import { claudeAgent, codexAgent, type Agent, type Answer, type StageCall } from './code-agents';
 import { prepareBrief } from './code-brief';
@@ -276,9 +276,7 @@ function start(
       const relay: StageCall['emit'] = (ev) =>
         emit(ev.type === 'usage' && spent ? { ...ev, usage: addUsage(ev.usage, spent), cost: ev.cost + brief.cost } : ev);
       if (config.partner) {
-        // In demo la cartella non si legge nemmeno.
-        const changes = () => (demo ? Promise.resolve('') : (cloud ? cloud.changes() : pendingChanges(config.folder)).catch(() => null));
-        await workTogether({ config, brief, signal, emit: relay, ask, changes, run: runAgent });
+        await workTogether({ config, brief, signal, emit: relay, ask, run: runAgent });
       } else await runAgent(config.provider, { config, prompt: brief.by && !config.cloud ? go(config.access === 'read') : brief.prompt, signal, emit: relay, ask });
     } catch (e) {
       if (!(e instanceof CouncilError)) console.error(e);

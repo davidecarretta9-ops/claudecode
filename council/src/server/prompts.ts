@@ -86,22 +86,20 @@ ${block('critica', criticism)}
 
 ${task(`Fase 2, correzione. Hai scritto tu la proposta, l'altro modello l'ha criticata. Valuta ogni obiezione: se è fondata correggi, se non lo è spiega in una frase perché la respingi. Poi scrivi la versione aggiornata e completa della proposta.`)}`;
 
-const FORMAT = `Chiudi con questo blocco, scritto esattamente in questo formato:
+const FORMAT = `Per la divisione usa questo blocco, scritto esattamente in questo formato, come ultima cosa:
 <divisione>
-{"parti": [{"chi": "ChatGPT", "cosa": "descrizione breve"}, {"chi": "Claude", "cosa": "descrizione breve"}], "prima": null, "controllo": false}
+{"parti": [{"chi": "ChatGPT", "cosa": "descrizione breve"}, {"chi": "Claude", "cosa": "descrizione breve"}]}
 </divisione>
-- "cosa" la legge anche l'utente: una frase semplice, nella sua lingua.
-- "prima" è null se potete lavorare nello stesso momento. Scrivi "ChatGPT" o "Claude" solo se l'altro non può cominciare senza quella parte.
-- "controllo" raddoppia il consumo: è true solo se un errore costa caro (salute, soldi, leggi, dati da non perdere) o se è molto facile sbagliare (calcoli lunghi, codice complicato). Nel dubbio è false.`;
+- "cosa" la legge anche l'utente: una frase semplice, nella sua lingua.`;
 
 const HOW = `Come dividere:
 - parti indipendenti e di peso simile, che insieme coprono tutta la domanda senza sovrapporsi;
 - se una parte dipende da una scelta comune (ipotesi, nomi, unità, struttura), decidila qui, così nessuno deve aspettare;
-- se la domanda è piccola, uno risponde e l'altro cerca verifiche, casi particolari o alternative che l'utente non ha considerato;
+- anche se la domanda è piccola, dai a ognuno domande diverse: mai uno che risponde e l'altro che verifica, costerebbe il doppio;
 - affida ogni parte a chi la può fare meglio.`;
 
 export const split = (me: Provider, other: Provider) =>
-  task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}, l'altro modello è ${PROVIDER_NAME[other]}. Il lavoro si divide sempre: tutti e due dovete avere una parte vera. Proponi il piano all'altro, senza scrivere la soluzione: in al massimo 4 righe, come interpreti la richiesta, quali vincoli contano e le scelte comuni a tutti e due. L'altro vede solo gli ultimi messaggi: se la richiesta riprende cose dette prima, riportale. ${MESSAGE}
+  task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}, l'altro modello è ${PROVIDER_NAME[other]}. Il lavoro si divide sempre: tutti e due dovete avere una parte vera. Prima trovate una soluzione comune, poi ognuno fa la sua metà: comincia ${PROVIDER_NAME[other]}, tu parti dal suo lavoro e scrivi la risposta. Proponi il piano all'altro, senza svolgerlo: in al massimo 4 righe, come interpreti la richiesta, quali vincoli contano e la soluzione che proponi. L'altro vede solo gli ultimi messaggi: se la richiesta riprende cose dette prima, riportale. ${MESSAGE}
 ${HOW}
 ${FORMAT}
 
@@ -110,40 +108,24 @@ Unica eccezione: se non c'è nulla da dividere, cioè per un saluto, un ringrazi
 {"parti": [], "pronta": true}
 </divisione>`);
 
-const list = (s: Split) =>
-  [
-    ...s.parts.map((p) => `- ${PROVIDER_NAME[p.provider]}: ${p.title}`),
-    ...(s.first ? [`Comincia ${PROVIDER_NAME[s.first]}, poi l'altro.`] : s.check === false ? [] : ['Lavorate nello stesso momento.']),
-  ].join('\n');
+const list = (s: Split) => s.parts.map((p) => `- ${PROVIDER_NAME[p.provider]}: ${p.title}`).join('\n');
 const plan = (text: string, s: Split) => block('piano', `${text}\n\n${list(s)}`);
 
+/** L'altro approva la soluzione comune, oppure la cambia lui: niente altri giri. */
 export const agree = (text: string, s: Split, me: Provider, other: Provider) =>
   `${plan(text, s)}
 
-${task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}. ${PROVIDER_NAME[other]} propone questo piano e questa divisione del lavoro. Controlla che la domanda sia interpretata bene, che nulla sia stato dimenticato e che la tua parte sia chiara. Se serve cambiare qualcosa, di' cosa e perché in poche righe. Se va bene, basta una frase. Non chiedere modifiche per dettagli e non scrivere la soluzione. ${MESSAGE}
-
-Chiudi con una riga finale scritta esattamente così:
-VERDETTO: CONCORDO
-se si può cominciare, altrimenti:
-VERDETTO: NON CONCORDO`)}`;
-
-export const resplit = (text: string, s: Split, criticism: string, other: Provider) =>
-  `${plan(text, s)}
-
-${block('critica', criticism)}
-
-${task(`Fase 1, piano comune. Il piano è tuo, la critica è di ${PROVIDER_NAME[other]}. Accogli le osservazioni giuste, spiega in una frase perché scarti le altre e scrivi il piano definitivo, completo. Dopo si comincia. ${MESSAGE}
-${HOW}
+${task(`Fase 1, piano comune. Tu sei ${PROVIDER_NAME[me]}. ${PROVIDER_NAME[other]} propone questa soluzione e questa divisione del lavoro. Decidi in fretta, senza scrivere la soluzione. ${MESSAGE}
+- Se va bene, scrivi una frase e chiudi con questa riga: VERDETTO: CONCORDO
+- Solo se c'è un errore vero, manca qualcosa o le due parti si sovrappongono, scrivi in al massimo 2 righe cosa cambi, poi la divisione corretta. Vale la tua versione e si comincia subito.
 ${FORMAT}`)}`;
 
-export const part = (text: string, s: Split, who: Provider, done?: string, substitute = false) =>
+export const part = (text: string, s: Split, who: Provider) =>
   `${plan(text, s)}
 
-${done ? `${block('parte', done)}\n\n` : ''}${task(`Fase 2, lavoro diviso. ${
-    substitute ? `${PROVIDER_NAME[who]} non è riuscito a fare la sua parte: falla tu.` : `Avete deciso insieme il piano. Tu sei ${PROVIDER_NAME[who]}: fai solo la tua parte.`
-  }
+${task(`Fase 2, lavoro diviso. Avete deciso insieme il piano. Tu sei ${PROVIDER_NAME[who]}: fai solo la tua parte.
 ${partsOf(s, who).map((p) => `- ${p.title}`).join('\n')}
-${done ? "Sopra trovi la parte già finita: parti da lì e non ripeterla.\n" : ''}Scrivi appunti essenziali, non il testo finale: la risposta verrà scritta partendo da qui. Metti per intero solo il codice e i risultati. Rispetta le scelte comuni del piano; se il piano ha un errore o dimentica qualcosa, dillo in una riga. Alla fine segnala in una riga ciò di cui sei meno sicuro. Vai dritto al contenuto, senza introduzioni.`)}`;
+Nessuno la rifarà o la ricontrollerà, quindi consegnala giusta e completa. Scrivi appunti essenziali, non il testo finale: la risposta verrà scritta partendo da qui. Metti per intero solo il codice e i risultati. Rispetta le scelte comuni del piano; se ha un errore, dillo in una riga. Vai dritto al contenuto, senza introduzioni.`)}`;
 
 /**
  * Chi scrive la risposta ci mette dentro la propria parte: un intervento solo invece di due.
@@ -157,33 +139,18 @@ ${ready ? `${block('parte', ready)}\n\n` : ''}${task(`Fase 3, risposta finale. T
   }:
 ${owners.flatMap((o) => partsOf(s, o)).map((p) => `- ${p.title}`).join('\n')}
 Falla adesso e scrivi direttamente la risposta definitiva per l'utente, completa di tutto.${
-    ready ? ' Prima di usare la parte già pronta controllala: correggi gli errori, aggiungi ciò che manca e togli le ripetizioni.' : ''
+    ready ? ' La parte già pronta non va rifatta né ricontrollata: usala così com’è. Correggila solo se noti un errore evidente.' : ''
   }
 ${ANSWER}`)}`;
 
-export const check = (theirs: string, own: string) =>
-  `${block('parte', own, ' autore="tu"')}
-
-${block('parte', theirs, ' autore="altro modello"')}
-
-${task(`Fase 2, controllo. Controlla la parte dell'altro modello e che vada d’accordo con la tua.
-- Errori: cosa è sbagliato, con la prova o un controesempio, e come correggerlo.
-- Lacune: cosa manca e perché conta.
-- Contrasti: dove le due parti non si incastrano.
-Una o due righe per punto. Salta i punti vuoti. Se va tutto bene, dillo in una frase. Non riscrivere la parte e non segnalare questioni di stile. ${MESSAGE}`)}`;
-
-export type Material = { tag: 'proposta' | 'critica' | 'parte'; text: string };
+export type Material = { tag: 'proposta' | 'critica'; text: string };
 
 export const synthesis = (material: Material[], unresolved: boolean) =>
   `${material.map((m) => block(m.tag, m.text)).join('\n\n')}
 
 ${task(`Fase 3, risposta finale. Usa il materiale qui sopra per scrivere la risposta definitiva per l'utente.
 - Tieni le parti corrette, applica le correzioni fondate, scarta quelle sbagliate.
-- Dove le proposte sono in conflitto, decidi tu in base agli argomenti e, se la scelta conta, spiega il motivo.${
-    material.some((m) => m.tag === 'parte')
-      ? "\n- Le parti si completano: uniscile in un testo unico, togli le ripetizioni e controlla quella che non hai scritto tu prima di usarla."
-      : ''
-  }
+- Dove le proposte sono in conflitto, decidi tu in base agli argomenti e, se la scelta conta, spiega il motivo.
 ${ANSWER}${
     unresolved ? '\n- Alcune obiezioni non sono state risolte: riporta i limiti che ne derivano.' : ''
   }`)}`;

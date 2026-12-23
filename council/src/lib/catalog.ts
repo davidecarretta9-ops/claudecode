@@ -175,7 +175,7 @@ export const MODES: { id: Mode; label: string; hint: string }[] = [
   {
     id: 'split',
     label: 'Lavoro diviso',
-    hint: 'Ognuno fa la sua parte, uno controlla quella dell’altro e scrive la risposta. A un saluto risponde uno solo.',
+    hint: 'Si accordano su una soluzione, poi ognuno fa la sua metà. Nulla viene fatto due volte. A un saluto risponde uno solo.',
   },
   {
     id: 'debate',

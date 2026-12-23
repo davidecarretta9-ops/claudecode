@@ -9,14 +9,14 @@ const DIFF = `-const saluto = 'ciao';
 const OUTRO = (what: string, cloud: boolean) =>
   `**Questa è una demo:** non ho letto né modificato nessun file. ${what}\n\nPer lavorare davvero, collega ${cloud ? 'GitHub e i tuoi abbonamenti' : 'la chiave API'} dalle impostazioni e disattiva la modalità demo.`;
 
-const divided = (parti: object[]) => `<divisione>\n${JSON.stringify({ parti, prima: null })}\n</divisione>`;
+const divided = (parti: object[]) => `<divisione>\n${JSON.stringify({ parti, prima: 'Claude' })}\n</divisione>`;
 const PARTS = divided([
   { chi: 'Claude', cosa: 'Cambiare il saluto', file: ['esempio.js'] },
   { chi: 'Codex', cosa: 'Scrivere una prova automatica', file: ['prova.js'] },
 ]);
 const OPINION = divided([
-  { chi: 'Claude', cosa: 'Verificare dove compare il saluto' },
-  { chi: 'Codex', cosa: 'Verificare dove compare il saluto' },
+  { chi: 'Claude', cosa: 'Guardare dove si scrive il saluto' },
+  { chi: 'Codex', cosa: 'Guardare chi usa quel testo' },
 ]);
 
 /** Lavoro simulato: mostra come funziona, senza toccare la cartella e senza costi. */
@@ -55,22 +55,11 @@ export const demoAgent: Agent = async ({ config, granted, prompt, stage, signal,
           : 'Basta cambiare `esempio.js`. Attenzione: lo stesso testo potrebbe comparire in altri file.',
       );
     }
-    if (stage === 'review') {
-      await show({ id: id(), status: 'running', kind: 'look', text: 'Legge esempio.js' }, 1400);
-      return await say('Ho guardato le tue modifiche: il saluto è cambiato e il programma funziona. Per me possiamo chiudere.\n\nVERDETTO: CONCORDO');
-    }
-    if (stage === 'split') {
-      return await say(`Cambiare il saluto e aggiungere una prova automatica.\n\n${PARTS}`);
-    }
     if (stage === 'agree') {
       return await say('Mi va bene: le due parti sono separate e coprono tutta la richiesta.\n\nVERDETTO: CONCORDO');
     }
-    if (stage === 'work' && config.provider === 'openai') {
-      await show({ id: id(), status: 'running', kind: 'edit', files: [{ path: 'prova.js', kind: 'add' }] }, 2200);
-      return await say('La prova controlla che il saluto sia “buongiorno”.');
-    }
     if (stage === 'join') {
-      await show({ id: id(), status: 'running', kind: 'look', text: 'Legge prova.js' });
+      await show({ id: id(), status: 'running', kind: 'edit', files: [{ path: 'prova.js', kind: 'add' }] }, 1400);
       await show({ id: id(), status: 'running', kind: 'command', command: 'node prova.js', output: '' }, 1200, {
         output: 'Prova superata',
       } as Partial<CodeItem>);
@@ -90,6 +79,7 @@ export const demoAgent: Agent = async ({ config, granted, prompt, stage, signal,
         output: 'buongiorno',
       } as Partial<CodeItem>);
     }
+    if (stage === 'work' && prompt.includes('<piano>')) return await say('Ho cambiato il saluto in `esempio.js`. Ora tocca a te: manca la prova.');
     await say(
       OUTRO(allowed ? 'Fuori dalla demo avrei cambiato il saluto e provato il programma.' : 'Senza permesso avrei solo descritto la modifica.', !!config.cloud),
     );

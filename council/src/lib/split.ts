@@ -1,5 +1,6 @@
 // Come due modelli si dividono un lavoro. Vale per Chat e per Code.
 
+import { parseVerdict } from './turn';
 import type { Provider } from './types';
 
 export interface Part {
@@ -11,11 +12,9 @@ export interface Part {
 
 export interface Split {
   parts: Part[];
-  /** Chi deve finire prima che l'altro cominci. Assente se possono lavorare nello stesso momento. */
+  /** Solo in Code: chi comincia. */
   first?: Provider;
-  /** Falso se un controllo costerebbe più di quanto serve: una modifica piccola, una domanda facile. */
-  check?: false;
-  /** Solo in Chat: il testo è già la risposta. */
+  /** Non c'è nulla da dividere: basta la risposta di uno solo. */
   ready?: true;
 }
 
@@ -24,10 +23,6 @@ const OPEN = /\n*(?:```\w*\s*)?<divisione>/i;
 
 const who = (v: unknown): Provider | undefined =>
   typeof v !== 'string' ? undefined : /claude/i.test(v) ? 'anthropic' : /codex|gpt/i.test(v) ? 'openai' : undefined;
-
-/** Percorso confrontabile: relativo, senza `./` e senza barra finale. Maiuscole ignorate, come su Mac e Windows. */
-const normal = (file: string) =>
-  file.trim().replaceAll('\\', '/').replace(/\/(\*\*?)?$/, '').replace(/^(\.\/)+/, '').toLowerCase();
 
 /** Il testo senza il blocco finale, che è scritto per Council e non per chi legge. Funziona anche a metà scrittura. */
 export function withoutSplit(text: string): string {
@@ -41,7 +36,7 @@ export function parseSplit(text: string): Split | null {
   if (start < 0) return null;
   const body = text.slice(start);
   const json = body.slice(body.indexOf('{'), body.lastIndexOf('}') + 1);
-  let raw: { parti?: unknown; prima?: unknown; controllo?: unknown; pronta?: unknown };
+  let raw: { parti?: unknown; prima?: unknown; pronta?: unknown };
   try {
     raw = JSON.parse(json);
   } catch {
@@ -58,11 +53,17 @@ export function parseSplit(text: string): Split | null {
   }
   if (parts.length > MAX_PARTS) return null;
   const first = who(raw.prima);
-  return { parts, ...(first && { first }), ...(raw.controllo === false && { check: false as const }), ...(raw.pronta === true && { ready: true as const }) };
+  return { parts, ...(first && { first }), ...(raw.pronta === true && { ready: true as const }) };
 }
 
 export const partsOf = (split: Split, provider: Provider) => split.parts.filter((p) => p.provider === provider);
-export const filesOf = (split: Split, provider: Provider) => partsOf(split, provider).flatMap((p) => p.files ?? []);
+
+/** Il parere dell'altro sul piano. Se qualcosa non va lo cambia lui stesso, così non serve un altro giro. */
+export function parseOpinion(text: string): { text: string; agrees: boolean; split?: Split } {
+  const own = parseSplit(text);
+  const verdict = parseVerdict(withoutSplit(text));
+  return isShared(own) ? { text: verdict.text, agrees: false, split: own } : verdict;
+}
 
 /** Vero se ognuno dei due ha qualcosa da fare. */
 export const isShared = (split: Split | null): split is Split =>
@@ -75,24 +76,3 @@ export const evenSplit = (lead: Provider, mine: string, theirs: string): Split =
     { provider: lead === 'openai' ? 'anthropic' : 'openai', title: theirs },
   ],
 });
-
-/** Vero se il file è tra quelli indicati, o dentro una delle cartelle indicate. */
-export function covers(files: string[], file: string): boolean {
-  const f = normal(file);
-  return files.some((x) => {
-    const n = normal(x);
-    return !n || n === '.' || f === n || f.startsWith(`${n}/`);
-  });
-}
-
-/**
- * Chi comincia, se non possono lavorare nello stesso momento: uno aspetta l'altro,
- * toccano gli stessi file, oppure non hanno detto quali.
- */
-export function turnOrder(split: Split, fallback: Provider): Provider | null {
-  if (split.first) return split.first;
-  const [a, b] = (['openai', 'anthropic'] as const).map((p) => filesOf(split, p));
-  const unknown = split.parts.some((p) => !p.files);
-  const clash = a.some((f) => covers(b, f)) || b.some((f) => covers(a, f));
-  return unknown || clash ? fallback : null;
-}

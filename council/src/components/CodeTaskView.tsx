@@ -6,7 +6,7 @@ import { AGENT_NAME, countLines, soloConfig, type Ask, type CodeItem, type CodeR
 import { effortText, modelName, otherProvider } from '@/lib/catalog';
 import { formatCost, formatDuration } from '@/lib/format';
 import { isShared, partsOf, withoutSplit } from '@/lib/split';
-import type { ErrorCode, Provider } from '@/lib/types';
+import type { ErrorCode } from '@/lib/types';
 import { Attachments } from './Attachments';
 import { Diff } from './Diff';
 import { Markdown } from './Markdown';
@@ -224,7 +224,7 @@ const ABOUT: Record<CodeStep['kind'], string> = {
   fix: 'rivede il lavoro',
 };
 const VERDICT: Partial<Record<CodeStep['kind'], [yes: string, no: string]>> = {
-  agree: ['Il piano va bene', 'Chiede di cambiare il piano'],
+  agree: ['Il piano va bene', 'Ha cambiato il piano'],
   review: ['Il lavoro va bene', 'Ci sono cose da rivedere'],
 };
 
@@ -295,7 +295,7 @@ function Said({
   const said = message(items);
   // Mentre lavora conta l'ultima cosa: se dopo un testo ha ripreso a fare altro, si mostra quello.
   const writing = said && (!running || said === items.at(-1)) ? said : undefined;
-  const text = writing && (verdict ? withoutVerdict(writing.text) : withoutSplit(writing.text));
+  const text = writing && (verdict ? withoutVerdict(withoutSplit(writing.text)) : withoutSplit(writing.text));
   const links = items.filter((i) => i.kind === 'look' && i.url);
   const acts = items.filter((i) => i !== writing && !links.includes(i));
   const doing = running && !writing && activity(items.at(-1));
@@ -303,7 +303,7 @@ function Said({
     <Message
       provider={s.provider}
       name={AGENT_NAME[s.provider]}
-      about={s.split && s.kind === 'work' ? 'fa la sua parte' : s.split && s.kind === 'join' ? 'fa la sua parte e unisce il lavoro' : ABOUT[s.kind]}
+      about={s.split && s.kind === 'work' ? 'fa la sua parte' : s.split && s.kind === 'join' ? 'fa la sua parte e completa il lavoro' : ABOUT[s.kind]}
       at={running ? undefined : s.startedAt + (s.ms ?? 0)}
       live={live}
       typing={running && !text && !paused}

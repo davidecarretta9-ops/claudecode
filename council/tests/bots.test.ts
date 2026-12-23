@@ -436,9 +436,9 @@ it('demo: funziona senza chiavi e senza costi, e non si mescola con i modelli ve
 // ---------- ChatGPT e Claude insieme ----------
 
 const PAIR: Partial<BotConfig> = { partner: { model: 'gpt-6-luna', effort: 'none' } };
-type Stage = 'split' | 'part' | 'final' | 'review' | 'fix';
-const divide = (controllo = false) =>
-  `<divisione>${JSON.stringify({ parti: [{ chi: 'Claude', cosa: 'il sito ufficiale' }, { chi: 'ChatGPT', cosa: 'le altre notizie' }], controllo })}</divisione>`;
+type Stage = 'split' | 'agree' | 'part' | 'final';
+const divide = () =>
+  `<divisione>${JSON.stringify({ parti: [{ chi: 'Claude', cosa: 'il sito ufficiale' }, { chi: 'ChatGPT', cosa: 'le altre notizie' }] })}</divisione>`;
 const chatgpt = (text: string, url?: string) => [
   { type: 'response.output_text.delta', delta: text },
   { type: 'response.output_item.done', item: { type: 'message', content: [{ type: 'output_text', text: '', annotations: url ? [{ type: 'url_citation', url, title: url }] : [] }] } },
@@ -450,7 +450,7 @@ function pair(reply: (who: string, stage: Stage) => string | number) {
   answer = (res, body, path) => {
     const who = path.includes('responses') ? 'chatgpt' : 'claude';
     const last = JSON.stringify((body.input ?? body.messages).at(-1));
-    const stage: Stage = /<controllo>/.test(last) ? 'fix' : /VERDETTO/.test(last) ? 'review' : /risposta sola per la persona/.test(last) ? 'final' : /vi siete divisi/.test(last) ? 'part' : 'split';
+    const stage: Stage = /VERDETTO/.test(last) ? 'agree' : /risposta sola per la persona/.test(last) ? 'final' : /vi siete divisi/.test(last) ? 'part' : 'split';
     flow.push(`${who}:${stage}`);
     const r = reply(who, stage);
     if (typeof r === 'number') {
@@ -480,29 +480,34 @@ it('insieme: si dividono il lavoro, ognuno fa la sua parte e uno le unisce', asy
   expect(e.sources.map((s) => s.url)).toEqual(['https://nodejs.org/part']);
   expect(get(bot.id).memory).toBe('nota');
   expect(e.usage!.input).toBe(4000);
-  // Chi divide non cerca sul web, chi unisce riceve le due parti.
+  // Ognuno cerca solo per la sua parte; chi divide e chi unisce non cercano.
   expect(seen[0].body.tools).toBeUndefined();
+  expect(seen.at(-1)!.body.tools).toBeUndefined();
+  expect(seen.slice(1, 3).map((s) => s.body.tools[0].max_uses ?? s.body.max_tool_calls).sort()).toEqual([3, 6]);
   expect(JSON.stringify(seen.at(-1)!.body.messages.at(-1))).toMatch(/<tua_parte>[\s\S]*trovato da claude[\s\S]*<altra_parte>[\s\S]*trovato da chatgpt/);
 
   // Se l'utente scrive, le parti le fanno i modelli scelti e chi risponde fa la sua insieme alla risposta.
   seen = [];
   bots.say(user, get(bot.id), 'Quando esce?');
   await idle(bot.id);
-  expect(flow.slice(4)).toEqual(['claude:split', 'chatgpt:part', 'claude:final']);
+  expect(flow.slice(4)).toEqual(['claude:split', 'chatgpt:agree', 'chatgpt:part', 'claude:final']);
   expect(seen.at(-1)!.body.model).toBe('claude-sonnet-5-6');
+  expect(seen.at(-1)!.body.tools[0].max_uses).toBe(3);
   expect(JSON.stringify(seen.at(-1)!.body.messages.at(-1))).toMatch(/<parte_pronta>[\s\S]*trovato da chatgpt[\s\S]*- il sito ufficiale/);
 });
 
-it('insieme: se un errore costa caro l’altro controlla, e si corregge una volta sola', async () => {
+it('insieme: prima si accordano, e se l’altro cambia il piano vale la sua versione', async () => {
   const bot = await make(PAIR);
-  const flow = pair((_, stage) => (stage === 'split' ? divide(true) : stage === 'review' ? 'Data sbagliata.\n\nVERDETTO: NON CONCORDO' : text(`${stage}, vedi https://nodejs.org/review`)));
+  const other = divide().replace('il sito ufficiale', 'solo le date');
+  const flow = pair((_, stage) => (stage === 'split' ? `Partiamo dalle date.${divide()}` : stage === 'agree' ? `Meglio così.${other}` : text(stage)));
   bots.say(user, bot, 'Quando esce?');
   await idle(bot.id);
-  expect(flow.slice(1)).toEqual(['chatgpt:part', 'claude:final', 'chatgpt:review', 'claude:fix']);
-  expect(JSON.stringify(seen.at(-1)!.body.messages.at(-1))).toContain('Data sbagliata.');
-  const e = lastOf(bot.id);
-  expect(e.text).toMatch(/^fix/);
-  expect(e.sources.map((s) => s.url)).toEqual(['https://nodejs.org/review']);
+  expect(flow).toEqual(['claude:split', 'chatgpt:agree', 'chatgpt:part', 'claude:final']);
+  expect(seen[1].body.tools).toBeUndefined();
+  expect(JSON.stringify(seen.at(-1)!.body.messages.at(-1))).toMatch(/Partiamo dalle date\.[\s\S]*Meglio così\.[\s\S]*- solo le date/);
+  const { steps } = lastOf(bot.id);
+  expect(steps![0].text).toMatch(/^Partiamo dalle date\./);
+  expect(steps![1]).toMatchObject({ kind: 'agree', agrees: false, text: 'Meglio così.\n\n- Io: le altre notizie\n- Tu: solo le date' });
 });
 
 it('insieme: ci si ferma prima se nessuno dei due trova novità o se il messaggio è un saluto', async () => {
@@ -574,7 +579,7 @@ it('insieme in demo: mostra tutti i passaggi', async () => {
   await idle(bot.id);
   bots.say(user, get(bot.id), 'Come funziona?');
   await idle(bot.id);
-  expect(lastOf(bot.id).steps!.map((s) => s.kind)).toEqual(['split', 'part', 'final']);
+  expect(lastOf(bot.id).steps!.map((s) => s.kind)).toEqual(['split', 'agree', 'part', 'final']);
   expect(seen).toHaveLength(0);
 }, 15_000);
 

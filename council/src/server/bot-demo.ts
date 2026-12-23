@@ -48,7 +48,8 @@ export const demoBotCaller = (bot: Bot, kind: EntryKind, message: string, due: R
   const text = script(bot, kind, message, due);
   const say = (req: Parameters<BotCaller>[0]) => {
     if (req.stage === 'split' && !text.includes('<semplice/>'))
-      return '<divisione>{"parti": [{"chi": "ChatGPT", "cosa": "Cercare le informazioni"}, {"chi": "Claude", "cosa": "Verificare e scegliere ciò che conta"}], "controllo": false}</divisione>';
+      return '<divisione>{"parti": [{"chi": "ChatGPT", "cosa": "Cercare le informazioni"}, {"chi": "Claude", "cosa": "Scegliere ciò che conta"}]}</divisione>';
+    if (req.stage === 'agree') return 'Esempio: qui dico se il piano va bene o cosa cambierei.\n\nVERDETTO: CONCORDO';
     return req.stage === 'part' ? 'Esempio: qui scrivo all’altro cosa ho trovato nella mia parte.' : text;
   };
   return async (req) => {

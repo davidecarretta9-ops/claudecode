@@ -1,7 +1,6 @@
 import { parseReply, soloBot, type Bot, type BotStep, type EntryKind, type Source } from '@/lib/bots';
 import { lightEffort, lightModel, otherProvider, PROVIDER_NAME, quickModel } from '@/lib/catalog';
-import { evenSplit, isShared, parseSplit, partsOf } from '@/lib/split';
-import { parseVerdict } from '@/lib/turn';
+import { evenSplit, isShared, parseOpinion, parseSplit, partsOf, withoutSplit } from '@/lib/split';
 import type { AppError, Effort, Provider } from '@/lib/types';
 import * as prompts from './bot-prompts';
 import type { BotCall, BotCallResult } from './bot-providers';
@@ -13,6 +12,8 @@ export interface Voice {
   model: string;
   effort: Effort;
   web?: false;
+  /** Quante ricerche può fare, se meno del solito. */
+  searches?: number;
 }
 type Messages = BotCall['messages'];
 
@@ -42,12 +43,13 @@ interface Outcome {
   model?: string;
 }
 
-/** Chi controlla ha già la risposta davanti: bastano il modello equilibrato e gli ultimi messaggi. */
-function reviewerOf(bot: Bot, provider: Provider) {
+/** Per organizzare basta il modello equilibrato, se quello leggero non si può usare. */
+function plannerOf(bot: Bot, provider: Provider) {
   const { model, effort } = soloBot(bot, provider);
   return { model: lightModel(provider, model), effort: lightEffort(effort) };
 }
-const REVIEW_HISTORY = 2;
+/** A chi approva il piano bastano gli ultimi messaggi. */
+const AGREE_HISTORY = 2;
 /** Nei controlli automatici ciò che conta sta negli appunti: solo chi scrive il messaggio rivede tutta la chat. */
 const ROUTINE_HISTORY = 6;
 
@@ -58,11 +60,13 @@ const isFatal = (e: AppError) => NEEDS_USER.has(e.code) && e.code !== 'too_long'
 /**
  * ChatGPT e Claude insieme, per un bot.
  *
- *   1. il modello più leggero decide chi fa cosa, o risponde se non c'è nulla da dividere
+ *   1. i due modelli leggeri trovano una soluzione comune, o uno risponde se non c'è nulla da dividere
  *   2. chi aiuta fa la sua parte
- *   3. chi scrive la controlla, fa la propria e risponde; se un errore costerebbe caro l'altro ricontrolla e si corregge una volta
+ *   3. chi scrive parte da lì, fa la propria e risponde
  *
- * Nei controlli automatici le due parti le fanno i modelli leggeri, nello stesso momento: se nessuno trova novità ci si ferma lì.
+ * Nessuno rifà o ricontrolla la parte dell'altro: ognuno cerca solo per la propria, e chi unisce due parti già pronte non cerca più.
+ * Nei controlli automatici l'incarico è sempre lo stesso, quindi il piano lo fa uno solo. Le due parti le fanno i modelli
+ * leggeri, nello stesso momento: se nessuno trova novità ci si ferma lì.
  */
 export async function answerTogether({ bot, kind, routine, history, task, parts, signal, speak, onStage }: Deps): Promise<Outcome> {
   const writer = bot.provider;
@@ -77,6 +81,8 @@ export async function answerTogether({ bot, kind, routine, history, task, parts,
     return quick ? { model: quick, effort: 'low' } : null;
   };
   const worker = (p: Provider): Voice => (routine && lightest(p)) || soloBot(bot, p);
+  /** Metà lavoro, meno ricerche. */
+  const half = (v: Voice): Voice => ({ ...v, searches: prompts.PART_SEARCHES });
   const log = (step: BotStep['kind'], provider: Provider, { model }: Voice, more: Partial<BotStep> = {}) =>
     steps.push({ kind: step, provider, model, ...more });
 
@@ -100,23 +106,41 @@ export async function answerTogether({ bot, kind, routine, history, task, parts,
 
   // ---------- 1. Chi fa cosa
   onStage('Si dividono il lavoro');
-  const planner: Voice = { ...(lightest(writer) ?? reviewerOf(bot, writer)), web: false };
+  const quick = (p: Provider): Voice => ({ ...(lightest(p) ?? plannerOf(bot, p)), web: false });
+  const planner = quick(writer);
   const planned = await attempt('split', writer, planner, ask(prompts.splitTask(task, PROVIDER_NAME[writer], PROVIDER_NAME[partner], check), enough));
   if (!check && usable(planned) && !planned.truncated && SIMPLE.test(planned.text) && parseReply(planned.text).message)
     return { text: planned.text, truncated: false, sources: planned.sources, steps, notices, model: planner.model };
   // Se il piano non riesce o affida tutto a uno solo si divide comunque, senza un altro giro.
   const read = usable(planned) ? parseSplit(planned.text) : null;
-  const split = isShared(read)
+  let split = isShared(read)
     ? read
-    : { ...evenSplit(writer, 'Preparare la risposta', 'Verificare i fatti e cercare ciò che potrebbe mancare'), check: false as const };
+    : evenSplit(writer, 'Le informazioni principali', 'Le novità più recenti, le eccezioni e i casi particolari');
+  let idea = isShared(read) && usable(planned) ? withoutSplit(planned.text).replace(/<[^>]*>/g, '').trim() : '';
   const share = (p: Provider) => partsOf(split, p);
   const titles = (p: Provider) => share(p).map((x) => x.title).join('; ');
-  log('split', writer, planner, { text: `Ci dividiamo il lavoro così.\n\n- Io: ${titles(writer)}\n- Tu: ${titles(partner)}` });
+  log('split', writer, planner, {
+    text: `${idea || 'Ci dividiamo il lavoro così.'}\n\n- Io: ${titles(writer)}\n- Tu: ${titles(partner)}`,
+  });
+  if (!routine) {
+    const voice = quick(partner);
+    const opinion = await attempt('agree', partner, voice, ask(prompts.agreeTask(task, idea, split.parts, PROVIDER_NAME[writer]), last(AGREE_HISTORY)));
+    if (usable(opinion)) {
+      const own = parseOpinion(opinion.text);
+      if (!own.agrees) {
+        idea = [idea, own.text].filter(Boolean).join('\n');
+        split = own.split ?? split;
+      }
+      const changed = own.split ? `\n\n- Io: ${titles(partner)}\n- Tu: ${titles(writer)}` : '';
+      log('agree', partner, voice, { text: (own.text || 'Va bene così.') + changed, agrees: own.agrees });
+    }
+  }
+  const job = prompts.withIdea(task, idea);
 
   // ---------- 2. Ognuno la sua parte
   onStage(routine ? 'ChatGPT e Claude fanno ognuno la sua parte' : `${PROVIDER_NAME[partner]} fa la sua parte`);
   const doPart = (p: Provider) =>
-    attempt('part', p, worker(p), ask(prompts.partTask(task, share(p), share(otherProvider(p)), PROVIDER_NAME[otherProvider(p)], check), enough));
+    attempt('part', p, half(worker(p)), ask(prompts.partTask(job, share(p), share(otherProvider(p)), PROVIDER_NAME[otherProvider(p)], check), enough));
   // Fuori dai controlli automatici chi scrive farà la sua parte insieme alla risposta: un intervento in meno.
   const [own, theirs] = await Promise.all([routine ? doPart(writer) : null, doPart(partner)]);
   if (own && !usable(own) && (isFatal(own) || !usable(theirs))) throw new CouncilError(!usable(theirs) && isFatal(theirs) && !isFatal(own) ? theirs : own);
@@ -138,52 +162,31 @@ export async function answerTogether({ bot, kind, routine, history, task, parts,
     const q = otherProvider(p);
     if (!own) {
       const todo = usable(theirs) ? share(writer) : [...share(writer), ...share(partner)];
-      return ask(prompts.finishTask(task, todo, usable(theirs) ? say(theirs) : null, PROVIDER_NAME[q]));
+      return ask(prompts.finishTask(job, todo, usable(theirs) ? say(theirs) : null, PROVIDER_NAME[q]));
     }
     const [mine, other] = p === writer ? [own, theirs] : [theirs, own];
-    return ask(prompts.joinTask(task, say(mine), usable(other) ? say(other) : null, share(q), PROVIDER_NAME[q]));
+    return ask(prompts.joinTask(job, say(mine), usable(other) ? say(other) : null, share(q), PROVIDER_NAME[q]));
+  };
+  /** Con le due parti già pronte non serve cercare ancora. Se uno solo fa tutto ha le ricerche di sempre. */
+  const closer = (p: Provider): Voice => {
+    const voice = soloBot(bot, p);
+    if (failed) return own ? half(voice) : voice;
+    return own ? { ...voice, web: false } : half(voice);
   };
   let author = failed?.who === writer ? partner : writer;
   onStage(own ? `${PROVIDER_NAME[author]} unisce le due parti` : `${PROVIDER_NAME[author]} fa la sua parte e risponde`);
-  let final = await attempt('final', author, soloBot(bot, author), join(author));
+  let final = await attempt('final', author, closer(author), join(author));
   if (!usable(final) && !failed && !isFatal(final)) {
     author = otherProvider(author);
     notices.push(`${final.message} La risposta l’ha scritta ${PROVIDER_NAME[author]}.`);
-    final = await attempt('final', author, soloBot(bot, author), join(author));
+    final = await attempt('final', author, closer(author), join(author));
   }
   if (!usable(final)) throw new CouncilError(failed && isFatal(failed.error) && !isFatal(final) ? failed.error : final);
   log('final', author, soloBot(bot, author), own ? {} : { text: titles(writer) });
 
-  /** Tra le fonti trovate dai due si mostrano quelle che la risposta usa davvero. */
-  const settle = (r: BotCallResult, more: Source[] = []): Outcome => {
-    const all = new Map([...r.sources, ...more, ...found].map((s) => [s.url, s]));
-    const cited = new Set(r.sources.map((s) => s.url));
-    return { text: r.text, truncated: r.truncated, sources: [...all.values()].filter((s) => cited.has(s.url) || r.text.includes(s.url)), steps, notices };
-  };
-  if (split.check === false || failed || !parseReply(final.text).message) return settle(final);
-
-  const reviewer = otherProvider(author);
-  onStage(`${PROVIDER_NAME[reviewer]} controlla la risposta`);
-  const checked = await attempt('review', reviewer, reviewerOf(bot, reviewer), [
-    ...last(REVIEW_HISTORY),
-    { role: 'user', content: prompts.reviewTask(task, final.text, settle(final).sources, PROVIDER_NAME[author]), parts },
-  ]);
-  if (!usable(checked)) {
-    notices.push(`${checked.message} ${PROVIDER_NAME[reviewer]} non ha potuto controllare questa risposta.`);
-    return settle(final);
-  }
-  const verdict = parseVerdict(checked.text);
-  log('review', reviewer, reviewerOf(bot, reviewer), verdict);
-  if (verdict.agrees) return settle(final);
-
-  onStage(`${PROVIDER_NAME[author]} rivede la risposta`);
-  const fixed = await attempt('fix', author, soloBot(bot, author), [
-    ...join(author),
-    { role: 'assistant', content: final.text },
-    { role: 'user', content: prompts.fixTask(verdict.text, checked.sources, PROVIDER_NAME[reviewer]) },
-  ]);
-  log('fix', author, soloBot(bot, author), usable(fixed) ? {} : { failed: true });
-  if (usable(fixed)) return settle(fixed, [...checked.sources, ...final.sources]);
-  notices.push(`${PROVIDER_NAME[reviewer]} aveva delle osservazioni, ma la correzione non è riuscita.`);
-  return settle(final);
+  // Tra le fonti trovate dai due si mostrano quelle che la risposta usa davvero.
+  const all = new Map([...final.sources, ...found].map((s) => [s.url, s]));
+  const cited = new Set(final.sources.map((s) => s.url));
+  const { text, truncated } = final;
+  return { text, truncated, sources: [...all.values()].filter((s) => cited.has(s.url) || text.includes(s.url)), steps, notices };
 }
