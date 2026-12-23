@@ -171,7 +171,7 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 
 **Insieme** funziona così:
 
-1. **Claude pensa.** Lavora nella sua modalità piano, quella normale di Claude Code: guarda il progetto quanto serve, con lo sforzo che hai scelto, e prepara un piano senza modificare nulla.
+1. **Claude pensa.** Guarda il progetto quanto serve, con lo sforzo che hai scelto, e dice come procedere. Riceve solo gli strumenti per leggere e cercare nei file: gli altri si pagherebbero a ogni passaggio senza servire.
 2. **Codex fa.** Riceve le tue parole così come sono, più il piano di Claude. Legge, modifica, prova e ti risponde.
 
 Succede alla prima richiesta di una sessione. Dopo continua Codex da solo, perché conosce già il lavoro. Per richiamare Claude premi **Solo Codex** sotto il campo di testo: diventa **Prima decide Claude** e vale per quella richiesta.
@@ -253,7 +253,7 @@ Per nascondere token e percentuali: **Impostazioni → Mostra tempo e token**. I
 ### Consumare meno
 
 - **Risposta diretta** invia la richiesta a ChatGPT oppure a Claude. Basta un solo accesso. Council conserva il livello di sforzo che scegli anche quando è Basso. Se la risposta richiede più ragionamento puoi alzarlo.
-- **Claude pensa, ChatGPT fa** salta il piano per saluti, brevi definizioni, traduzioni semplici e altre richieste immediate. Dopo un piano riuscito, la sessione prosegue con ChatGPT. Il pulsante sotto il campo di testo permette di richiamare o escludere Claude.
+- **Claude pensa, ChatGPT fa** salta il piano per saluti, brevi definizioni, traduzioni semplici, domande in cui basta guardare (“cosa c'è in questa cartella”) e altre richieste immediate. Dopo un piano riuscito, la sessione prosegue con ChatGPT. Il pulsante sotto il campo di testo permette di richiamare o escludere Claude.
 - **Bilanciata** è la cronologia predefinita anche per le chat già salvate senza una preferenza. Invia fino a 48.000 caratteri dei messaggi passati, privilegiando gli scambi recenti e, quando c’è spazio, l’inizio della conversazione. Può omettere dettagli intermedi. La cronologia salvata rimane intera.
 - **Estesa** porta questo limite a 400.000 caratteri. Usala se il lavoro dipende da dettagli lontani, oppure riporta il vincolo essenziale nel messaggio. I limiti dei singoli modelli continuano a valere.
 - Il limite di cronologia si applica al testo passato. La domanda corrente, gli allegati, le istruzioni e gli scambi della discussione in corso si conteggiano separatamente. La lunghezza massima della risposta finale rimane invariata.
@@ -286,7 +286,7 @@ Con entrambi i modelli collegati, la prima sessione propone **Claude pensa, Chat
 
 I modelli lavorano con le loro istruzioni, i loro strumenti e lo sforzo che scegli tu. In **Risposta diretta** il modello riceve solo la tua domanda. Negli altri casi Council fa solo passare i messaggi dall'uno all'altro, con queste frasi (sono tutte in `src/server/prompts.ts`):
 
-- **A Claude, dopo la tua domanda:** “Decidi come procedere: il lavoro lo fa ChatGPT.” In Code sul computer nemmeno questa: usa la sua modalità piano.
+- **A Claude, dopo la tua domanda:** “Decidi come procedere: il lavoro lo fa ChatGPT.” In Code lo stesso, con Codex. Per consumare meno, mentre decide ha solo gli strumenti per leggere i file; in Chat e con i bot non cerca sul web, lo fa chi risponde.
 - **A chi lavora, dopo la tua domanda:** “Claude propone di procedere così:” e il testo di Claude.
 - **Dibattito e Avvocato del diavolo:** “Claude ha risposto così: … Cosa ne pensi?” oppure “Cosa c'è di sbagliato?”, poi “Scrivi la risposta finale.”
 

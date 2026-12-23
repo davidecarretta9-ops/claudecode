@@ -54,7 +54,7 @@ describe('Claude decide, Codex fa', () => {
       expect(error).toBeUndefined();
       expect(flow).toEqual(FLOW);
       expect(calls.map((c) => [c.config.model, c.config.effort, c.config.access])).toEqual([['claude-opus-5-6', 'high', 'edit'], ['gpt-6.2-sol', 'medium', 'edit']]);
-      expect(calls.map((c) => c.prompt)).toEqual(['Sistema il login', 'Sistema il login\n\nClaude propone di procedere così:\n\ntesto anthropic:brief']);
+      expect(calls.map((c) => c.prompt)).toEqual(['Sistema il login\n\nDecidi come procedere: il lavoro lo fa Codex.', 'Sistema il login\n\nClaude propone di procedere così:\n\ntesto anthropic:brief']);
       expect([asks, task.notices]).toEqual([[], []]);
       expect(task).toMatchObject({ cost: 1, usage: { input: 2, output: 2 } });
       expect(task.steps!.every((s) => s.status === 'done' && s.usage?.input === 1)).toBe(true);

@@ -279,7 +279,8 @@ export const planCaller: Caller = (req) =>
     const { text, usage, truncated, servedBy } = await talk[req.provider]({
       ...req,
       signal,
-      web: true,
+      // Chi decide non cerca: lo fa chi risponde, altrimenti si cerca e si paga due volte.
+      web: req.role !== 'split',
       content: flatten([
         ...req.history.flatMap((h): Message[] => [
           { role: 'user', content: h.question, parts: h.parts },
@@ -307,6 +308,7 @@ export const planBotCaller: BotCaller = (req) =>
   guarded(req, req.signal, async (signal): Promise<BotCallResult> => {
     const { text, usage, truncated, pages } = await talk[req.provider]({
       ...req,
+      web: req.web && req.stage !== 'split',
       signal,
       content: flatten(req.messages),
       onText: () => {},

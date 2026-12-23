@@ -83,8 +83,7 @@ export async function workTogether({ config, request, guide, signal, run, emit, 
     return allow;
   }
 
-  // Sul computer Claude usa la sua modalità piano: non serve dirgli altro.
-  const note = guide ? await act('brief', BRAIN, config.cloud ? `${request}\n\n${handOver(AGENT_NAME[HAND])}` : request) : null;
+  const note = guide ? await act('brief', BRAIN, `${request}\n\n${handOver(AGENT_NAME[HAND])}`) : null;
   if (guide && !note) emit({ type: 'notice', text: `${lastError!.message} ${AGENT_NAME[HAND]} lavora senza le indicazioni di ${AGENT_NAME[BRAIN]}.` });
 
   const kind = readOnly ? 'answer' : 'work';

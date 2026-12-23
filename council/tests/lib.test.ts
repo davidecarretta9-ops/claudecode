@@ -19,8 +19,8 @@ beforeAll(() => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('richieste senza nulla da decidere', () => {
-  it.each(['ciao', 'Grazie mille!', 'ok, procedi', 'Perfetto 👍', 'sì', 'Ricordami venerdì alle 9 di chiamare Anna'])('%s', (q) => expect(isSimple(q)).toBe(true));
-  it.each(['', 'ciao, mi scrivi una lettera?', 'Trova il bug', 'ok ma cambia il titolo', 'sicurezza', 'okapi'])('non %s', (q) => expect(isSimple(q)).toBe(false));
+  it.each(['ciao', 'Grazie mille!', 'ok, procedi', 'Perfetto 👍', 'sì', 'Ricordami venerdì alle 9 di chiamare Anna', 'cosa c’è in questa cartella', 'Cosa c\'è qui?', 'a cosa serve index.js?', 'Mostrami i file del progetto'])('%s', (q) => expect(isSimple(q)).toBe(true));
+  it.each(['', 'ciao, mi scrivi una lettera?', 'Trova il bug', 'ok ma cambia il titolo', 'sicurezza', 'okapi', 'cosa c’è in questa cartella che non va?', 'mostrami il file e correggilo', 'Cosa fa app.js? Sistemalo', 'mostrami come rifare il sito', 'cosa c’è intorno'])('non %s', (q) => expect(isSimple(q)).toBe(false));
 });
 
 it('Claude decide alla prima richiesta, poi solo se richiamato', () => {

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { dataDir } from './db';
@@ -37,22 +37,6 @@ export const planMemories = () => [
   path.join(/* turbopackIgnore: true */ claudeHome(), 'projects'),
   path.join(/* turbopackIgnore: true */ codexHome(), 'sessions'),
 ];
-
-/**
- * La cartella privata di Council, tranne quella in cui la modalità piano di Claude Code salva il piano quando si usano le chiavi API.
- * I nomi fissi servono per ciò che ancora non c'è e nasce mentre l'agente lavora.
- */
-export function privateButPlans(): string[] {
-  const root = dataDir();
-  const claude = path.join(agentsDir(), 'claude');
-  const inside = (dir: string, open: string, ...always: string[]) =>
-    [...new Set([...always, ...(existsSync(dir) ? readdirSync(dir) : [])])].filter((name) => name !== open).map((name) => path.join(dir, name));
-  return [
-    ...inside(root, 'agents', 'council.db', 'council.db-wal', 'council.db-shm', 'secret.key', 'files'),
-    ...inside(agentsDir(), 'claude', 'codex'),
-    ...inside(claude, 'plans', 'projects', 'sessions', 'file-history', 'backups', '.claude.json', '.credentials.json'),
-  ];
-}
 
 /** Dove i programmi di installazione tengono ciò che scaricano. Solo quelle che esistono già. */
 export const packageCaches = () =>

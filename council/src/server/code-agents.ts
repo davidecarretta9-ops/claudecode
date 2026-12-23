@@ -8,7 +8,7 @@ import { SEARCH_PRICE } from '@/lib/bots';
 import { clip, type Access, type Ask, type CodeConfig, type CodeEvent, type CodeItem, type CodeStep, type FileChange } from '@/lib/code';
 import type { ErrorCode, Provider, Usage } from '@/lib/types';
 import { NO_USE, subtractUsage } from '@/lib/tokens';
-import { agentEnv, agentHome, loginFiles, privateButPlans, packageCaches, planMemories, secretPlaces } from './agent-env';
+import { agentEnv, agentHome, loginFiles, packageCaches, planMemories, secretPlaces } from './agent-env';
 import { dataDir, type AgentMemory } from './db';
 import type { AgentFiles } from './files';
 import { appError, CouncilError } from './errors';
@@ -190,9 +190,11 @@ async function projectNotes(folder: string): Promise<string> {
 export const claudeAgent: Agent = async ({ config, prompt, files, stage, apiKey, memory, signal, emit, ask, remember, onUsage }) => {
   const { query } = await load(() => import(/* turbopackIgnore: true */ '@anthropic-ai/claude-agent-sdk'), 'anthropic');
   const { folder, access } = config;
-  /** Modalità piano di Claude Code, con le sue istruzioni: guarda e propone, senza modificare nulla. */
+  /**
+   * Chi decide guarda e propone. Gli strumenti per modificare, i comandi, le guide e gli altri agenti si rimandano
+   * a ogni passaggio: senza, le istruzioni fisse pesano meno di un terzo.
+   */
   const planning = stage === 'brief';
-  let planned = false;
   const plan = apiKey === null;
   const abort = new AbortController();
   const stop = () => abort.abort();
@@ -200,17 +202,6 @@ export const claudeAgent: Agent = async ({ config, prompt, files, stage, apiKey,
   if (signal.aborted) stop();
 
   const canUseTool: CanUseTool = async (tool, input, { suggestions, suppressAlwaysAllowRule, toolUseID }) => {
-    if (planning) {
-      if (tool === 'ExitPlanMode') {
-        planned = true;
-        // Senza piano allegato, Claude l'ha scritto nell'ultimo messaggio.
-        const text = str(input.plan).trim();
-        if (text) put({ id: `${toolUseID}:piano`, status: 'done', kind: 'text', text });
-        // Il piano è pronto: lo realizza l'altro agente.
-        return { behavior: 'deny', message: 'Il piano passa a Codex.', interrupt: true };
-      }
-      if (!WEB.includes(tool) || access === 'read') return { behavior: 'deny', message: DENIED };
-    }
     const always = suppressAlwaysAllowRule ? [] : lasting(tool, suggestions);
     const answer = await ask({ ...claudeQuestion(folder, tool, input), always: always.length > 0 });
     if (!answer.allow) {
@@ -219,8 +210,7 @@ export const claudeAgent: Agent = async ({ config, prompt, files, stage, apiKey,
     return { behavior: 'allow', updatedInput: input, ...(answer.always && { updatedPermissions: always }) };
   };
 
-  const writes = access !== 'read';
-  const secrets = planning ? privateButPlans().flatMap((p) => [p, `${p}/**`]) : [`${dataDir()}/**`];
+  const writes = access !== 'read' && !planning;
   const open = new Map<string, CodeItem>();
   const put = (item: CodeItem) => {
     open.set(item.id, item);
@@ -247,24 +237,25 @@ export const claudeAgent: Agent = async ({ config, prompt, files, stage, apiKey,
         effort: config.effort as EffortLevel, // `codeEfforts` propone solo quelli di Claude
         resume: memory?.id,
         includePartialMessages: true,
-        tools: [...(writes ? ALL_TOOLS : READ_TOOLS), ...(planning ? ['ExitPlanMode'] : [])],
+        tools: writes ? ALL_TOOLS : READ_TOOLS,
+        ...(planning && { skills: [] }),
         // 'dontAsk' nega in silenzio ciò che non è già permesso, cioè leggere dentro la cartella.
-        permissionMode: planning ? 'plan' : ({ read: 'dontAsk', ask: 'default', edit: 'acceptEdits', auto: 'acceptEdits' } as const)[access],
+        permissionMode: planning ? 'dontAsk' : ({ read: 'dontAsk', ask: 'default', edit: 'acceptEdits', auto: 'acceptEdits' } as const)[access],
         sandbox: {
           enabled: writes,
           // Senza isolamento (es. su Linux senza bubblewrap) ogni comando passa da una richiesta di permesso.
           failIfUnavailable: false,
-          autoAllowBashIfSandboxed: !planning && (access === 'edit' || access === 'auto'),
+          autoAllowBashIfSandboxed: access === 'edit' || access === 'auto',
           filesystem: { denyRead: secretPlaces() },
           credentials: { envVars: [{ name: 'ANTHROPIC_API_KEY', mode: 'deny' }] },
         },
         // Le chiavi e le conversazioni di Council restano fuori portata anche se la cartella scelta le contiene.
         settings: {
-          permissions: { deny: ['Read', 'Edit'].flatMap((t) => [...secrets, ...loginFiles()].map((p) => `${t}(/${p})`)) },
+          permissions: { deny: ['Read', 'Edit'].flatMap((t) => [`${dataDir()}/**`, ...loginFiles()].map((p) => `${t}(/${p})`)) },
         },
         // Le preferenze e le guide personali dell'utente. Quelle dentro la cartella no: potrebbero avviare programmi da sole.
         // Se le modifiche o i comandi vanno chiesti, nemmeno loro: un permesso già dato altrove salterebbe la domanda.
-        settingSources: access === 'auto' || access === 'read' ? ['user'] : [],
+        settingSources: !planning && (access === 'auto' || access === 'read') ? ['user'] : [],
         strictMcpConfig: true,
         systemPrompt: { type: 'preset', preset: 'claude_code', append: await projectNotes(folder) },
         ...(plan
@@ -314,7 +305,7 @@ export const claudeAgent: Agent = async ({ config, prompt, files, stage, apiKey,
         if (m.error) failure = { code: CLAUDE_ERROR[m.error], text };
         else if (text && !streamed.has(m.message.id)) put({ id: m.uuid, status: 'done', kind: 'text', text });
         for (const b of m.message.content) {
-          if (b.type === 'tool_use' && !(planning && ['ExitPlanMode', 'Write', 'Edit'].includes(b.name))) put(claudeItem(folder, b.id, b.name, b.input as Input));
+          if (b.type === 'tool_use') put(claudeItem(folder, b.id, b.name, b.input as Input));
         }
       } else if (m.type === 'user' && !m.parent_tool_use_id && Array.isArray(m.message.content)) {
         for (const b of m.message.content) {
@@ -340,7 +331,7 @@ export const claudeAgent: Agent = async ({ config, prompt, files, stage, apiKey,
   } finally {
     signal.removeEventListener('abort', stop);
   }
-  if (!failure || planned || signal.aborted) return;
+  if (!failure || signal.aborted) return;
   if (/no conversation found/i.test(failure.text)) {
     remember(null);
     throw new CouncilError({
