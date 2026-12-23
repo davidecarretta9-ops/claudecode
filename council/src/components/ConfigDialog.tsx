@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { consumption, effortsFor, fitEffort, MODELS, MODES, PROVIDER_NAME } from '@/lib/catalog';
+import { consumption, effortsFor, fitEffort, HAND, MODELS, MODES, PROVIDER_NAME, PROVIDERS } from '@/lib/catalog';
 import type { Effort, Provider, SessionConfig, User } from '@/lib/types';
 import { MissingNotice } from './Access';
 import { EffortSelect, Group, Option, Segmented } from './form';
@@ -88,23 +88,15 @@ export function ConfigDialog({
         </div>
       </Group>
 
-      <Group title="Chi scrive la risposta finale" className="mt-7">
-        <Segmented
-          value={config.writer}
-          onChange={(w) => set({ writer: w as SessionConfig['writer'] })}
-          options={[
-            { id: 'auto', label: 'Automatico' },
-            { id: 'openai', label: PROVIDER_NAME.openai },
-            { id: 'anthropic', label: PROVIDER_NAME.anthropic },
-          ]}
-        />
-        {config.writer === 'auto' && (
-          <p className="mt-2 text-sm text-muted">
-            Chi oggi ha usato meno token. Se sono pari, Claude per programmazione e scrittura, ChatGPT per calcoli, dati e strategia.
-          </p>
-        )}
-        {config.mode === 'split' && <p className="mt-2 text-sm text-muted">Nel lavoro diviso decide chi fa cosa.</p>}
-      </Group>
+      {config.mode !== 'split' && (
+        <Group title="Chi scrive la risposta finale" className="mt-7">
+          <Segmented
+            value={config.writer === 'auto' ? HAND : config.writer}
+            onChange={(w) => set({ writer: w as Provider })}
+            options={PROVIDERS.map((p) => ({ id: p, label: PROVIDER_NAME[p] }))}
+          />
+        </Group>
+      )}
     </Dialog>
   );
 }

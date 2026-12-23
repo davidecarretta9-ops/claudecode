@@ -18,7 +18,7 @@ export function SpentLine({ usage: u }: { usage?: Usage }) {
 }
 
 const PURPOSE: Record<Purpose, string> = {
-  talk: 'Mettersi d’accordo',
+  talk: 'Decidere e confrontarsi',
   work: 'Fare il lavoro',
   join: 'Unire il risultato',
 };

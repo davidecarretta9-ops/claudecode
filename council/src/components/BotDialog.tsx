@@ -146,9 +146,6 @@ export function BotDialog({
     const { model, effort } = c.partner || p === c.provider ? soloBot(c, p) : { model: START_MODEL[p], effort: c.effort };
     set({ provider: p, model, effort: fitEffort(effortsFor(p, model), effort), partner: undefined });
   }
-  /** Chi scriveva passa al controllo, e viceversa. */
-  const setWriter = (id: string) =>
-    c.partner && id !== c.provider && set({ provider: id as Provider, ...c.partner, partner: { model: c.model, effort: c.effort } });
   const [limit, setLimit] = useState(String(c.monthlyLimit).replace('.', ','));
   const [memory, setMemory] = useState(bot?.memory ?? '');
   const [active, setActive] = useState(bot?.active ?? true);
@@ -429,7 +426,7 @@ export function BotDialog({
           />
           {c.partner && (
             <p className="mt-2.5 text-[15px] text-muted">
-              Se ci sono lavori separati se li dividono e li fanno nello stesso momento, poi uno unisce le due parti. Una cosa sola la fa il più adatto.
+              Quando gli scrivi, Claude dice in poche righe come procedere. ChatGPT cerca, lavora e risponde. I controlli automatici li fa solo ChatGPT.
             </p>
           )}
           <MissingNotice user={user} team={team} className="mt-3" />
@@ -442,13 +439,6 @@ export function BotDialog({
 
         {c.partner && (
           <>
-            <Group title="Chi scrive la risposta">
-              <Segmented
-                value={c.provider}
-                onChange={setWriter}
-                options={PROVIDERS.map((p) => ({ id: p, label: PROVIDER_NAME[p] }))}
-              />
-            </Group>
             {PROVIDERS.map((p) => (
               <Group
                 key={p}

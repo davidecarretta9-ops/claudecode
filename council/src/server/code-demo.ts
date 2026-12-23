@@ -9,18 +9,8 @@ const DIFF = `-const saluto = 'ciao';
 const OUTRO = (what: string, cloud: boolean) =>
   `**Questa è una demo:** non ho letto né modificato nessun file. ${what}\n\nPer lavorare davvero, collega ${cloud ? 'GitHub e i tuoi abbonamenti' : 'la chiave API'} dalle impostazioni e disattiva la modalità demo.`;
 
-const divided = (parti: object[]) => `<divisione>\n${JSON.stringify({ parti, prima: null })}\n</divisione>`;
-const PARTS = divided([
-  { chi: 'Claude', cosa: 'Cambiare il saluto', file: ['esempio.js'] },
-  { chi: 'Codex', cosa: 'Scrivere una prova automatica', file: ['prova.js'] },
-]);
-const OPINION = divided([
-  { chi: 'Claude', cosa: 'Guardare dove si scrive il saluto' },
-  { chi: 'Codex', cosa: 'Guardare chi usa quel testo' },
-]);
-
 /** Lavoro simulato: mostra come funziona, senza toccare la cartella e senza costi. */
-export const demoAgent: Agent = async ({ config, granted, prompt, stage, signal, emit, ask }) => {
+export const demoAgent: Agent = async ({ config, stage, signal, emit, ask }) => {
   let n = 0;
   const show = async (item: CodeItem, ms = 900, done: Partial<CodeItem> = {}) => {
     emit({ type: 'item', item });
@@ -41,36 +31,13 @@ export const demoAgent: Agent = async ({ config, granted, prompt, stage, signal,
   try {
     if (stage === 'brief') {
       await show({ id: id(), status: 'running', kind: 'look', text: 'Legge esempio.js' });
-      return await say(
-        `Il testo da cambiare è in \`esempio.js\`. Il nuovo saluto è “buongiorno”: vale anche per la prova.\n\n${granted === 'read' ? OPINION : PARTS}`,
-      );
-    }
-    if (stage === 'plan') {
-      await show({ id: id(), status: 'running', kind: 'look', text: 'Legge esempio.js' }, config.provider === 'openai' ? 1000 : 1600);
-      return await say(
-        config.provider === 'openai'
-          ? '## Dove fare attenzione\n\nIl testo compare solo in `esempio.js`, quindi non serve toccare altro.'
-          : 'Il saluto è scritto in `esempio.js`: basta cambiare quella riga.',
-      );
-    }
-    if (stage === 'agree') {
-      return await say('Mi va bene: le due parti sono separate e coprono tutta la richiesta.\n\nVERDETTO: CONCORDO');
-    }
-    if (stage === 'work' && config.provider === 'openai' && prompt.includes('<piano>')) {
-      await show({ id: id(), status: 'running', kind: 'edit', files: [{ path: 'prova.js', kind: 'add' }] }, 2200);
-      return await say('Ho scritto `prova.js`: controlla che il saluto sia “buongiorno”.');
-    }
-    if (stage === 'join') {
-      await show({ id: id(), status: 'running', kind: 'command', command: 'node prova.js', output: '' }, 1200, {
-        output: 'Prova superata',
-      } as Partial<CodeItem>);
-      return await say(OUTRO('Fuori dalla demo le due AI si sarebbero divise il lavoro e avrebbero provato il risultato.', !!config.cloud));
+      return await say('Il saluto è scritto solo in `esempio.js`: cambia quella riga, poi avvia il programma per provarlo.');
     }
     await say('Guardo com’è fatto il progetto.');
     await show({ id: id(), status: 'running', kind: 'look', text: 'Cerca “saluto”' });
     await show({ id: id(), status: 'running', kind: 'look', text: 'Legge esempio.js' });
     let allowed = config.access !== 'read';
-    if (config.access === 'ask') {
+    if (config.access === 'ask' && config.provider === 'anthropic') {
       const answer = await ask({ title: 'Posso modificare questo file?', detail: 'esempio.js', diff: DIFF, always: true });
       allowed = answer.allow;
     }
@@ -80,7 +47,6 @@ export const demoAgent: Agent = async ({ config, granted, prompt, stage, signal,
         output: 'buongiorno',
       } as Partial<CodeItem>);
     }
-    if (stage === 'work' && prompt.includes('<piano>')) return await say('Ho cambiato il saluto in `esempio.js`.');
     await say(
       OUTRO(allowed ? 'Fuori dalla demo avrei cambiato il saluto e provato il programma.' : 'Senza permesso avrei solo descritto la modifica.', !!config.cloud),
     );

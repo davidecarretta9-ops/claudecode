@@ -133,9 +133,12 @@ export function fitEffort<E extends CodeEffort>(efforts: E[], effort: CodeEffort
   return efforts.find((e) => e === effort) ?? (effort === 'none' ? efforts[0] : efforts.find((e) => e === 'max')!);
 }
 
-/** Per mettersi d'accordo uno sforzo più alto costerebbe senza un vantaggio. Il modello resta sempre quello scelto dall'utente. */
-export const lightEffort = <E extends CodeEffort>(e: E, most: 'low' | 'medium' = 'low'): E | 'low' | 'medium' =>
-  e === 'none' || e === 'low' ? e : most;
+/** Quando lavorano insieme Claude decide come procedere e ChatGPT fa tutto il lavoro: così Claude consuma poco. */
+export const BRAIN: Provider = 'anthropic';
+export const HAND: Provider = 'openai';
+
+/** Per dare indicazioni uno sforzo più alto costerebbe senza un vantaggio. Il modello resta sempre quello scelto dall'utente. */
+export const lightEffort = <E extends CodeEffort>(e: E): E | 'low' => (e === 'none' ? e : 'low');
 
 /** Una sessione nuova riprende le scelte dell'ultima, ma con uno sforzo basso i modelli rendono molto meno: si parte almeno da Medio. */
 export const startEffort = <E extends CodeEffort>(e: E): E | 'medium' => (e === 'none' || e === 'low' ? 'medium' : e);
@@ -157,8 +160,8 @@ export function consumption({ price }: ModelInfo, provider: Provider): string {
 export const MODES: { id: Mode; label: string; hint: string }[] = [
   {
     id: 'split',
-    label: 'Lavoro diviso',
-    hint: 'Council passa la tua richiesta così com’è. Se contiene lavori separati se li dividono e li fanno insieme, altrimenti risponde il più adatto.',
+    label: 'Claude pensa, ChatGPT fa',
+    hint: 'Claude decide in poche righe come procedere. ChatGPT riceve le tue parole così come sono, fa tutto il lavoro e risponde. Consuma poco Claude.',
   },
   {
     id: 'debate',
@@ -178,7 +181,7 @@ export const DEFAULT_CONFIG: SessionConfig = {
   anthropicModel: balanced('anthropic').id,
   anthropicEffort: 'medium',
   mode: 'split',
-  writer: 'auto',
+  writer: 'openai',
 };
 
 export function modelInfo(provider: Provider, id: string): ModelInfo | undefined {

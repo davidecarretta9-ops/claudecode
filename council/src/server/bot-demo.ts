@@ -34,7 +34,6 @@ Il mio incarico: ${bot.instructions.split('\n')[0].slice(0, 160)}
     const w = wallTime(at, bot.timezone);
     const what = soon[2].replace(/[.!?\s]+$/, '') || 'il promemoria che mi hai chiesto';
     return `<messaggio>\nVa bene, te lo ricordo.\n</messaggio>
-<semplice/>
 <promemoria quando="${w.year}-${two(w.month)}-${two(w.day)}T${two(w.hour)}:${two(w.minute)}">${what}</promemoria>`;
   }
   return `<messaggio>
@@ -46,15 +45,10 @@ In modalità demo non posso rispondere davvero. Collega le chiavi API dalle impo
 
 export const demoBotCaller = (bot: Bot, kind: EntryKind, message: string, due: Reminder[]): BotCaller => {
   const text = script(bot, kind, message, due);
-  const say = (req: Parameters<BotCaller>[0]) => {
-    if (req.stage === 'split' && !text.includes('<semplice/>'))
-      return '<divisione>{"parti": [{"chi": "ChatGPT", "cosa": "Cercare le informazioni"}, {"chi": "Claude", "cosa": "Scegliere ciò che conta"}]}</divisione>';
-    if (req.stage === 'agree') return 'Esempio: qui dico se il piano va bene o cosa cambierei.\n\nVERDETTO: CONCORDO';
-    return req.stage === 'part' ? 'Esempio: qui c’è la mia parte del lavoro.' : text;
-  };
+  const say = (req: Parameters<BotCaller>[0]) => (req.stage === 'split' ? 'Esempio: qui dico in poche righe come procedere.' : text);
   return async (req) => {
     await sleep(req.stage && req.provider === 'anthropic' ? 1300 : 900, req.signal);
-    if (kind === 'check' && req.web && (!req.stage || req.stage === 'part')) {
+    if (kind === 'check' && req.web && req.stage !== 'split') {
       req.onSearch('esempio di ricerca');
       await sleep(1800, req.signal);
     }

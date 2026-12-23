@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startFrom, consumption, DEFAULT_CONFIG, EFFORT_HINT, effortsFor, fitEffort, MODELS, parseConfig, PROVIDERS } from '@/lib/catalog';
 import { codeEfforts, parseCodeConfig } from '@/lib/code';
-import { chooseWriter } from '@/lib/task';
+import { isSimple } from '@/lib/task';
 import { parseVerdict, titleFrom } from '@/lib/turn';
 import { validateCredentials } from '@/lib/validation';
 import { recent } from '@/server/ask';
@@ -29,16 +29,9 @@ describe('verdetto', () => {
   ])('%j', (input, text, agrees) => expect(parseVerdict(input)).toEqual({ text, agrees }));
 });
 
-describe('scelta automatica di chi redige', () => {
-  it.each([
-    ['Trova il bug in questa funzione Python', 'anthropic'],
-    ['Calcola la probabilità di due sei con tre dadi', 'openai'],
-    ['Riscrivi questa email con un tono più formale', 'anthropic'],
-    ['Quali sono le priorità della roadmap?', 'openai'],
-    ['Perché il cielo è blu?', 'anthropic'],
-  ])('%s', (q, p) => expect(chooseWriter('auto', q).provider).toBe(p));
-  it('prima di tutto pareggia il lavoro di oggi', () => expect(chooseWriter('auto', 'Trova il bug', { provider: 'openai', far: true }).provider).toBe('openai'));
-  it('rispetta la scelta esplicita', () => expect(chooseWriter('openai', 'bug nel codice').provider).toBe('openai'));
+describe('richieste senza nulla da decidere', () => {
+  it.each(['ciao', 'Grazie mille!', 'ok, procedi', 'Perfetto 👍', 'sì', 'Ricordami venerdì alle 9 di chiamare Anna'])('%s', (q) => expect(isSimple(q)).toBe(true));
+  it.each(['', 'ciao, mi scrivi una lettera?', 'Trova il bug', 'ok ma cambia il titolo', 'sicurezza', 'okapi'])('non %s', (q) => expect(isSimple(q)).toBe(false));
 });
 
 it('accorcia i titoli senza spezzare le parole', () => {

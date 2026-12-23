@@ -37,10 +37,10 @@ export type StepRole =
   | 'review' // fase 2, avvocato del diavolo: verdetto
   | 'revision' // fase 2, avvocato del diavolo: proposta corretta
   | 'quick' // non si usa più: resta per leggere le conversazioni salvate
-  | 'split' // fase 1, lavoro diviso: piano comune con le parti di ognuno
-  | 'agree' // fase 1, lavoro diviso: l'altro lo approva o chiede modifiche
-  | 'part' // fase 2, lavoro diviso: la parte di uno dei due
-  | 'check' // fase 2, lavoro diviso: controllo della parte altrui
+  | 'split' // fase 1: le indicazioni di Claude (nelle conversazioni più vecchie, chi fa cosa)
+  | 'agree' // non si usa più, come i due che seguono
+  | 'part'
+  | 'check'
   | 'synthesis'; // fase 3
 
 export type ErrorCode =
@@ -106,8 +106,6 @@ export interface Turn {
   plan?: boolean;
   status: 'running' | 'done' | 'error' | 'stopped';
   steps: Step[];
-  /** Chi redige la risposta finale e perché. */
-  writer?: { provider: Provider; reason: string };
   /** Avvisi per l'utente, ad esempio quando un modello non ha risposto. */
   notices: string[];
   error?: AppError;
@@ -156,6 +154,5 @@ export type TurnEvent =
   | { type: 'usage'; id: string; usage: Usage }
   | { type: 'step_done'; id: string; patch: Partial<Step> }
   | { type: 'step_error'; id: string; error: AppError; ms: number; usage?: Usage; cost?: number }
-  | { type: 'writer'; writer: NonNullable<Turn['writer']> }
   | { type: 'notice'; text: string }
   | { type: 'end'; status: Exclude<Turn['status'], 'running'>; error?: AppError; ms: number };

@@ -215,7 +215,7 @@ function Brief({ step, items, onOpen }: { step: CodeStep; items: CodeItem[]; onO
 }
 
 const ABOUT: Record<CodeStep['kind'], string> = {
-  brief: 'decide chi fa cosa',
+  brief: 'decide come procedere',
   plan: 'dà il suo parere',
   split: 'aggiorna il piano',
   agree: 'valuta il piano',

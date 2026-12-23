@@ -36,9 +36,6 @@ export function limitOf(minutes: number | null, fallback: string): Pick<PlanLimi
   return { id: `${minutes}m`, label: `${Math.round(minutes / 1440)} giorni` };
 }
 
-/** Vero se l'abbonamento è quasi finito: dargli più lavoro lo bloccherebbe a metà. */
-export const nearLimit = ({ limits }: PlanUse) => limits.some((l) => (l.id === SHORT || l.id === WEEK) && l.used >= 85);
-
 const points = (n: number) => Math.round(n * 10) / 10;
 
 /** Confronta due letture. `ours`: tra l'una e l'altra Council stava lavorando. */

@@ -28,8 +28,6 @@ interface Talk {
   system: string;
   content: Part[];
   web: boolean;
-  /** Ricerche al massimo, se meno di `MAX_SEARCHES`. */
-  searches?: number;
   signal: AbortSignal;
   onText: (text: string) => void;
   onSearch: (query: string) => void;
@@ -75,7 +73,7 @@ const today = () => new Date().toLocaleDateString('it-IT', { weekday: 'long', da
 
 const WEB_TOOLS = ['WebSearch', 'WebFetch'];
 
-async function askClaude({ model, effort, system, content, web, searches: most = MAX_SEARCHES, signal, onText, onSearch, onUsage }: Talk): Promise<Reply> {
+async function askClaude({ model, effort, system, content, web, signal, onText, onSearch, onUsage }: Talk): Promise<Reply> {
   const { query } = await load(() => import(/* turbopackIgnore: true */ '@anthropic-ai/claude-agent-sdk'), 'anthropic');
   const abort = new AbortController();
   const stop = () => abort.abort();
@@ -91,7 +89,7 @@ async function askClaude({ model, effort, system, content, web, searches: most =
     const deny = (permissionDecisionReason: string) => ({
       hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason },
     });
-    if (++searches > most * 2) return deny('Hai già fatto abbastanza ricerche: rispondi con ciò che hai trovato.');
+    if (++searches > MAX_SEARCHES * 2) return deny('Hai già fatto abbastanza ricerche: rispondi con ciò che hai trovato.');
     if (input.tool_name !== 'WebFetch') return {};
     // Un indirizzo inventato, o suggerito da una pagina ostile, potrebbe portare fuori dati della conversazione.
     const url = (input.tool_input as { url?: unknown } | undefined)?.url;

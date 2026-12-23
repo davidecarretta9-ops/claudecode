@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, errorText, type FolderList } from '@/lib/api';
 import { CLOUD_ACCESS } from '@/lib/cloud';
 import { accessFor, AGENT_HINT, AGENT_MODEL, AGENT_NAME, codeEfforts, folderName, soloConfig, type Access, type CodeConfig } from '@/lib/code';
-import { fitEffort, startEffort, MODELS, otherProvider, PROVIDERS } from '@/lib/catalog';
+import { BRAIN, fitEffort, startEffort, MODELS, otherProvider, PROVIDERS } from '@/lib/catalog';
 import { canPropose } from '@/lib/plan';
 import type { CodeEffort, Provider, User } from '@/lib/types';
 import { MissingNotice } from './Access';
@@ -34,7 +34,7 @@ const newPartner = (lead: Provider): NonNullable<CodeConfig['partner']> => ({
 
 const crewOf = (c: CodeConfig) => (c.partner ? 'both' : c.provider);
 const CREW = [
-  { id: 'both', name: 'Insieme', hint: 'Si dividono il lavoro quando conviene' },
+  { id: 'both', name: 'Insieme', hint: 'Claude decide, Codex fa il lavoro' },
   { id: 'anthropic', name: 'Solo Claude Agent', hint: AGENT_HINT.anthropic },
   { id: 'openai', name: 'Solo Codex', hint: AGENT_HINT.openai },
 ] as const;
@@ -64,7 +64,6 @@ export function CodeSetup({
 
   function setPlace(cloud: boolean) {
     if (cloud === !!c.cloud) return;
-    // Nel cloud coordina sempre Claude: è l'unico che pubblica di sicuro il lavoro su GitHub.
     const lead = cloud && c.partner && c.provider === 'openai' ? { ...c.partner, provider: 'anthropic' as const, partner: { model: c.model, effort: c.effort } } : {};
     set({ ...lead, folder: '', cloud: cloud ? { base: '' } : undefined, access: cloud && c.access !== 'read' ? 'edit' : c.access });
   }
@@ -82,17 +81,11 @@ export function CodeSetup({
   function setCrew(crew: (typeof CREW)[number]['id']) {
     if (crew === crewOf(c)) return;
     if (crew === 'both') {
-      const lead = c.cloud ? 'anthropic' : c.provider;
-      return set({ ...(lead !== c.provider && { provider: lead, model: AGENT_MODEL[lead] }), partner: newPartner(lead) });
+      // Il primo dei due è sempre Claude: solo così resta disponibile “Chiede prima”.
+      return set({ ...(c.provider !== BRAIN && { provider: BRAIN, model: AGENT_MODEL[BRAIN], effort: 'medium' }), partner: newPartner(BRAIN) });
     }
     const { model, effort } = c.partner || crew === c.provider ? soloConfig(c, crew) : { model: AGENT_MODEL[crew], effort: c.effort };
     set({ provider: crew, model, effort: fitEffort(codeEfforts(crew, model), effort), access: allowed(crew), partner: undefined });
-  }
-
-  /** Chi coordinava diventa l'altro, e viceversa. */
-  function setLead(lead: Provider) {
-    if (lead === c.provider || !c.partner) return;
-    set({ ...c.partner, provider: lead, access: allowed(lead), partner: { model: c.model, effort: c.effort } });
   }
 
   const team: Provider[] = c.partner ? ['openai', 'anthropic'] : [c.provider];
@@ -189,18 +182,10 @@ export function CodeSetup({
         </>
       )}
 
-      {c.partner && !c.cloud && (
-        <Group title="Chi coordina">
-          <Segmented
-            value={c.provider}
-            onChange={(p) => setLead(p as Provider)}
-            options={(['openai', 'anthropic'] as const).map((p) => ({ id: p, label: AGENT_NAME[p] }))}
-          />
-          <p className="mt-2.5 text-[15px] text-muted">
-            {AGENT_NAME[c.provider]} decide chi fa cosa. I lavori separati li fanno nello stesso momento, uno solo va al più adatto.
-            Alla fine {AGENT_NAME[otherProvider(c.provider)]} prova il risultato. Chi oggi ha usato meno token prende la parte più grande.
-          </p>
-        </Group>
+      {c.partner && (
+        <p className="text-[15px] text-muted">
+          Claude Agent guarda poco e dice in poche righe come procedere: consuma poco. Codex riceve le tue parole così come sono e fa tutto il resto.
+        </p>
       )}
 
       <Group title={c.partner ? 'Cosa possono fare' : 'Cosa può fare'}>

@@ -361,7 +361,7 @@ function Row({
                 ))}
               </ul>
             )}
-            {e.steps && <Steps steps={e.steps} showMetrics={showMetrics} onOpen={onOpen} />}
+            {e.steps && e.steps.length > 1 && <Steps steps={e.steps} showMetrics={showMetrics} onOpen={onOpen} />}
           </>
         )}
         {!running && (
@@ -424,7 +424,7 @@ function Steps({ steps, showMetrics, onOpen }: { steps: BotStep[]; showMetrics: 
 
 const ABOUT: Record<BotStep['kind'], string> = {
   scout: '',
-  split: 'decide chi fa cosa',
+  split: 'dice come procedere',
   agree: 'valuta il piano',
   part: 'fa la sua parte',
   draft: 'propone una risposta',
@@ -434,7 +434,7 @@ const ABOUT: Record<BotStep['kind'], string> = {
 };
 
 function happened(s: BotStep, joins: boolean): string {
-  if (s.kind === 'split') return 'non è riuscito a dividere il lavoro';
+  if (s.kind === 'split') return 'non è riuscito a dare indicazioni';
   if (s.kind === 'draft') return 'ha preparato la risposta';
   if (s.kind === 'part') return 'non è riuscito a fare la sua parte';
   if (s.kind === 'final') return joins ? 'ha unito le due parti nella risposta' : 'ha scritto la risposta';

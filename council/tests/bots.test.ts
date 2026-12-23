@@ -436,9 +436,7 @@ it('demo: funziona senza chiavi e senza costi, e non si mescola con i modelli ve
 // ---------- ChatGPT e Claude insieme ----------
 
 const PAIR: Partial<BotConfig> = { partner: { model: 'gpt-6-luna', effort: 'none' } };
-type Stage = 'split' | 'agree' | 'part' | 'final';
-const divide = () =>
-  `<divisione>${JSON.stringify({ parti: [{ chi: 'Claude', cosa: 'il sito ufficiale' }, { chi: 'ChatGPT', cosa: 'le altre notizie' }] })}</divisione>`;
+type Stage = 'split' | 'final';
 const chatgpt = (text: string, url?: string) => [
   { type: 'response.output_text.delta', delta: text },
   { type: 'response.output_item.done', item: { type: 'message', content: [{ type: 'output_text', text: '', annotations: url ? [{ type: 'url_citation', url, title: url }] : [] }] } },
@@ -450,7 +448,7 @@ function pair(reply: (who: string, stage: Stage) => string | number) {
   answer = (res, body, path) => {
     const who = path.includes('responses') ? 'chatgpt' : 'claude';
     const last = JSON.stringify((body.input ?? body.messages).at(-1));
-    const stage: Stage = /VERDETTO/.test(last) ? 'agree' : /risposta sola per la persona/.test(last) ? 'final' : /vi siete divisi/.test(last) ? 'part' : 'split';
+    const stage: Stage = /Tu sei la mente/.test(last) ? 'split' : 'final';
     flow.push(`${who}:${stage}`);
     const r = reply(who, stage);
     if (typeof r === 'number') {
@@ -463,111 +461,57 @@ function pair(reply: (who: string, stage: Stage) => string | number) {
 const text = (s: string) => `<messaggio>${s}</messaggio>`;
 const lastOf = (id: string) => bots.entriesOf(id).at(-1)!;
 
-it('insieme: si dividono il lavoro, ognuno fa la sua parte e uno le unisce', async () => {
+it('insieme: Claude dà le indicazioni, ChatGPT cerca e scrive', async () => {
   const bot = await make({ ...PAIR, model: 'claude-sonnet-5-6' });
-  const flow = pair((who, stage) => (stage === 'split' ? divide() : stage === 'part' ? `trovato da ${who}, https://nodejs.org/part` : `${text('Ecco https://nodejs.org/part')}<memoria>nota</memoria>`));
-  await wake(bot.id);
-  expect([flow[0], ...flow.slice(1, 3).sort(), ...flow.slice(3)]).toEqual(['chatgpt:split', 'chatgpt:part', 'claude:part', 'claude:final']);
-  const e = lastOf(bot.id);
-  expect(e).toMatchObject({ text: 'Ecco https://nodejs.org/part', status: 'done' });
-  expect(e.steps!.map((s) => [s.kind, s.provider, s.model])).toEqual([
-    ['split', 'openai', 'gpt-6-luna'],
-    ['part', 'anthropic', 'claude-sonnet-5-6'],
-    ['part', 'openai', 'gpt-6-luna'],
-    ['final', 'anthropic', 'claude-sonnet-5-6'],
-  ]);
-  expect(e.steps![0].text).toMatch(/Io: le altre notizie[\s\S]*Tu: il sito ufficiale/);
-  expect(e.sources.map((s) => s.url)).toEqual(['https://nodejs.org/part']);
-  expect(get(bot.id).memory).toBe('nota');
-  expect(e.usage!.input).toBe(4000);
-  // Ognuno cerca solo per la sua parte; chi divide e chi unisce non cercano.
-  expect(seen[0].body.tools).toBeUndefined();
-  expect(seen.at(-1)!.body.tools).toBeUndefined();
-  expect(seen.slice(1, 3).map((s) => s.body.tools[0].max_uses ?? s.body.max_tool_calls).sort()).toEqual([10, 5]);
-  expect(JSON.stringify(seen.at(-1)!.body.messages.at(-1))).toMatch(/<tua_parte>[\s\S]*trovato da claude[\s\S]*<altra_parte>[\s\S]*trovato da chatgpt/);
-
-  // Se l'utente scrive si accordano in due. I modelli sono sempre quelli scelti.
-  seen = [];
-  bots.say(user, get(bot.id), 'Quando esce?');
-  await idle(bot.id);
-  const reply = flow.slice(4);
-  expect([...reply.slice(0, 2), ...reply.slice(2, 4).sort(), ...reply.slice(4)]).toEqual(['chatgpt:split', 'claude:agree', 'chatgpt:part', 'claude:part', 'claude:final']);
-  expect(lastOf(bot.id).steps!.map((s) => s.model)).toEqual(['gpt-6-luna', 'claude-sonnet-5-6', 'claude-sonnet-5-6', 'gpt-6-luna', 'claude-sonnet-5-6']);
-  expect(seen.at(-1)!.body.tools).toBeUndefined();
-});
-
-it('insieme: prima si accordano, e se l’altro cambia il piano vale la sua versione', async () => {
-  const bot = await make(PAIR);
-  const other = divide().replace('il sito ufficiale', 'solo le date');
-  const flow = pair((_, stage) => (stage === 'split' ? `Partiamo dalle date.${divide()}` : stage === 'agree' ? `Meglio così.${other}` : text(stage)));
+  const flow = pair((_, stage) => (stage === 'split' ? '<messaggio>Guarda il sito ufficiale.</messaggio>' : `${text('Ecco')}<memoria>nota</memoria>`));
   bots.say(user, bot, 'Quando esce?');
   await idle(bot.id);
-  expect(flow.slice(0, 2)).toEqual(['chatgpt:split', 'claude:agree']);
-  expect(flow).toHaveLength(5);
-  expect(seen[1].body.tools).toBeUndefined();
-  const mine = seen.slice(2, 4).find((s) => s.body.messages)!;
-  expect(JSON.stringify(mine.body.messages.at(-1))).toMatch(/Partiamo dalle date\.[\s\S]*Meglio così\.[\s\S]*- solo le date/);
-  const { steps } = lastOf(bot.id);
-  expect(steps![0].text).toMatch(/^Partiamo dalle date\./);
-  expect(steps![1]).toMatchObject({ kind: 'agree', agrees: false, text: 'Meglio così.\n\n- Io: solo le date\n- Tu: le altre notizie' });
+  expect(flow).toEqual(['claude:split', 'chatgpt:final']);
+  const e = lastOf(bot.id);
+  expect(e).toMatchObject({ text: 'Ecco', status: 'done', model: 'gpt-6-luna' });
+  expect(e.steps).toMatchObject([
+    { kind: 'split', provider: 'anthropic', model: 'claude-sonnet-5-6', text: 'Guarda il sito ufficiale.' },
+    { kind: 'final', provider: 'openai', model: 'gpt-6-luna' },
+  ]);
+  expect(e.sources.map((s) => s.url)).toEqual(['https://nodejs.org/final']);
+  expect(get(bot.id).memory).toBe('nota');
+  // Cerca solo chi lavora.
+  expect(seen[0].body.tools).toBeUndefined();
+  expect(seen[1].body.tools).toBeDefined();
+  expect(JSON.stringify(seen[1].body.input.at(-1))).toMatch(/Quando esce\?[\s\S]*<indicazioni>\\nGuarda il sito ufficiale\./);
 });
 
-it('insieme: ci si ferma prima se nessuno dei due trova novità o se il messaggio è un saluto', async () => {
+it('insieme: controlli, saluti e promemoria li fa solo ChatGPT', async () => {
   const bot = await make(PAIR);
-  let flow = pair((who, stage) => (stage === 'split' ? divide() : `<nulla>Niente da ${who}.</nulla>`));
+  const flow = pair(() => text('Fatto'));
   await wake(bot.id);
-  expect(flow).toHaveLength(3);
-  expect(lastOf(bot.id)).toMatchObject({ quiet: true, text: 'Niente da claude. Niente da chatgpt.' });
-  // Basta che uno dei due abbia qualcosa da dire.
-  flow = pair((who, stage) => (stage === 'split' ? divide() : stage === 'final' ? text('Novità') : who === 'claude' ? '<nulla>Niente.</nulla>' : 'È uscita la 9'));
-  await wake(bot.id);
-  expect(flow.at(-1)).toBe('claude:final');
-  expect(lastOf(bot.id).text).toBe('Novità');
-  flow = pair(() => `${text('Prego!')}<semplice/>`);
-  bots.say(user, get(bot.id), 'grazie');
-  await idle(bot.id);
-  expect(flow).toEqual(['chatgpt:split']);
-  expect(lastOf(bot.id)).toMatchObject({ text: 'Prego!', model: 'gpt-6-luna' });
+  for (const said of ['grazie', 'Ricordami domani di chiamare Anna']) {
+    bots.say(user, get(bot.id), said);
+    await idle(bot.id);
+  }
+  expect(flow).toEqual(['chatgpt:final', 'chatgpt:final', 'chatgpt:final']);
+  expect(JSON.stringify(seen.at(-1)!.body.input.at(-1))).not.toContain('indicazioni');
+  expect(lastOf(bot.id)).toMatchObject({ text: 'Fatto', model: 'gpt-6-luna' });
 });
 
-it('insieme: se uno dei due ha un problema la sua parte la fa l’altro, e lo dice', async () => {
+it('insieme: se uno dei due ha un problema prosegue l’altro, e lo dice', async () => {
   const bot = await make(PAIR);
-  const flow = pair((who) => (who === 'claude' ? 529 : text('Da solo')));
-  await wake(bot.id);
-  expect(flow.map((f) => f.split(':')[0])).toEqual(['chatgpt', 'claude', 'chatgpt']);
-  expect(lastOf(bot.id)).toMatchObject({ status: 'done', text: 'Da solo', notice: expect.stringMatching(/La risposta l’ha scritta ChatGPT/) });
-
-  pair((who) => (who === 'chatgpt' ? 401 : text('x')));
-  await wake(bot.id);
-  expect(lastOf(bot.id)).toMatchObject({ text: 'x', notice: expect.stringMatching(/OpenAI non riconosce la chiave.*Se ne occupa Claude/) });
-
-  // Lo stesso quando risponde a un messaggio.
-  for (const lost of ['chatgpt', 'claude']) {
-    pair((who, stage) => (who === lost && stage !== 'split' ? 529 : stage === 'split' ? divide() : text('y')));
+  for (const code of [529, 401]) {
+    pair((who) => (who === 'claude' ? code : text('Da solo')));
     bots.say(user, get(bot.id), 'Quando esce?');
     await idle(bot.id);
-    expect(lastOf(bot.id)).toMatchObject({ status: 'done', text: 'y', notice: expect.stringMatching(lost === 'claude' ? /La parte di Claude l’ha fatta ChatGPT/ : /La parte di ChatGPT l’ha fatta Claude/) });
+    expect(lastOf(bot.id)).toMatchObject({ status: 'done', text: 'Da solo', notice: expect.stringMatching(/senza le indicazioni di Claude/) });
+    expect(lastOf(bot.id).steps![0]).toMatchObject({ kind: 'split', failed: true });
   }
-
-  pair((who) => (who === 'claude' ? 401 : text('x')));
+  pair((who) => (who === 'chatgpt' ? 529 : text('x')));
   await wake(bot.id);
-  expect(get(bot.id)).toMatchObject({ active: false, problem: expect.stringMatching(/Anthropic non riconosce la chiave/) });
-});
+  expect(lastOf(bot.id)).toMatchObject({ text: 'x', notice: expect.stringMatching(/La risposta l’ha scritta Claude/) });
 
-it('insieme: una cosa sola la fa uno solo, senza altri passaggi', async () => {
-  const bot = await make(PAIR);
-  let n = 0;
-  const who: string[] = [];
-  answer = (res, body, path) => {
-    const gpt = path.includes('responses');
-    who.push(gpt ? 'chatgpt' : 'claude');
-    const r = n++ ? text('Fatto') : '<divisione>{"parti": [{"chi": "Claude", "cosa": "tutto"}]}</divisione>';
-    sse(res, gpt ? chatgpt(r, 'https://nodejs.org/x') : claude(r));
-  };
+  // Con la chiave di ChatGPT sbagliata il bot si ferma: Claude non deve fare tutto il lavoro di nascosto.
+  const flow = pair((who) => (who === 'chatgpt' ? 401 : text('x')));
   await wake(bot.id);
-  expect(who).toEqual(['chatgpt', 'claude']);
-  expect(JSON.stringify(seen.at(-1)!.body.messages.at(-1))).not.toContain('divis');
-  expect(lastOf(bot.id)).toMatchObject({ text: 'Fatto', model: 'claude-haiku-5-5' });
+  expect(flow).toEqual(['chatgpt:final']);
+  expect(get(bot.id)).toMatchObject({ active: false, problem: expect.stringMatching(/OpenAI non riconosce la chiave/) });
 });
 
 it('insieme: interruzione, passaggio a un modello solo e configurazioni sbagliate', async () => {
@@ -597,7 +541,7 @@ it('insieme in demo: mostra tutti i passaggi', async () => {
   await idle(bot.id);
   bots.say(user, get(bot.id), 'Come funziona?');
   await idle(bot.id);
-  expect(lastOf(bot.id).steps!.map((s) => s.kind)).toEqual(['split', 'agree', 'part', 'part', 'final']);
+  expect(lastOf(bot.id).steps!.map((s) => s.kind)).toEqual(['split', 'final']);
   expect(seen).toHaveLength(0);
 }, 15_000);
 

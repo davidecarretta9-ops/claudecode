@@ -21,8 +21,6 @@ export function applyEvent(turn: Turn, ev: TurnEvent): Turn {
       return patchStep(turn, ev.id, (s) => ({ ...s, ...ev.patch, status: 'done' }));
     case 'step_error':
       return patchStep(turn, ev.id, (s) => ({ ...s, status: 'error', error: ev.error, ms: ev.ms, ...(ev.usage && { usage: ev.usage, cost: ev.cost }) }));
-    case 'writer':
-      return { ...turn, writer: ev.writer };
     case 'notice':
       return { ...turn, notices: [...turn.notices, ev.text] };
     case 'end':

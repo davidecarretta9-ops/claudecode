@@ -1,5 +1,4 @@
 import { applyEvent } from '@/lib/turn';
-import type { Behind } from '@/lib/tokens';
 import type { Turn, TurnEvent } from '@/lib/types';
 import { deliberate } from './council';
 import { saveTurn, updateChat } from './db';
@@ -20,7 +19,7 @@ const runs = (g.__councilRuns ??= new Map());
 
 export const liveTurn = (id: string): Turn | undefined => runs.get(id)?.turn;
 
-export function startRun(turn: Turn, history: Exchange[], parts: Part[] | undefined, call: Caller, behind?: Behind | null) {
+export function startRun(turn: Turn, history: Exchange[], parts: Part[] | undefined, call: Caller) {
   const run: Run = { turn, abort: new AbortController(), listeners: new Set() };
   runs.set(turn.id, run);
   saveTurn(turn);
@@ -35,7 +34,7 @@ export function startRun(turn: Turn, history: Exchange[], parts: Part[] | undefi
     }
     for (const listener of run.listeners) listener(ev);
   };
-  void deliberate({ turn, history, parts, behind, call, emit, signal: run.abort.signal });
+  void deliberate({ turn, history, parts, call, emit, signal: run.abort.signal });
 }
 
 /** Ferma una discussione. Restituisce false se era già finita. */

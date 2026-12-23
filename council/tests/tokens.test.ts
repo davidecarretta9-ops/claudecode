@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { behindOf, NO_USE, shareRule, spentTable, tokensOf, usageOf } from '@/lib/tokens';
+import { NO_USE, spentTable, tokensOf, usageOf } from '@/lib/tokens';
 import { follow } from '@/server/follow';
 import type { Provider, Usage } from '@/lib/types';
 import { claudeSpent } from '@/server/code-agents';
@@ -132,18 +132,6 @@ describe('Codex in diretta', () => {
     appendFileSync(file, next.slice(50));
     await vi.waitFor(() => expect(seen.at(-1)).toEqual(use(260, 30, 40)), 2000);
     stop();
-  });
-});
-
-describe('lavoro in parti uguali', () => {
-  it('dà la parte più grande a chi oggi ha usato meno token', () => {
-    expect(behindOf({ openai: 256_951, anthropic: 499_315 })).toEqual({ provider: 'openai', far: true });
-    expect(behindOf({ openai: 120_000, anthropic: 100_000 })).toEqual({ provider: 'anthropic', far: false });
-    expect(behindOf({ openai: 100_000, anthropic: 105_000 })).toBeNull();
-    expect(behindOf({ openai: 0, anthropic: 5_000 })).toBeNull();
-    const names = { openai: 'Codex', anthropic: 'Claude Agent' };
-    expect(shareRule({ provider: 'openai', far: true }, names)).toMatch(/Oggi Codex ha lavorato molto meno.*circa il doppio/);
-    expect(shareRule(null, names)).toMatch(/pesare uguale/);
   });
 });
 

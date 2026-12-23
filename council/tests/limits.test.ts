@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { compareLimits, limitOf, nearLimit, SHORT, WEEK, type PlanLimit } from '@/lib/limits';
+import { compareLimits, limitOf, SHORT, WEEK, type PlanLimit } from '@/lib/limits';
 import { claudeLimits, codexLimits, planUses, planWork } from '@/server/plan-limits';
 
 const T = Date.now() + 3 * 3_600_000;
@@ -30,13 +30,6 @@ describe('parte di Council', () => {
 });
 
 describe('risposte dei programmi', () => {
-  it('dice se un abbonamento è quasi finito', () => {
-    const use = (...all: number[]) => ({ at: 1, failed: false, limits: all.map((used, i) => ({ id: i ? WEEK : SHORT, label: '', used, council: 0, resetsAt: null })) });
-    expect(nearLimit(use(10, 90))).toBe(true);
-    expect(nearLimit(use(80, 20))).toBe(false);
-    expect(nearLimit(use())).toBe(false);
-  });
-
   it('dà un nome ai limiti', () => {
     expect(limitOf(300, 'x')).toEqual({ id: 'short', label: '5 ore' });
     expect(limitOf(10_080, 'x')).toEqual({ id: 'week', label: 'Settimana' });

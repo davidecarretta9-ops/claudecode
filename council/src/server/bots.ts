@@ -25,7 +25,7 @@ import { COMPANY_NAME } from '@/lib/catalog';
 import type { ErrorCode, Provider, Usage } from '@/lib/types';
 import { botSystem, checkTask, introTask, reminderTask, replyTask, wokeUp } from './bot-prompts';
 import { liveBotCaller, type BotCall, type BotCaller } from './bot-providers';
-import { behindToday } from './balance';
+import { isSimple } from '@/lib/task';
 import { answerTogether, type Voice } from './bot-together';
 import {
   countUnread,
@@ -346,7 +346,7 @@ async function work(
     const { signal } = job.abort;
     const full = async (task: string) =>
       bot.partner && kind !== 'intro'
-        ? await answerTogether({ bot, kind, routine: kind === 'check' && !opts.asked, behind: demo ? null : behindToday(userId, plan), history, task, parts, signal, speak, onStage: (doing) => (job.doing = doing) })
+        ? await answerTogether({ bot, guide: kind === 'reply' && (sent.length > 0 || !isSimple(message)), history, task, parts, signal, speak, onStage: (doing) => (job.doing = doing) })
         : { ...(await speak(undefined, bot.provider, [...history, { role: 'user', content: task, parts }], signal)), steps: [], notices: [] };
 
     const result: Awaited<ReturnType<typeof answerTogether>> = await full(task);

@@ -11,11 +11,9 @@ import { parseQuestion } from './ask';
 import { workFolder } from './code-access';
 import { agentsDir, planMemories } from './agent-env';
 import { claudeAgent, codexAgent, type Agent, type Answer, type StageCall } from './code-agents';
-import { prepareBrief } from './code-brief';
 import { demoAgent } from './code-demo';
 import { cloudKeys, finalText, inShort, openCloud, type Cloud, type CloudKeys } from './code-cloud';
-import { addUsage } from '@/lib/tokens';
-import { behindToday } from './balance';
+import { isSimple } from '@/lib/task';
 import { workTogether } from './code-together';
 import {
   deleteCodeSession,
@@ -229,7 +227,7 @@ function start(
       memory = null;
       emit({ type: 'notice', text: `${AGENT_NAME[provider]} riparte senza ricordare i lavori precedenti: è cambiato il modo in cui è collegato.` });
     }
-    const missed = demo || call.fresh || seen.has(provider) ? '' : missedBy(past, provider, !!memory);
+    const missed = demo || seen.has(provider) ? '' : missedBy(past, provider, !!memory);
     /** La conversazione di chi lavora senza ricordi: finito, si cancella. */
     let leftover: string | undefined;
     const meter = demo ? undefined : openMeter({ userId, area: 'code', ref: session.id, plan }, provider);
@@ -237,7 +235,7 @@ function start(
       await (demo ? demoAgent : AGENTS[provider])({
         ...call,
         ...(missed && { prompt: `<lavori-precedenti>\n${missed}\n</lavori-precedenti>\n\n${call.prompt}` }),
-        granted: config.access,
+        granted: call.stage === 'brief' ? 'read' : config.access,
         emit: (ev) => {
           if (ev.type === 'usage') meter?.set(ev.usage);
           call.emit(ev);
@@ -270,15 +268,8 @@ function start(
         cloud = await openCloud({ sessionId: session.id, config, keys: keys.cloud, signal, emit, earlier: listCodeTasks(session.id, liveTask).filter((t) => t.id !== task.id) });
       }
       const request = [prompt || ONLY_FILES, files?.note].filter(Boolean).join('\n\n');
-      // Il lavoro nel cloud non passa dal contatore dei token.
-      const behind = !demo && config.partner && !config.cloud ? behindToday(userId, plan) : null;
       if (config.partner) {
-        const brief = await prepareBrief({ config, request, signal, behind, emit, ask, run: (call) => runAgent(call.config.provider, call) });
-        // Chi lavora comunica solo la propria spesa: si aggiunge quella del piano.
-        const { usage: spent } = brief;
-        const relay: StageCall['emit'] = (ev) =>
-          emit(ev.type === 'usage' && spent ? { ...ev, usage: addUsage(ev.usage, spent), cost: ev.cost + brief.cost } : ev);
-        await workTogether({ config, request, brief, signal, emit: relay, ask, run: runAgent });
+        await workTogether({ config, request, guide: attachments.length > 0 || !isSimple(prompt), signal, emit, ask, run: runAgent });
       } else await runAgent(config.provider, { config, prompt: request, signal, emit, ask });
     } catch (e) {
       if (!(e instanceof CouncilError)) console.error(e);

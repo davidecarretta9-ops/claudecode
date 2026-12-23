@@ -52,8 +52,6 @@ const SLIDING_LOG = `**Interpretazione.** Il vincolo decisivo è “senza errori
 
 interface Script {
   split: string;
-  agree: string;
-  part: string | Record<Provider, string>;
   analysis: string | Record<Provider, string>;
   critique: string | Record<Provider, string>;
   criteria: string;
@@ -62,40 +60,10 @@ interface Script {
   synthesis: string;
 }
 
-const divided = (plan: string, parts: Record<Provider, string>) =>
-  `${plan}\n\n<divisione>\n${JSON.stringify({
-    parti: [
-      { chi: 'ChatGPT', cosa: parts.openai },
-      { chi: 'Claude', cosa: parts.anthropic },
-    ],
-  })}\n</divisione>`;
-
 const RATE_LIMITER: Script = {
-  split: divided(
-    `**Interpretazione.** Serve un limite per cliente, preciso anche ai bordi, condiviso tra più server.
+  split: `Usa un *token bucket* su Redis, con uno script Lua: è preciso anche ai bordi e costa due campi per cliente.
 
-**Scelta comune:** *token bucket* su Redis, con due campi per cliente (\`tokens\` e \`ts\`) e uno script Lua che riceve capacità e ricarica al secondo.`,
-    { openai: 'Confrontare gli algoritmi e decidere carico, limiti per cliente e guasti', anthropic: 'Scrivere lo script Lua che conta le richieste' },
-  ),
-  agree: `La scelta comune rispetta il vincolo sui bordi e le due parti si incastrano: lo script riceve capacità e ricarica, io definisco da dove arrivano.
-
-VERDETTO: CONCORDO`,
-  part: {
-    openai: `## Algoritmo, limiti e guasti
-
-**Perché non gli altri.** La finestra fissa lascia passare fino al doppio del limite ai bordi. Il registro scorrevole è preciso, ma la memoria cresce con il traffico.
-
-**Limiti per cliente.** Tabella di configurazione, con una copia in memoria aggiornata ogni 30 secondi.
-
-**Carico.** Uno script per richiesta, quindi 20.000 operazioni al secondo: da misurare su un nodo, poi Redis Cluster.
-
-**Guasto di Redis.** Tempo massimo di 20 ms, poi un limite locale su ogni server.`,
-    anthropic: `Usa un **token bucket su Redis**, con uno script Lua. Ricarica, controllo e consumo stanno in un solo script, quindi due server non possono usare lo stesso gettone. L’ora è quella di Redis.
-
-${LUA}
-
-Il secchiello pieno consente una raffica iniziale pari alla capacità. Se non la vuoi, riduci la capacità.`,
-  },
+Attento a due cose: l’ora deve essere quella di Redis, non dei server, e va deciso cosa succede se Redis non risponde.`,
   analysis: { openai: FIXED_WINDOW, anthropic: SLIDING_LOG },
   critique: {
     openai: `Il tuo registro scorrevole salva una voce per richiesta. Un cliente con limite di 100.000 richieste al minuto occupa da solo diversi megabyte, e ogni pulizia del set costa di più proprio quando il traffico sale.
@@ -167,19 +135,9 @@ function generic(question: string): Script {
   const q = question.replace(/\s+/g, ' ').trim();
   const short = q.length > 120 ? `${q.slice(0, 120)}…` : q;
   return {
-    split: divided(
-      `*Testo simulato.* Con una chiave API reale, qui un modello leggerebbe la tua domanda e proporrebbe un piano:
+    split: `*Testo simulato.* Con gli accessi collegati, qui Claude direbbe in poche righe come affrontare la tua domanda:
 
 > ${short}`,
-      { openai: 'La prima cosa che hai chiesto', anthropic: 'La seconda cosa che hai chiesto' },
-    ),
-    agree: `*Testo simulato.* L’altro modello approva il piano oppure lo cambia.
-
-VERDETTO: CONCORDO`,
-    part: {
-      openai: `**Metà di ChatGPT, dimostrativa:** nessun modello ha elaborato la tua domanda. Con gli accessi collegati, qui leggeresti la sua parte della risposta.`,
-      anthropic: `**Metà di Claude, dimostrativa:** nessun modello ha elaborato la tua domanda. Con gli accessi collegati, qui leggeresti la sua parte della risposta.`,
-    },
     analysis: `*Testo simulato.* Con una chiave API reale, qui il modello analizzerebbe da solo la tua domanda:
 
 > ${short}
@@ -207,8 +165,8 @@ VERDETTO: CONCORDO`,
 
 | Fase | Cosa succede con i modelli veri |
 |---|---|
-| 1. Inizio | Decidono insieme il piano, oppure preparano due proposte separate |
-| 2. Lavoro | Ognuno fa la sua parte, oppure si criticano a vicenda |
+| 1. Inizio | Claude dice come procedere, oppure preparano due proposte separate |
+| 2. Confronto | Solo con Dibattito e Avvocato del diavolo: si criticano |
 | 3. Risposta | Uno dei due scrive la risposta definitiva |
 
 Per avere risposte vere apri le **Impostazioni**, collega le chiavi API di OpenAI e Anthropic e disattiva la modalità demo.
@@ -220,9 +178,8 @@ Per vedere una discussione completa, con tabelle e codice, prova invece la doman
 function scriptText(req: CallRequest): string {
   const script = req.question.trim() === DEMO_QUESTION ? RATE_LIMITER : generic(req.question);
   if (req.role === 'review') return script.review[Math.min(req.round ?? 1, 2) - 1];
-  // In demo il modello leggero non prova: si vede il percorso completo.
-  if (req.role === 'quick' || req.role === 'check') return '<passa/>';
-  const value = script[req.role];
+  // Gli altri ruoli restano solo nelle conversazioni salvate.
+  const value = script[req.role as keyof Omit<Script, 'review'>];
   return typeof value === 'string' ? value : value[req.provider];
 }
 

@@ -24,13 +24,13 @@ export const ACCESS: { id: Access; label: string; hint: Record<Provider, string>
       anthropic: 'Legge i file e risponde. Non modifica nulla e non esegue comandi.',
       openai: 'Legge i file e risponde. Può eseguire comandi, che però non possono modificare nulla.',
     },
-    together: 'Leggono i file e danno una risposta comune. Non modificano nulla.',
+    together: 'Leggono i file e Codex risponde. Non modificano nulla.',
   },
   {
     id: 'ask',
     label: 'Chiede prima',
     hint: { anthropic: 'Ti chiede il permesso prima di modificare un file o eseguire un comando.', openai: '' },
-    together: 'Claude Agent chiede il permesso a ogni modifica o comando. Codex lo chiede una volta, per tutta la sua parte.',
+    together: 'Codex ti chiede il permesso una volta, per tutto il lavoro. Se rifiuti lavora Claude Agent, che chiede a ogni modifica o comando.',
   },
   {
     id: 'edit',
@@ -39,7 +39,7 @@ export const ACCESS: { id: Access; label: string; hint: Record<Provider, string>
       anthropic: 'Modifica i file della cartella ed esegue comandi isolati. Ti chiede il permesso per tutto il resto.',
       openai: 'Modifica i file della cartella ed esegue comandi isolati e senza internet. Il resto gli è vietato.',
     },
-    together: 'Modificano i file della cartella ed eseguono comandi isolati. Per il resto Claude Agent chiede, a Codex è vietato.',
+    together: 'Codex modifica i file della cartella ed esegue comandi isolati e senza internet. Il resto gli è vietato.',
   },
   {
     id: 'auto',
@@ -48,7 +48,7 @@ export const ACCESS: { id: Access; label: string; hint: Record<Provider, string>
       anthropic: 'Non ti chiede mai il permesso. Ogni comando è già approvato, anche con internet o fuori dalla cartella.',
       openai: 'Non ti chiede mai il permesso. Ogni comando è già approvato, anche con internet. Scrive solo in questa cartella.',
     },
-    together: 'Non ti chiedono mai il permesso. Ogni comando è già approvato, anche con internet e, per Claude Agent, fuori dalla cartella.',
+    together: 'Non ti chiedono mai il permesso. Ogni comando è già approvato, anche con internet. Codex scrive solo in questa cartella.',
   },
 ];
 /** Codex, usato da un'altra app, non può fermarsi a chiedere: o può fare una cosa, o gli è vietata. */
@@ -61,7 +61,7 @@ export function codeEfforts(provider: Provider, model: string): CodeEffort[] {
 }
 
 export interface CodeConfig {
-  /** L'agente che lavora. Se sono in due, quello che coordina: propone la divisione e unisce le parti. */
+  /** L'agente che lavora. Se sono in due è solo il primo dei due: Claude decide e Codex lavora comunque. */
   provider: Provider;
   /** Percorso completo della cartella. Nel cloud è il repository: `proprietario/nome`. */
   folder: string;
@@ -75,7 +75,7 @@ export interface CodeConfig {
   model: string;
   effort: CodeEffort;
   access: Access;
-  /** Presente se lavorano insieme: modello e sforzo dell'altro agente, che discute il piano, fa la sua parte e controlla. */
+  /** Presente se lavorano insieme: modello e sforzo dell'altro agente. */
   partner?: { model: string; effort: CodeEffort };
 }
 
@@ -127,7 +127,7 @@ export type CodeItem = { id: string; status: ItemStatus; /** Intervento di cui f
 export interface CodeStep {
   id: string;
   kind:
-    | 'brief' // decide chi fa cosa (nei lavori più vecchi preparava anche il prompt)
+    | 'brief' // le indicazioni di Claude (nei lavori più vecchi, chi fa cosa)
     | 'plan' // metà di una risposta (nei lavori più vecchi, un parere o il piano di ognuno)
     | 'split' // nuova divisione, se l'altro ha chiesto modifiche
     | 'agree' // l'altro lo approva o chiede modifiche

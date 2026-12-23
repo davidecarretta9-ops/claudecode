@@ -1,6 +1,6 @@
 'use client';
 
-import { modelName, PROVIDER_NAME } from '@/lib/catalog';
+import { BRAIN, modelName, PROVIDER_NAME } from '@/lib/catalog';
 import { formatDuration } from '@/lib/format';
 import { withoutSplit } from '@/lib/split';
 import { finalStep } from '@/lib/turn';
@@ -19,16 +19,13 @@ const ABOUT: Record<StepRole, string> = {
   revision: 'corregge la proposta',
   synthesis: '',
   quick: 'prova con il modello più leggero',
-  split: 'decide chi fa cosa',
+  split: 'dice come procedere',
   agree: 'valuta il piano',
   part: 'risponde',
   check: 'controlla',
 };
 
-const STATUS = {
-  discussion: ['Ognuno prepara la sua proposta', 'Si confrontano', 'Preparano la risposta finale'],
-  divided: ['Decidono chi fa cosa', 'Ognuno fa la sua parte', 'Preparano la risposta finale'],
-};
+const STATUS = ['Ognuno prepara la sua proposta', 'Si confrontano', 'Preparano la risposta finale'];
 
 /** Interventi che esistono solo perché sono in due. */
 const TALKS = new Set<StepRole>(['split', 'agree', 'criteria', 'critique', 'review', 'check']);
@@ -72,7 +69,11 @@ export function Roundtable({ turn, showMetrics, onInspect }: { turn: Turn; showM
   const status = running
     ? answering
       ? 'Conversazione conclusa, risposta in arrivo'
-      : STATUS[turn.config.mode === 'split' ? 'divided' : 'discussion'][phase - 1]
+      : turn.config.mode !== 'split'
+        ? STATUS[phase - 1]
+        : phase === 1
+          ? `${PROVIDER_NAME[BRAIN]} decide come procedere`
+          : `${PROVIDER_NAME[turn.steps.at(-1)!.provider]} lavora alla risposta`
     : turn.status === 'done'
       ? `Conversazione conclusa in ${elapsed}`
       : turn.status === 'stopped'
@@ -90,12 +91,11 @@ function Said({ step: s, quote, turn, showMetrics }: { step: Step; quote?: Step;
   const spent = showMetrics && s.usage && <SpentLine usage={s.usage} />;
   const name = PROVIDER_NAME[s.provider];
   if (s.role === 'synthesis' && s.status !== 'error') {
-    const why = turn.writer?.provider === s.provider ? ` (${turn.writer.reason})` : '';
     return (
       <Happened provider={s.provider} working={s.status === 'running'} spent={spent}>
         {s.status === 'running'
-          ? `${name} ${s.split ? 'fa la sua parte e scrive la risposta finale' : 'scrive la risposta finale'}${why}`
-          : `${name} ${s.split ? 'ha fatto la sua parte e ha scritto' : 'ha scritto'} la risposta che leggi qui sotto${why}`}
+          ? `${name} ${s.split ? 'fa la sua parte e scrive la risposta finale' : 'scrive la risposta finale'}`
+          : `${name} ${s.split ? 'ha fatto la sua parte e ha scritto' : 'ha scritto'} la risposta che leggi qui sotto`}
         {s.split && <PartList split={s.split} className="mt-1" />}
       </Happened>
     );
@@ -107,7 +107,7 @@ function Said({ step: s, quote, turn, showMetrics }: { step: Step; quote?: Step;
     <Message
       provider={s.provider}
       name={name}
-      about={(s.role === 'synthesis' ? 'scrive la risposta finale' : s.role === 'part' && s.split ? 'fa la sua parte' : s.role === 'split' && !s.split ? 'comincia' : ABOUT[s.role]) + other}
+      about={(s.role === 'synthesis' ? 'scrive la risposta finale' : s.role === 'part' && s.split ? 'fa la sua parte' : s.role === 'split' && s.split ? 'decide chi fa cosa' : ABOUT[s.role]) + other}
       at={s.status === 'running' ? undefined : s.startedAt + (s.ms ?? 0)}
       spent={spent}
       live={turn.status === 'running'}
