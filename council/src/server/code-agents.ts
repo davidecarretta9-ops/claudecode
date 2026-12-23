@@ -57,16 +57,8 @@ export type Agent = (call: AgentCall) => Promise<void>;
 
 // ---------- In comune ----------
 
-// A ogni passaggio l'agente rilegge tutta la conversazione: oltre questa misura la riassume, invece di trascinarla.
-const COMPACT_AT = 200_000;
-/** Quanto si rilegge di un comando che scrive molto. */
-const OUTPUT_CHARS = 30_000;
-const OUTPUT_TOKENS = 10_000;
-
-const NOTE = `Rispondi nella lingua dell'utente e con parole semplici: chi legge può non essere uno sviluppatore.
-Lavora con tutta la cura che serve: studia il codice che ti serve per capire davvero, risolvi il problema alla radice e consegna un risultato completo, non una versione ridotta.
-Sii breve solo nei messaggi. Mentre lavori non commentare i singoli passaggi. Dopo una modifica il resoconto finale va da 1 a 4 frasi brevi: cosa è cambiato, se l'hai provato, cosa resta da fare. Niente elenchi di file, codice, titoli o ripetizioni della richiesta. Se è una domanda, rispondi in modo diretto, con la lunghezza che serve.
-Non rileggere ciò che conosci già e non ripetere una prova se nulla è cambiato.`;
+// Gli agenti lavorano con le loro istruzioni e i loro limiti: qui si aggiunge solo ciò che non possono sapere.
+const NOTE = 'Rispondi nella lingua dell’utente e con parole semplici: chi legge può non essere uno sviluppatore. Dopo una modifica chiudi con un resoconto breve.';
 
 const ALONE = `
 Lavori da solo: nessuno può risponderti. Non fare domande e non chiedere conferme: se qualcosa non è chiaro scegli la strada più prudente e dillo alla fine. Ogni comando è già approvato, ma usa solo quelli che servono alla richiesta. Se l'utente non l'ha chiesto, non pubblicare o inviare nulla all'esterno, non cancellare dati e non cambiare altro sul computer.`;
@@ -108,7 +100,9 @@ function agentError(provider: Provider, message: string, plan: boolean, code = c
 
 const DENIED = 'L’utente non ha dato il permesso.';
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
-const ALL_TOOLS = [...READ_TOOLS, 'Edit', 'Write', 'Bash', 'WebFetch', 'WebSearch'];
+const TODO_TOOLS = ['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskGet', 'TaskList'];
+/** Quelli di Claude Code. Mancano solo quelli che aspettano una risposta, programmano altri lavori o escono dalla cartella. */
+const ALL_TOOLS = [...READ_TOOLS, 'Edit', 'Write', 'NotebookEdit', 'Bash', 'TaskStop', 'WebFetch', 'WebSearch', 'Agent', 'Skill', ...TODO_TOOLS];
 
 type Input = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -138,8 +132,12 @@ function claudeItem(folder: string, id: string, tool: string, input: Input): Cod
       return look(`Apre ${str(input.url)}`);
     case 'WebSearch':
       return look(`Cerca sul web “${str(input.query)}”`);
+    case 'Agent':
+      return look(`Affida a un altro agente: ${clip(str(input.description), 200)}`);
+    case 'Skill':
+      return look(`Segue una guida: ${str(input.skill)}`);
     default:
-      return look(`Usa ${tool}`);
+      return look(TODO_TOOLS.includes(tool) ? 'Aggiorna la lista delle cose da fare' : `Usa ${tool}`);
   }
 }
 
@@ -240,7 +238,7 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, avoid
   /** Vale anche quando le modifiche sono già permesse e `canUseTool` non viene interpellato. */
   const notMine: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
-    const file = shorten(folder, str((input.tool_input as Input | undefined)?.file_path));
+    const file = shorten(folder, str((input.tool_input as Input | undefined)?.file_path ?? (input.tool_input as Input | undefined)?.notebook_path));
     if (!covers(avoid, file)) return {};
     return {
       hookSpecificOutput: {
@@ -274,7 +272,7 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, avoid
         canUseTool,
         ...(looking
           ? { hooks: { PreToolUse: [{ hooks: [onlyLook] }] } }
-          : avoid.length && { hooks: { PreToolUse: [{ matcher: 'Edit|Write', hooks: [notMine] }] } }),
+          : avoid.length && { hooks: { PreToolUse: [{ matcher: 'Edit|Write|NotebookEdit', hooks: [notMine] }] } }),
         verbatimPrompts: true,
         model: config.model,
         effort: config.effort as EffortLevel, // `codeEfforts` propone solo quelli di Claude
@@ -293,15 +291,14 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, avoid
         },
         // Le chiavi e le conversazioni di Council restano fuori portata anche se la cartella scelta le contiene.
         settings: {
-          autoCompactWindow: COMPACT_AT,
           // Una conversazione che nessuno riprenderà non va tenuta pronta per un'ora: costa di più.
           ...(fresh && { promptCacheTtl: '5m' as const }),
-          bashOutputMaxChars: OUTPUT_CHARS,
           permissions: { deny: ['Read', 'Edit'].flatMap((t) => [`${dataDir()}/**`, ...loginFiles()].map((p) => `${t}(/${p})`)) },
         },
-        settingSources: [],
+        // Le preferenze e le guide personali dell'utente. Quelle dentro la cartella no: potrebbero avviare programmi da sole.
+        // Se le modifiche o i comandi vanno chiesti, nemmeno loro: un permesso già dato altrove salterebbe la domanda.
+        settingSources: granted === 'auto' || granted === 'read' ? ['user'] : [],
         strictMcpConfig: true,
-        skills: [],
         systemPrompt: { type: 'preset', preset: 'claude_code', append: notes(granted) + (await projectNotes(folder)) },
         ...(plan
           ? claudePlanOptions()
@@ -311,6 +308,7 @@ export const claudeAgent: Agent = async ({ config, granted, prompt, files, avoid
                 ...(process.env.ANTHROPIC_BASE_URL && { ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL }),
                 CLAUDE_CONFIG_DIR: agentHome('claude'),
                 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+                CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
               }),
             }),
         stderr: (d) => {
@@ -473,9 +471,6 @@ function codexHome(): string {
   return dir;
 }
 
-/** Gli strumenti per comandare altri agenti pesano a ogni passaggio: servono solo al livello Ultra. */
-const helpers = (c: CodeConfig) => c.effort === 'ultra';
-
 /** Con l'abbonamento Codex usa l'accesso dell'utente, ma non le sue impostazioni e le app collegate a ChatGPT. */
 function codexPlanEvents({ config, granted, files, memory, signal, prompt }: Pick<AgentCall, 'config' | 'granted' | 'files' | 'memory' | 'signal' | 'prompt'>) {
   const args = [
@@ -492,10 +487,6 @@ function codexPlanEvents({ config, granted, files, memory, signal, prompt }: Pic
     ...setting('approval_policy', 'never'),
     ...setting('web_search', 'cached'),
     ...setting('analytics.enabled', false),
-    ...setting('skills.include_instructions', false),
-    ...(helpers(config) ? [] : setting('agents.enabled', false)),
-    ...setting('tool_output_token_limit', OUTPUT_TOKENS),
-    ...setting('model_auto_compact_token_limit', COMPACT_AT),
     ...without('apps', 'plugins', 'memories', 'browser_use', 'computer_use', 'in_app_browser', 'tool_suggest', 'skill_mcp_dependency_install'),
     ...(memory ? ['resume'] : []),
     ...(files?.images ?? []).map((p) => `--image=${p}`),
@@ -520,9 +511,6 @@ async function codexKeyEvents(apiKey: string, { config, granted, files, memory, 
       analytics: { enabled: false },
       developer_instructions: notes(granted),
       default_permissions: codexAccess(config),
-      ...(!helpers(config) && { agents: { enabled: false } }),
-      tool_output_token_limit: OUTPUT_TOKENS,
-      model_auto_compact_token_limit: COMPACT_AT,
       shell_environment_policy: { exclude: ['CODEX_API_KEY', 'OPENAI_API_KEY'] },
     },
   });

@@ -42,9 +42,7 @@ export const demoAgent: Agent = async ({ config, granted, prompt, stage, signal,
     if (stage === 'brief') {
       await show({ id: id(), status: 'running', kind: 'look', text: 'Legge esempio.js' });
       return await say(
-        `**Obiettivo:** cambiare il saluto del programma.\n\n**Contesto:** il testo è in \`esempio.js\`.\n\n**Cosa fare:** sostituire il saluto e lasciare invariato il resto.\n\n**Come verificare:** \`node esempio.js\` mostra il nuovo saluto.${
-          prompt.includes('<divisione>') ? `\n\n${granted === 'read' ? OPINION : PARTS}` : ''
-        }`,
+        `Il testo da cambiare è in \`esempio.js\`. Il nuovo saluto è “buongiorno”: vale anche per la prova.\n\n${granted === 'read' ? OPINION : PARTS}`,
       );
     }
     if (stage === 'plan') {

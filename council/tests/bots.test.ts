@@ -534,12 +534,12 @@ it('insieme: se uno dei due ha un problema la sua parte la fa l’altro, e lo di
   const bot = await make(PAIR);
   const flow = pair((who) => (who === 'claude' ? 529 : text('Da solo')));
   await wake(bot.id);
-  expect(flow.at(-1)).toBe('chatgpt:final');
-  expect(lastOf(bot.id)).toMatchObject({ status: 'done', text: 'Da solo', notice: expect.stringMatching(/La parte di Claude l’ha fatta ChatGPT/) });
+  expect(flow.map((f) => f.split(':')[0])).toEqual(['chatgpt', 'claude', 'chatgpt']);
+  expect(lastOf(bot.id)).toMatchObject({ status: 'done', text: 'Da solo', notice: expect.stringMatching(/La risposta l’ha scritta ChatGPT/) });
 
   pair((who) => (who === 'chatgpt' ? 401 : text('x')));
   await wake(bot.id);
-  expect(lastOf(bot.id)).toMatchObject({ text: 'x', notice: expect.stringMatching(/OpenAI non riconosce la chiave.*La parte di ChatGPT l’ha fatta Claude/) });
+  expect(lastOf(bot.id)).toMatchObject({ text: 'x', notice: expect.stringMatching(/OpenAI non riconosce la chiave.*Se ne occupa Claude/) });
 
   // Lo stesso quando risponde a un messaggio.
   for (const lost of ['chatgpt', 'claude']) {
@@ -552,6 +552,22 @@ it('insieme: se uno dei due ha un problema la sua parte la fa l’altro, e lo di
   pair((who) => (who === 'claude' ? 401 : text('x')));
   await wake(bot.id);
   expect(get(bot.id)).toMatchObject({ active: false, problem: expect.stringMatching(/Anthropic non riconosce la chiave/) });
+});
+
+it('insieme: una cosa sola la fa uno solo, senza altri passaggi', async () => {
+  const bot = await make(PAIR);
+  let n = 0;
+  const who: string[] = [];
+  answer = (res, body, path) => {
+    const gpt = path.includes('responses');
+    who.push(gpt ? 'chatgpt' : 'claude');
+    const r = n++ ? text('Fatto') : '<divisione>{"parti": [{"chi": "Claude", "cosa": "tutto"}]}</divisione>';
+    sse(res, gpt ? chatgpt(r, 'https://nodejs.org/x') : claude(r));
+  };
+  await wake(bot.id);
+  expect(who).toEqual(['chatgpt', 'claude']);
+  expect(JSON.stringify(seen.at(-1)!.body.messages.at(-1))).not.toContain('divis');
+  expect(lastOf(bot.id)).toMatchObject({ text: 'Fatto', model: 'claude-haiku-5-5' });
 });
 
 it('insieme: interruzione, passaggio a un modello solo e configurazioni sbagliate', async () => {

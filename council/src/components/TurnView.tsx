@@ -110,7 +110,7 @@ function Footer({ turn, answer, showMetrics }: { turn: Turn; answer: Step; showM
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="flex items-center gap-2">
           {answer.joined ? <Logo size={15} /> : <Mark provider={answer.provider} size={15} />}
-          {answer.joined ? 'Scritta insieme, metà a testa' : `Scritta da ${PROVIDER_NAME[answer.provider]}`}
+          {answer.joined ? 'Scritta insieme, una parte a testa' : `Scritta da ${PROVIDER_NAME[answer.provider]}`}
         </span>
         <button
           type="button"

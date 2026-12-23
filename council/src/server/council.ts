@@ -1,6 +1,6 @@
 import { ONLY_FILES } from '@/lib/attachments';
 import { estimateCost, lightEffort, modelOf, PROVIDER_NAME } from '@/lib/catalog';
-import { evenSplit, isShared, parseOpinion, parseSplit, partsOf, withoutSplit, type Split } from '@/lib/split';
+import { isShared, parseOpinion, parseSplit, partsOf, withoutSplit, type Split } from '@/lib/split';
 import { chooseWriter } from '@/lib/task';
 import type { Behind } from '@/lib/tokens';
 import { parseVerdict } from '@/lib/turn';
@@ -64,7 +64,7 @@ export async function deliberate({ turn, history, parts, behind, call, emit, sig
     role: StepRole,
     provider: Provider,
     instruction: string,
-    opts: { round?: number; tolerant?: boolean; split?: Split } = {},
+    opts: { round?: number; tolerant?: boolean; split?: Split; native?: boolean } = {},
   ): Promise<{ id: string; text: string; agrees?: boolean; split?: Split; truncated?: boolean } | null> {
     const { model, effort: chosen } = modelOf(config, provider);
     const past = JUDGES.has(role) && JUDGE_HISTORY;
@@ -84,7 +84,7 @@ export async function deliberate({ turn, history, parts, behind, call, emit, sig
         role,
         round: opts.round,
         web: SEARCHES.has(role),
-        system: prompts.SYSTEM,
+        system: opts.native ? prompts.NATIVE : prompts.SYSTEM,
         history: past ? history.slice(-past) : history,
         question,
         parts,
@@ -162,8 +162,7 @@ export async function deliberate({ turn, history, parts, behind, call, emit, sig
   }
 
   /**
-   * Ognuno scrive la sua metà della risposta, nello stesso momento. Le due metà sono già pronte per l'utente:
-   * metterle una dopo l'altra non costa nulla, farle riscrivere a uno dei due sì.
+   * Ognuno fa la sua parte, nello stesso momento. Council le mostra una dopo l'altra, senza farle riscrivere a nessuno.
    */
   async function together(coordinator: Provider, text: string, split: Split) {
     const helper = other(coordinator);
@@ -171,6 +170,7 @@ export async function deliberate({ turn, history, parts, behind, call, emit, sig
     const doPart = (owner: Provider, by = owner) =>
       speak(2, 'part', by, prompts.part(text, split, owner, owner === coordinator), {
         tolerant: true,
+        native: true,
         split: { parts: partsOf(split, owner) },
       });
     let [mine, theirs] = await both(doPart(coordinator), doPart(helper));
@@ -225,26 +225,30 @@ export async function deliberate({ turn, history, parts, behind, call, emit, sig
     ]);
   }
 
+  /** Risponde uno solo, con le parole dell'utente e nient'altro. Se non ce la fa, passa all'altro. */
+  async function direct(provider: Provider) {
+    const reply = (p: Provider) => speak(3, 'synthesis', p, '', { tolerant: true, native: true });
+    if (await reply(provider)) return;
+    emit({ type: 'notice', text: `${lastError!.message} Risponde ${PROVIDER_NAME[other(provider)]}.` });
+    if (!(await reply(other(provider)))) throw new CouncilError(lastError!);
+  }
+
   /**
-   * Prima una soluzione comune, decisa in due. Poi metà lavoro a testa, nello stesso momento, e nessuno rifà la metà dell'altro.
-   * Uno solo risponde solo se non c'è nulla da dividere.
+   * Council orchestra: uno decide chi fa cosa. Se la richiesta contiene lavori separati l'altro approva il piano e li fanno
+   * nello stesso momento; se è una cosa sola la fa uno solo, perché spezzarla la rovinerebbe.
    */
   async function divide(coordinator: Provider) {
     const helper = other(coordinator);
-    const draft = await speak(1, 'split', coordinator, prompts.split(coordinator, helper, behind));
+    const draft = await speak(1, 'split', coordinator, prompts.split(coordinator, helper, behind), { tolerant: true });
     if (!draft) {
-      emit({ type: 'notice', text: `${lastError!.message} Questa risposta si basa solo su ${PROVIDER_NAME[helper]}.` });
-      if (await speak(3, 'synthesis', helper, prompts.whole(), { tolerant: true })) return;
+      emit({ type: 'notice', text: `${lastError!.message} Risponde ${PROVIDER_NAME[helper]}.` });
+      if (await speak(3, 'synthesis', helper, '', { tolerant: true, native: true })) return;
       throw new CouncilError(lastError!);
     }
     if (draft.split?.ready && draft.text && draft.text.length <= SHORT) return promote(draft.id);
+    if (!draft.split || !isShared(draft.split)) return direct(draft.split?.parts[0]?.provider ?? coordinator);
 
-    // Se il lavoro non era diviso si divide comunque, senza pagare un altro giro.
-    const planned = isShared(draft.split ?? null);
-    let split = planned ? draft.split! : evenSplit(coordinator, 'La risposta principale', 'I casi particolari e le alternative');
-    let text = planned ? draft.text : '';
-    if (!planned) emit({ type: 'step_done', id: draft.id, patch: { split } });
-
+    let { text, split } = { text: draft.text, split: draft.split };
     const opinion = await speak(1, 'agree', helper, prompts.agree(text, split, helper, coordinator), { tolerant: true });
     if (opinion && !opinion.agrees) {
       text = [text, opinion.text].filter(Boolean).join('\n\n');

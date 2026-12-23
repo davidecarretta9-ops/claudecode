@@ -43,6 +43,8 @@ export const claudeEnv = () =>
     // Le app collegate a claude.ai e i ricordi personali di Claude Code restano fuori da Council.
     ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    // Un lavoro lasciato in sottofondo si perderebbe alla fine della risposta.
+    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
   });
 
 /** Opzioni per avviare Claude con l'abbonamento tramite la sua libreria. */

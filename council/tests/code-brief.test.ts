@@ -4,7 +4,7 @@ import type { StageCall } from '@/server/code-agents';
 import { prepareBrief } from '@/server/code-brief';
 import { appError, CouncilError } from '@/server/errors';
 
-const CONFIG: CodeConfig = { provider: 'openai', folder: '/x', model: 'gpt-6.2-sol', effort: 'ultra', access: 'edit' };
+const CONFIG: CodeConfig = { provider: 'openai', folder: '/x', model: 'gpt-6.2-sol', effort: 'ultra', access: 'edit', partner: { model: 'claude-sonnet-5-6', effort: 'low' } };
 
 async function play(reply: string | Error, config = CONFIG, abort = new AbortController()) {
   let call: StageCall | undefined;
@@ -26,43 +26,32 @@ async function play(reply: string | Error, config = CONFIG, abort = new AbortCon
   return { result, call: call!, task, brief: result as Awaited<typeof done> };
 }
 
-describe('preparazione del prompt', () => {
-  it('guarda senza modificare e consegna il prompt insieme alle parole dell’utente', async () => {
-    const { brief, call, task } = await play('**Obiettivo:** login funzionante');
+describe('chi fa cosa', () => {
+  it('guarda senza modificare e non riscrive la richiesta', async () => {
+    const block = '<divisione>\n{"parti":[{"chi":"Claude","cosa":"tutto","file":["/x/a.ts"]}],"prima":null}\n</divisione>';
+    const { brief, call, task } = await play(block);
     expect(call).toMatchObject({ stage: 'brief', config: { access: 'read', effort: 'medium' } });
-    expect(call.prompt).toContain('Sistema il login');
-    expect(brief.prompt).toMatch(/^\*\*Obiettivo:\*\* login funzionante[\s\S]*Sistema il login[\s\S]*valgono le parole dell’utente/);
-    expect(brief.cost).toBe(0.5);
-    expect(task.steps).toMatchObject([{ kind: 'brief', status: 'done', effort: 'medium' }]);
-    expect(brief.by).toBe('openai');
-    expect(call.prompt).not.toContain('<divisione>');
-    expect(task.items[0]).toMatchObject({ id: 'brief/1', step: 'brief' });
-    expect(task.cost).toBe(0.5);
+    expect(call.prompt).toContain('<richiesta>\nSistema il login\n</richiesta>');
+    expect(call.prompt).toContain('Mai spezzare');
+    expect(brief).toMatchObject({ plan: '', by: 'openai', cost: 0.5, split: { parts: [{ provider: 'anthropic', title: 'tutto', files: ['a.ts'] }] } });
+    expect(task.steps).toMatchObject([{ kind: 'brief', status: 'done', effort: 'medium', split: brief.split }]);
+    expect(task.items[0]).toMatchObject({ id: 'brief/1', text: 'Se ne occupa Claude Agent: è un lavoro solo.' });
+    const shared = await play(`Il nome è salva().\n\n${block}`);
+    expect(shared.brief.plan).toBe('Il nome è salva().');
+    expect(shared.task.items[0]).toMatchObject({ text: 'Il nome è salva().' });
   });
 
-  it('lascia lo sforzo basso com’è e lo dice se si può solo leggere', async () => {
+  it('lascia lo sforzo basso com’è e in sola lettura parla di domande', async () => {
     const { call } = await play('ok', { ...CONFIG, effort: 'low', access: 'read' });
     expect(call.config.effort).toBe('low');
-    expect(call.prompt).toContain('potrà solo leggere');
-  });
-
-  it('se sono in due decide anche chi fa cosa, senza un altro giro', async () => {
-    const both: CodeConfig = { ...CONFIG, partner: { model: 'claude-sonnet-5-6', effort: 'low' } };
-    const block = '<divisione>\n{"parti":[{"chi":"Claude","cosa":"tutto","file":["/x/a.ts"]}],"prima":null}\n</divisione>';
-    const { brief, call, task } = await play(`Il prompt.\n\n${block}`, both);
-    expect(call.prompt).toContain('decidi come dividervi il lavoro');
-    expect(brief.split).toEqual({ parts: [{ provider: 'anthropic', title: 'tutto', files: ['a.ts'] }] });
-    expect(brief.prompt).not.toContain('divisione');
-    expect(task.items[0]).toMatchObject({ text: 'Il prompt.' });
-    expect(task.steps![0].split).toEqual(brief.split);
-    expect((await play('ok', { ...both, access: 'read' })).call.prompt).toContain('Rispondete insieme, nello stesso momento');
+    expect(call.prompt).toContain('due domande diverse');
   });
 
   it('se non riesce usa la richiesta originale, ma conta la spesa', async () => {
     for (const r of [new CouncilError(appError('overloaded', 'openai')), ' ']) {
       const { brief, task } = await play(r);
-      expect(brief).toMatchObject({ prompt: 'Sistema il login', cost: 0.5 });
-      expect(task.notices[0]).toMatch(/si lavora con la tua richiesta/);
+      expect(brief).toMatchObject({ plan: '', cost: 0.5 });
+      expect(task.notices[0]).toMatch(/se ne occupa uno solo/);
       expect(task.steps![0].status).toBe('error');
     }
   });

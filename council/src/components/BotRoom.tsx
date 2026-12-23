@@ -421,7 +421,7 @@ const ABOUT: Record<BotStep['kind'], string> = {
   agree: 'valuta il piano',
   part: 'fa la sua parte',
   draft: 'propone una risposta',
-  final: 'fa la sua parte e scrive la risposta',
+  final: 'scrive la risposta',
   review: 'controlla',
   fix: 'corregge',
 };

@@ -158,7 +158,7 @@ export const MODES: { id: Mode; label: string; hint: string }[] = [
   {
     id: 'split',
     label: 'Lavoro diviso',
-    hint: 'Si accordano su una soluzione, poi scrivono metà risposta a testa, nello stesso momento. A un saluto risponde uno solo.',
+    hint: 'Council passa la tua richiesta così com’è. Se contiene lavori separati se li dividono e li fanno insieme, altrimenti risponde il più adatto.',
   },
   {
     id: 'debate',

@@ -11,7 +11,7 @@ import { CouncilError, RefusalError } from './errors';
 import type { Part } from './files';
 import { claudeCounter, claudeUsage, codexUsage } from './meter';
 import { assertPlanSession, chatCatalog, CLAUDE_ERROR, codeFrom, claudeEnv, claudePlanOptions, codexEvents, planError, setting, without } from './plan-programs';
-import { claudeEffort, claudeParts, guarded, type Caller } from './providers';
+import { asked, claudeEffort, claudeParts, guarded, type Caller } from './providers';
 
 // Chat e bot con gli abbonamenti. I programmi ufficiali nascono per lavorare sui file: qui ricevono
 // una cartella vuota e nessuno strumento, tranne la ricerca sul web.
@@ -310,7 +310,7 @@ export const planCaller: Caller = (req) =>
           { role: 'user', content: h.question, parts: h.parts },
           { role: 'assistant', content: h.answer },
         ]),
-        { role: 'user', content: `${req.question}\n\n${req.instruction}`, parts: req.parts },
+        { role: 'user', content: asked(req), parts: req.parts },
       ]),
       onSearch: () => {},
     });

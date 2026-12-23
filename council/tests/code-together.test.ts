@@ -3,7 +3,6 @@ import { applyCodeEvent, type Ask, type CodeConfig, type CodeEvent, type CodeSte
 import { covers, parseOpinion, parseSplit, withoutSplit } from '@/lib/split';
 import type { Provider } from '@/lib/types';
 import type { StageCall } from '@/server/code-agents';
-import { KNOWN } from '@/server/code-prompts';
 import { workTogether } from '@/server/code-together';
 import { appError, CouncilError } from '@/server/errors';
 
@@ -34,7 +33,8 @@ async function play(
   try {
     await workTogether({
       config,
-      brief: { prompt: 'Sistema il login', by: 'anthropic', split: parseSplit(split) ?? undefined },
+      request: 'Sistema il login',
+      brief: { plan: withoutSplit(split), by: 'anthropic', split: parseSplit(split) ?? undefined },
       signal: abort.signal,
       emit,
       ask: async (q) => (asks.push(q), { allow }),
@@ -116,8 +116,8 @@ describe('metà lavoro a testa', () => {
     expect(flow).toEqual(IN_TURN);
     expect(calls.map((c) => c.avoid)).toEqual([undefined, [], []]);
     expect(calls.map((c) => c.access)).toEqual(['read', 'edit', 'edit']);
-    // Chi ha preparato il prompt lo conosce già, l'altro lo riceve intero.
-    expect(calls[1].prompt).toContain(KNOWN);
+    // Le parole dell'utente arrivano per prime e intatte.
+    expect(calls.slice(1).every((c) => c.prompt.startsWith('Sistema il login\n'))).toBe(true);
     expect(calls[1].prompt).toContain('Fai solo la tua parte:\n- la pagina (file: src/pagina.ts)');
     expect(calls[1].prompt).toContain('Non provare l’insieme');
     expect(calls[2].prompt).toContain('Sistema il login');
@@ -148,9 +148,14 @@ describe('metà lavoro a testa', () => {
     expect(task.items.some((i) => 'text' in i && i.text.includes('divisione'))).toBe(false);
   });
 
-  it('senza una divisione chiara si divide comunque', async () => {
-    expect((await play(reply())).flow).toEqual(IN_TURN);
-    expect((await play(reply(), { split: plan([['Codex', 'tutto', ['login.ts']]]) })).flow).toEqual(['openai:agree', 'openai:work', 'anthropic:join']);
+  it('un lavoro solo lo fa uno solo, con le parole dell’utente e nient’altro', async () => {
+    const one = await play(reply(), { split: plan([['Codex', 'tutto', ['login.ts']]]) });
+    expect(one.calls).toMatchObject([{ provider: 'openai', kind: 'work', access: 'edit', prompt: 'Sistema il login' }]);
+    expect((await play(reply())).flow).toEqual(['anthropic:work']);
+    const lost = await play((c) => (c.provider === 'openai' ? busy('openai') : 'fatto'), { split: plan([['Codex', 'tutto']]) });
+    expect(lost.flow).toEqual(['openai:work', 'anthropic:work']);
+    expect(lost.calls[1].prompt).toContain('guarda nei file cosa c’è già');
+    expect(lost.task.notices[0]).toMatch(/Continua Claude Agent/);
   });
 
   it('se l’accordo non riesce vale il piano già scritto', async () => {
@@ -173,24 +178,18 @@ describe('metà lavoro a testa', () => {
     expect(calls[4].prompt).toContain('testo work openai');
   });
 
-  it('a una domanda rispondono insieme, a un saluto uno solo', async () => {
-    const { flow, task, calls } = await play((c) => `risposta ${c.provider}`, { split: plan([]) });
-    expect(flow).toEqual(['anthropic:plan', 'openai:plan']);
-    expect(calls.every((c) => c.access === 'read')).toBe(true);
-    // Le due metà diventano la risposta senza pagare chi la riscriva.
-    expect(task.items.at(-1)).toMatchObject({ kind: 'text', text: 'risposta anthropic\n\nrisposta openai' });
-    expect(task.steps!.at(-1)).toMatchObject({ kind: 'answer', joined: true, status: 'done' });
-    expect(task.cost).toBe(1);
-    expect((await play(() => 'Prego!', { split: plan([], { pronta: true }) })).flow).toEqual(['anthropic:work']);
-  });
-
-  it('in sola lettura rispondono insieme, tranne a un saluto', async () => {
+  it('in sola lettura rispondono insieme solo a domande separate', async () => {
     const config: CodeConfig = { ...CONFIG, access: 'read' };
-    expect((await play(reply(), { config, split: plan([], { pronta: true }) })).flow).toEqual(['anthropic:answer']);
-    const two = await play(reply(), { config, split: plan([['Claude', 'come funziona'], ['Codex', 'se il login è sicuro']]) });
+    const one = await play(reply(), { config, split: plan([['Codex', 'come funziona']]) });
+    expect(one.calls).toMatchObject([{ provider: 'openai', kind: 'answer', access: 'read', prompt: 'Sistema il login' }]);
+    const split = plan([['Claude', 'come funziona'], ['Codex', 'se il login è sicuro']]);
+    const two = await play((c) => `risposta ${c.provider}`, { config, split });
     expect(two.flow).toEqual(['anthropic:plan', 'openai:plan']);
     expect(two.calls[1].prompt).toContain('se il login è sicuro');
-    const lost = await play((c) => (c.provider === 'openai' ? busy('openai') : reply()(c)), { config });
+    // Le due risposte arrivano come sono, senza pagare chi le riscriva.
+    expect(two.task.items.at(-1)).toMatchObject({ kind: 'text', text: 'risposta anthropic\n\nrisposta openai' });
+    expect(two.task.steps!.at(-1)).toMatchObject({ kind: 'answer', joined: true, status: 'done' });
+    const lost = await play((c) => (c.provider === 'openai' ? busy('openai') : reply()(c)), { config, split });
     expect(lost.flow).toEqual(['anthropic:plan', 'openai:plan', 'anthropic:plan']);
     expect(lost.error).toBeUndefined();
     expect(lost.task.notices[0]).toMatch(/La parte di Codex la completa Claude Agent/);
@@ -216,7 +215,7 @@ describe('metà lavoro a testa', () => {
     expect(yes.asks[0]).toMatchObject({ by: 'openai', detail: 'il server\n  ./server/' });
     const no = await play(reply(), { config, allow: false, split: BOTH });
     expect(no.flow).toEqual(['openai:agree', 'anthropic:work']);
-    expect(no.calls[1].prompt).toContain('Realizza tu tutta la richiesta');
+    expect(no.calls[1].prompt).toBe('Sistema il login');
     expect(no.task.notices[0]).toMatch(/fa tutto Claude Agent/);
   });
 

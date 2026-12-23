@@ -244,12 +244,13 @@ describe('server', () => {
     expect(db.getAgentMemories('mem')).toEqual({ openai: { id: 'x' } });
   });
 
-  it('non riprende una conversazione lunga e ferma da più di un’ora', () => {
-    const now = 10 * 3_600_000;
-    expect(code.isCold({ id: 'a', size: 120_000, at: now - 2 * 3_600_000 }, now)).toBe(true);
-    expect(code.isCold({ id: 'a', size: 120_000, at: now - 600_000 }, now)).toBe(false);
-    expect(code.isCold({ id: 'a', size: 9_000, at: 0 }, now)).toBe(false);
-    expect(code.isCold({ id: 'vecchia' }, now)).toBe(true);
+  it('a chi non c’era racconta cosa è successo nella sessione', () => {
+    const done = (prompt: string, provider: 'openai' | 'anthropic') =>
+      ({ prompt, config: CONFIG, items: [], steps: [{ id: 'brief', kind: 'brief', provider: 'anthropic' }, { id: 'p1', kind: 'work', provider }] }) as unknown as CodeTask;
+    const past = [done('uno', 'anthropic'), done('due', 'openai')];
+    expect(code.missedBy(past, 'openai', true)).toBe('');
+    expect(code.missedBy(past, 'anthropic', true)).toMatch(/^Richiesta: due/);
+    expect(code.missedBy(past, 'openai', false)).toMatch(/Richiesta: uno[\s\S]*Richiesta: due/);
   });
 
   it('in demo lavora a due dall’inizio alla fine', async () => {

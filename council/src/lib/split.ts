@@ -67,20 +67,12 @@ export const filesOf = (split: Split, provider: Provider) => partsOf(split, prov
 export function parseOpinion(text: string): { text: string; agrees: boolean; split?: Split } {
   const own = parseSplit(text);
   const verdict = parseVerdict(withoutSplit(text));
-  return isShared(own) ? { text: verdict.text, agrees: false, split: own } : verdict;
+  return isShared(own) ? { text: verdict.text, agrees: false, split: own! } : verdict;
 }
 
 /** Vero se ognuno dei due ha qualcosa da fare. */
-export const isShared = (split: Split | null): split is Split =>
+export const isShared = (split: Split | null | undefined): boolean =>
   !!split && new Set(split.parts.map((p) => p.provider)).size === 2;
-
-/** Se non hanno detto come dividersi, o tutto era finito a uno solo: due compiti che vanno bene per qualsiasi lavoro. */
-export const evenSplit = (lead: Provider, mine: string, theirs: string): Split => ({
-  parts: [
-    { provider: lead, title: mine },
-    { provider: lead === 'openai' ? 'anthropic' : 'openai', title: theirs },
-  ],
-});
 
 /** Vero se il file è tra quelli indicati, o dentro una delle cartelle indicate. */
 export function covers(files: string[], file: string): boolean {

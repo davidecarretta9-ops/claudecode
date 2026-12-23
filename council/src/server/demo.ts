@@ -171,7 +171,7 @@ function generic(question: string): Script {
       `*Testo simulato.* Con una chiave API reale, qui un modello leggerebbe la tua domanda e proporrebbe un piano:
 
 > ${short}`,
-      { openai: 'La prima metà del lavoro', anthropic: 'La seconda metà del lavoro' },
+      { openai: 'La prima cosa che hai chiesto', anthropic: 'La seconda cosa che hai chiesto' },
     ),
     agree: `*Testo simulato.* L’altro modello approva il piano oppure lo cambia.
 

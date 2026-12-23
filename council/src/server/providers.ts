@@ -27,7 +27,7 @@ export interface CallRequest {
   question: string;
   /** Allegati della domanda. */
   parts?: Part[];
-  /** Compito di questa fase, in coda alla domanda. */
+  /** Compito di questa fase, in coda alla domanda. Vuoto se basta la domanda. */
   instruction: string;
   signal: AbortSignal;
   onText: (text: string) => void;
@@ -94,6 +94,9 @@ export const claudeParts = (parts: Part[] = []) =>
 export const claudeContent = (text: string, parts?: Part[]): string | Anthropic.Beta.BetaContentBlockParam[] =>
   parts?.length ? [...claudeParts(parts), { type: 'text', text }] : text;
 
+/** Le parole dell'utente, seguite dal compito se c'è. */
+export const asked = (req: Pick<CallRequest, 'question' | 'instruction'>) => [req.question, req.instruction].filter(Boolean).join('\n\n');
+
 async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal): Promise<CallResult> {
   const client = new OpenAI({ apiKey, timeout: stepTimeout(req.effort) });
   const stream = await client.responses.create(
@@ -105,7 +108,7 @@ async function callOpenAI(apiKey: string, req: CallRequest, signal: AbortSignal)
           { role: 'user' as const, content: openAIContent(h.question, h.parts) },
           { role: 'assistant' as const, content: h.answer },
         ]),
-        { role: 'user', content: openAIContent(`${req.question}\n\n${req.instruction}`, req.parts) },
+        { role: 'user', content: openAIContent(asked(req), req.parts) },
       ],
       reasoning: { effort: req.effort },
       // Senza limite vale il massimo del modello.
@@ -163,7 +166,7 @@ async function callAnthropic(apiKey: string, req: CallRequest, signal: AbortSign
             // Le fasi di una stessa domanda condividono tutto fino a qui: la cache fa
             // pagare questa parte circa un ventesimo dalla seconda chiamata in poi.
             { type: 'text', text: req.question, cache_control: { type: 'ephemeral' } },
-            { type: 'text', text: req.instruction },
+            ...(req.instruction ? [{ type: 'text' as const, text: req.instruction }] : []),
           ],
         },
       ],

@@ -12,7 +12,6 @@ import { workFolder } from './code-access';
 import { agentsDir, planMemories } from './agent-env';
 import { claudeAgent, codexAgent, type Agent, type Answer, type StageCall } from './code-agents';
 import { prepareBrief } from './code-brief';
-import { go } from './code-prompts';
 import { demoAgent } from './code-demo';
 import { cloudKeys, finalText, inShort, openCloud, type Cloud, type CloudKeys } from './code-cloud';
 import { addUsage } from '@/lib/tokens';
@@ -221,6 +220,7 @@ function start(
   /** Chi ha già visto le immagini allegate: le ricorda, non serve rimandarle. */
   const seen = new Set<Provider>();
   let cloud: Cloud | undefined;
+  const past = listCodeTasks(session.id, liveTask).filter((t) => t.id !== task.id);
   const runAgent = async (provider: Provider, call: StageCall) => {
     if (cloud) return cloud.run(provider, call);
     let memory = demo || call.fresh ? null : (getAgentMemories(session.id)[provider] ?? null);
@@ -229,12 +229,14 @@ function start(
       memory = null;
       emit({ type: 'notice', text: `${AGENT_NAME[provider]} riparte senza ricordare i lavori precedenti: è cambiato il modo in cui è collegato.` });
     }
+    const missed = demo || call.fresh || seen.has(provider) ? '' : missedBy(past, provider, !!memory);
     /** La conversazione di chi lavora senza ricordi: finito, si cancella. */
     let leftover: string | undefined;
     const meter = demo ? undefined : openMeter({ userId, area: 'code', ref: session.id, plan }, provider);
     try {
       await (demo ? demoAgent : AGENTS[provider])({
         ...call,
+        ...(missed && { prompt: `<lavori-precedenti>\n${missed}\n</lavori-precedenti>\n\n${call.prompt}` }),
         granted: config.access,
         emit: (ev) => {
           if (ev.type === 'usage') meter?.set(ev.usage);
@@ -267,16 +269,14 @@ function start(
       const request = [prompt || ONLY_FILES, files?.note].filter(Boolean).join('\n\n');
       // Il lavoro nel cloud non passa dal contatore dei token.
       const behind = !demo && config.partner && !config.cloud ? behindToday(userId, plan) : null;
-      const forgotten = demo || cloud ? [] : await dropCold(session.id);
-      const history = forgotten.includes(config.provider) ? inShort(listCodeTasks(session.id, liveTask).filter((t) => t.id !== task.id)) : '';
-      const brief = await prepareBrief({ config, request, history, signal, behind, emit, ask, run: (call) => runAgent(call.config.provider, call) });
-      // Chi lavora comunica solo la propria spesa: si aggiunge quella del prompt.
-      const { usage: spent } = brief;
-      const relay: StageCall['emit'] = (ev) =>
-        emit(ev.type === 'usage' && spent ? { ...ev, usage: addUsage(ev.usage, spent), cost: ev.cost + brief.cost } : ev);
       if (config.partner) {
-        await workTogether({ config, brief, signal, emit: relay, ask, run: runAgent });
-      } else await runAgent(config.provider, { config, prompt: brief.by && !config.cloud ? go(config.access === 'read') : brief.prompt, signal, emit: relay, ask });
+        const brief = await prepareBrief({ config, request, signal, behind, emit, ask, run: (call) => runAgent(call.config.provider, call) });
+        // Chi lavora comunica solo la propria spesa: si aggiunge quella del piano.
+        const { usage: spent } = brief;
+        const relay: StageCall['emit'] = (ev) =>
+          emit(ev.type === 'usage' && spent ? { ...ev, usage: addUsage(ev.usage, spent), cost: ev.cost + brief.cost } : ev);
+        await workTogether({ config, request, brief, signal, emit: relay, ask, run: runAgent });
+      } else await runAgent(config.provider, { config, prompt: request, signal, emit, ask });
     } catch (e) {
       if (!(e instanceof CouncilError)) console.error(e);
       error = e instanceof CouncilError ? e.app : { code: 'internal', message: 'Errore imprevisto durante il lavoro.' };
@@ -340,6 +340,12 @@ export function followTask(id: string, listener: (ev: CodeEvent) => void) {
   return { task: run.task, unfollow: () => run.listeners.delete(listener) };
 }
 
+/** Ognuno ricorda solo ciò che ha fatto lui: qui trova, parola per parola, ciò che nel frattempo è successo con l'altro. */
+export function missedBy(past: CodeTask[], p: Provider, remembers: boolean): string {
+  const finished = (t: CodeTask) => (t.steps?.length ? t.steps.findLast((s) => s.kind !== 'brief' && s.kind !== 'agree')?.provider === p : t.config.provider === p);
+  return inShort(remembers ? past.slice(past.findLastIndex(finished) + 1) : past);
+}
+
 export function removeSession(id: string) {
   const run = runOf(id);
   run?.abort.abort();
@@ -347,21 +353,6 @@ export function removeSession(id: string) {
   deleteCodeSession(id);
   removeFilesOf(id);
   if (before.length) void forget(before.map((m) => m.id), run?.done).catch(console.error);
-}
-
-/** Dopo un'ora i servizi non tengono più pronta la conversazione: riprenderla vuol dire ripagarla tutta. */
-const COLD_AFTER = 60 * 60_000;
-/** Sotto questa misura ripagarla costa meno che riguardare il progetto. */
-const COLD_SIZE = 100_000;
-
-export const isCold = (m: AgentMemory, now = Date.now()) => now - (m.at ?? 0) > COLD_AFTER && (m.size ?? Infinity) > COLD_SIZE;
-
-/** Toglie i ricordi che costerebbe troppo riprendere. Restituisce di chi erano: gli si racconta in breve cosa è stato fatto. */
-async function dropCold(sessionId: string): Promise<Provider[]> {
-  const cold = (Object.entries(getAgentMemories(sessionId)) as [Provider, AgentMemory][]).filter(([, m]) => isCold(m));
-  for (const [p] of cold) setAgentMemory(sessionId, p, null);
-  if (cold.length) await forget(cold.map(([, m]) => m.id)).catch(console.error);
-  return cold.map(([p]) => p);
 }
 
 async function forget(memoryIds: string[], done?: Promise<void>) {

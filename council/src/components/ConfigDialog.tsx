@@ -103,7 +103,7 @@ export function ConfigDialog({
             Chi oggi ha usato meno token. Se sono pari, Claude per programmazione e scrittura, ChatGPT per calcoli, dati e strategia.
           </p>
         )}
-        {config.mode === 'split' && <p className="mt-2 text-sm text-muted">Nel lavoro diviso scrive la prima metà, con la risposta diretta.</p>}
+        {config.mode === 'split' && <p className="mt-2 text-sm text-muted">Nel lavoro diviso decide chi fa cosa.</p>}
       </Group>
     </Dialog>
   );

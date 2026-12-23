@@ -1,6 +1,7 @@
-import { shareRule, type Behind } from '@/lib/tokens';
+import { aloneRule, shareRule, type Behind } from '@/lib/tokens';
 import { PROVIDER_NAME } from '@/lib/catalog';
 import type { Part } from '@/lib/split';
+import type { Provider } from '@/lib/types';
 import { describeSchedule, MAX_MEMORY, type Bot, type Reminder } from '@/lib/bots';
 
 // Istruzioni date ai bot. Il modello risponde con sezioni marcate, lette da `parseReply` in lib/bots.ts.
@@ -126,16 +127,16 @@ const MATERIAL =
 
 const titles = (parts: Part[]) => parts.map((p) => `- ${p.title}`).join('\n');
 
-/** Il piano non usa il web: le ricerche le fa chi svolge la sua parte. */
-export const splitTask = (task: string, me: string, other: string, check: boolean, behind?: Behind | null) => `${task}
+/** Il piano non usa il web: le ricerche le fa chi lavora. */
+export const splitTask = (task: string, me: Provider, other: Provider, check: boolean, behind?: Behind | null) => `${task}
 
 ---
 
-Tu sei ${me} e lavori insieme a ${other}. Il lavoro si divide sempre: tutti e due dovete avere una parte vera, e nessuno deve rifare quella dell'altro. Adesso decidi solo chi fa cosa, senza svolgere il lavoro e senza cercare sul web.
+Adesso sei l'orchestratore. Hai due modelli, ${PROVIDER_NAME[me]} (sei tu) e ${PROVIDER_NAME[other]}. Decidi solo chi fa cosa, senza svolgere il lavoro e senza cercare sul web. Chi lavora riceverà il messaggio qui sopra, parola per parola.
+- Dividi solo se ci sono davvero lavori separati, per esempio fonti, argomenti o prodotti diversi da cercare. Mai inventare una parte per occupare l'altro, e mai affidare a uno il lavoro e all'altro la sua verifica.
 - ${shareRule(behind, PROVIDER_NAME)}
-- Parti indipendenti, che insieme coprono tutto: per esempio fonti, argomenti o periodi diversi.
-- Anche se il lavoro è piccolo, dai a ognuno domande diverse. Non affidare a uno il lavoro intero e all'altro la sua verifica: costerebbe il doppio.
-Scrivi in poche frasi la soluzione che proponi, cioè come affrontare la richiesta e cosa conta davvero, e poi questo blocco, in questo formato:
+- Se non si divide, affida tutto a uno solo, con una parte sola nel blocco: ${aloneRule(behind, PROVIDER_NAME, other)}
+Se dividi, scrivi in poche frasi ciò che serve a entrambi. Poi chiudi con questo blocco, in questo formato:
 <divisione>
 {"parti": [{"chi": "ChatGPT", "cosa": "una frase breve"}, {"chi": "Claude", "cosa": "una frase breve"}]}
 </divisione>${
@@ -143,7 +144,7 @@ Scrivi in poche frasi la soluzione che proponi, cioè come affrontare la richies
     ? ''
     : `
 
-Unica eccezione: se non c'è nulla da dividere, cioè per un saluto, un ringraziamento, un promemoria chiaro o una preferenza da annotare, rispondi subito alla persona nel formato previsto e aggiungi <semplice/> in fondo.`
+Unica eccezione: per un saluto, un ringraziamento, un promemoria chiaro o una preferenza da annotare, rispondi subito alla persona nel formato previsto e aggiungi <semplice/> in fondo.`
 }`;
 
 /** L'altro approva la soluzione comune, oppure la cambia lui: niente altri giri. */
@@ -194,6 +195,6 @@ ${block('tua_parte', own)}
 ${theirs === null ? `${other} non è riuscito a fare la sua parte. Falla tu:\n${titles(missing)}` : block('altra_parte', theirs)}
 
 Tu e ${other} vi siete divisi il lavoro. ${MATERIAL}
-Unisci tutto in una risposta sola per la persona, nel formato previsto, senza perdere informazioni e senza aggiungerne. ${
+Metti insieme le due parti in una risposta sola per la persona, nel formato previsto. Riporta fedelmente dati, link e giudizi: togli solo le ripetizioni, non riassumere e non aggiungere nulla. ${
   theirs === null ? `Fai al massimo ${PART_SEARCHES} ricerche sul web, solo per la parte che manca.` : 'Le ricerche sono già state fatte: usa ciò che avete trovato e, se resta un dubbio importante, dillo.'
 } Non parlare della divisione del lavoro.`;

@@ -52,3 +52,7 @@ export const shareRule = (behind: Behind | null | undefined, names: Record<Provi
   behind
     ? `Oggi ${names[behind.provider]} ha lavorato ${behind.far ? 'molto ' : ''}meno: per pareggiare, la sua parte deve essere ${behind.far ? 'circa il doppio dell’altra' : 'un po’ più grande'}.`
     : 'Le due parti devono pesare uguale.';
+
+/** A chi affidare un lavoro che non si divide. */
+export const aloneRule = (behind: Behind | null | undefined, names: Record<Provider, string>, fallback: Provider) =>
+  `scegli chi dei due è più adatto; se va bene uno qualsiasi, ${names[behind?.provider ?? fallback]}${behind ? ', che oggi ha lavorato meno' : ''}.`;

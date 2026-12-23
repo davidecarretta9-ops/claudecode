@@ -1,7 +1,7 @@
 import type { Behind } from '@/lib/tokens';
 import { parseReply, soloBot, type Bot, type BotStep, type EntryKind, type Source } from '@/lib/bots';
 import { lightEffort, otherProvider, PROVIDER_NAME } from '@/lib/catalog';
-import { evenSplit, isShared, parseOpinion, parseSplit, partsOf, withoutSplit } from '@/lib/split';
+import { isShared, parseOpinion, parseSplit, partsOf, withoutSplit } from '@/lib/split';
 import type { AppError, Effort, Provider } from '@/lib/types';
 import * as prompts from './bot-prompts';
 import type { BotCall, BotCallResult } from './bot-providers';
@@ -56,7 +56,7 @@ const isFatal = (e: AppError) => NEEDS_USER.has(e.code) && e.code !== 'too_long'
 /**
  * ChatGPT e Claude insieme, per un bot.
  *
- *   1. i due modelli trovano una soluzione comune, o uno risponde se non c'è nulla da dividere
+ *   1. uno decide chi fa cosa e l'altro approva. Se è una cosa sola la fa uno solo, e finisce lì
  *   2. ognuno fa la sua parte, nello stesso momento
  *   3. chi scrive le unisce, senza cercare ancora, in un messaggio solo
  *
@@ -95,22 +95,34 @@ export async function answerTogether({ bot, kind, routine, behind, history, task
 
   // ---------- 1. Chi fa cosa
   onStage('Si dividono il lavoro');
-  /** Organizzare e unire: stesso modello, meno sforzo e niente ricerche. */
+  /** Organizzare: stesso modello, meno sforzo e niente ricerche. */
   const quick = (p: Provider): Voice => {
     const { model, effort } = soloBot(bot, p);
     return { model, effort: lightEffort(effort), web: false };
   };
   // Organizza chi non scriverà la risposta: così ognuno dei due ha un passaggio in più.
   const planner = quick(partner);
-  const planned = await attempt('split', partner, planner, ask(prompts.splitTask(task, PROVIDER_NAME[partner], PROVIDER_NAME[writer], check, behind)));
+  const planned = await attempt('split', partner, planner, ask(prompts.splitTask(task, partner, writer, check, behind)));
   if (!check && usable(planned) && !planned.truncated && SIMPLE.test(planned.text) && parseReply(planned.text).message)
     return { text: planned.text, truncated: false, sources: planned.sources, steps, notices, model: planner.model };
-  // Se il piano non riesce o affida tutto a uno solo si divide comunque, senza un altro giro.
   const read = usable(planned) ? parseSplit(planned.text) : null;
-  let split = isShared(read)
-    ? read
-    : evenSplit(writer, 'Le informazioni principali', 'Le novità più recenti, le eccezioni e i casi particolari');
-  let idea = isShared(read) && usable(planned) ? withoutSplit(planned.text).replace(/<[^>]*>/g, '').trim() : '';
+  if (!read || !isShared(read)) {
+    // Una cosa sola: la fa uno solo, come se il bot avesse un modello solo. Se non ce la fa passa all'altro.
+    let author = read?.parts[0]?.provider ?? writer;
+    if (!usable(planned)) notices.push(`${planned.message} Se ne occupa ${PROVIDER_NAME[author]}.`);
+    onStage(`Se ne occupa ${PROVIDER_NAME[author]}`);
+    let done = await attempt('final', author, soloBot(bot, author), ask(task));
+    if (!usable(done) && !(isFatal(done) && author === writer)) {
+      author = otherProvider(author);
+      notices.push(`${done.message} La risposta l’ha scritta ${PROVIDER_NAME[author]}.`);
+      done = await attempt('final', author, soloBot(bot, author), ask(task));
+    }
+    if (!usable(done)) throw new CouncilError(done);
+    log('final', author, soloBot(bot, author));
+    return { text: done.text, truncated: done.truncated, sources: done.sources, steps, notices, model: soloBot(bot, author).model };
+  }
+  let split = read;
+  let idea = usable(planned) ? withoutSplit(planned.text).replace(/<[^>]*>/g, '').trim() : '';
   const share = (p: Provider) => partsOf(split, p);
   const titles = (p: Provider) => share(p).map((x) => x.title).join('; ');
   log('split', partner, planner, {
@@ -157,7 +169,7 @@ export async function answerTogether({ bot, kind, routine, behind, history, task
     return ask(prompts.joinTask(job, say(mine), usable(other) ? say(other) : null, share(q), PROVIDER_NAME[q]));
   };
   /** Con le due parti già pronte basta metterle insieme, senza cercare. Se ne manca una, chi unisce fa anche quella. */
-  const closer = (p: Provider): Voice => (failed ? half(soloBot(bot, p)) : quick(p));
+  const closer = (p: Provider): Voice => (failed ? half(soloBot(bot, p)) : { ...soloBot(bot, p), web: false });
   let author = failed?.who === writer ? partner : writer;
   onStage(`${PROVIDER_NAME[author]} unisce le due parti`);
   let final = await attempt('final', author, closer(author), join(author));

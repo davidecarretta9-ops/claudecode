@@ -1,6 +1,6 @@
 # Council
 
-Fai una domanda: ChatGPT e Claude decidono insieme come rispondere, si dividono il lavoro e ricevi una risposta sola. In più: bot che lavorano da soli e una modalità Code, con Claude Agent e Codex che lavorano, insieme o da soli, sui file del tuo computer o su un progetto GitHub.
+Fai una domanda: Council la passa a ChatGPT e Claude così com'è, decide chi fa cosa e ti mostra le loro risposte senza riscriverle. In più: bot che lavorano da soli e una modalità Code, con Claude Agent e Codex che lavorano, insieme o da soli, sui file del tuo computer o su un progetto GitHub.
 
 ## Avvio in locale
 
@@ -129,7 +129,7 @@ Un bot è un assistente che lavora in background e ti scrive per primo. Premi **
 
 **Insieme** funziona così:
 
-1. **Si accordano** su una soluzione e la dividono in due parti diverse. È un passaggio breve, senza cercare sul web.
+1. **Uno decide chi fa cosa** e l'altro approva. È un passaggio breve, senza cercare sul web. Se è una cosa sola, la fa il più adatto e finisce lì.
 2. **Lavorano insieme:** ognuno fa la sua parte nello stesso momento, con al massimo 5 ricerche.
 3. **Uno unisce** le due parti in un messaggio solo, senza cercare ancora.
 
@@ -162,28 +162,23 @@ In alto nella barra laterale scegli **Chat** o **Code**. In Code gli agenti lavo
 
 **Fa tutto da solo** si sceglie all'inizio, oppure dopo: premi il nome in alto, o **Consenti tutto e non chiedere più** quando arriva una richiesta. Attenzione: con questo permesso nessuno ti avvisa prima di un comando sbagliato, e Claude Agent può toccare anche file fuori dalla cartella. Usalo su progetti di cui ti fidi, salvati con Git. Nel cloud non serve: lì non chiedono mai.
 
-**Prima di ogni lavoro** la tua richiesta diventa un prompt completo. L'agente guarda il progetto senza modificarlo e scrive obiettivo, contesto, requisiti, limiti e modo di verificare. Se sono in due lo scrive chi coordina, che decide anche chi fa cosa. Da sapere:
-
-- Il prompt è nel riquadro **Prompt preparato**, o nel primo messaggio della **Tavola rotonda** se sono in due. Il lavoro parte da solo, senza aspettare una conferma.
-- Gli agenti ricevono anche le tue parole esatte. Se non coincidono con il prompt, valgono le tue.
-- Usa il modello che hai scelto, con sforzo al massimo Medio, e chi l'ha scritto non deve rileggere il progetto.
-- Se non riesce per un problema passeggero, si lavora con la tua richiesta e un avviso te lo dice.
+**Le tue parole arrivano intatte.** Council non riscrive la richiesta e non cambia le istruzioni di Claude Code e Codex: con **Solo Claude Agent** o **Solo Codex** è come usarli direttamente. Aggiunge solo di rispondere nella tua lingua con un resoconto breve e, se sono in due, chi fa cosa. Con **Fa tutto da solo** e **Solo lettura** Claude usa anche le tue preferenze e le tue guide personali, se ne hai in `~/.claude`. Con gli altri permessi no, perché un comando che hai già approvato altrove salterebbe la domanda.
 
 **Insieme** funziona così:
 
-1. **Uno prepara**, e lo scegli tu: scrive il prompt e propone una soluzione e come dividerla. Se oggi uno dei due ha usato meno token, la parte più grande va a lui.
+1. **Uno organizza**, e lo scegli tu: guarda il progetto e decide chi fa cosa. Se oggi uno dei due ha usato meno token, la parte più grande va a lui.
 2. **L'altro approva**, oppure cambia il piano una volta sola. È un passaggio breve, con sforzo Basso e senza aprire i file. Nel cloud si salta, perché lì ogni passaggio è un avvio completo.
 3. **Lavorano insieme:** ognuno fa la sua metà nello stesso momento, sui suoi file, e prova ciò che ha fatto.
 4. **L'altro prova l'insieme** e, se qualcosa non funziona, lo corregge.
 
-Se servono gli stessi file, o una metà ha bisogno dell'altra, lavorano a turno. A una domanda rispondono metà a testa, nello stesso momento.
+Se il lavoro è uno solo lo fa il più adatto, dall'inizio alla fine. Se servono gli stessi file, o una parte ha bisogno dell'altra, lavorano a turno.
 
 - **Nulla si fa due volte:** nessuno rifà o ricontrolla la metà dell'altro. Per questo conviene dare un'occhiata alle modifiche prima di usarle.
-- **Costi:** ogni lavoro chiede 5 interventi, di cui uno molto breve. Nel cloud 4. Se vuoi spendere il minimo scegli **Solo Claude Agent** o **Solo Codex**.
+- **Costi:** un lavoro diviso chiede 5 interventi, di cui uno molto breve; uno non diviso ne chiede 2. Nel cloud 4 e 2. Se vuoi spendere il minimo scegli **Solo Claude Agent** o **Solo Codex**.
 - **Resoconto:** alla fine ricevi poche frasi. Il resto è nella **Tavola rotonda**: i messaggi che si sono scritti e, sotto ognuno, letture, modifiche e comandi.
 - **Chiede prima:** Codex non sa chiedere permessi mentre lavora, quindi te ne chiede uno solo, per tutta la sua parte. Se rifiuti, fa tutto Claude Agent.
 - **Se uno dei due si ferma**, ad esempio perché il credito è finito, l'altro completa la sua parte.
-- **Domande e sola lettura:** uno studia una parte e la passa all'altro, che scrive la risposta. A un saluto risponde uno solo.
+- **Domande e sola lettura:** a due domande separate rispondono insieme, a una sola il più adatto.
 
 Da sapere:
 
@@ -255,12 +250,12 @@ Per nascondere token e percentuali: **Impostazioni → Mostra tempo e token**. I
 
 Council lo fa già da solo:
 
-- **Unire costa poco:** in Chat le due metà sono già pronte e Council le mette una dopo l'altra, senza chiamare nessuno. In Code basta una prova finale.
-- **Lavoro in parti uguali:** chi oggi ha usato meno token prende la parte più grande e, in Chat, scrive la prima metà (con **Automatico**). Chi prepara il lavoro non fa anche la prova finale. Pareggiano nell'arco della giornata, non in ogni singola richiesta. Se il suo abbonamento è oltre l'85% le parti restano uguali.
+- **Unire costa poco:** in Chat le due parti sono già pronte e Council le mette una dopo l'altra, senza chiamare nessuno. In Code basta una prova finale.
+- **Lavoro in parti uguali:** chi oggi ha usato meno token prende la parte più grande e, in Chat, decide chi fa cosa (con **Automatico**). Chi prepara il lavoro non fa anche la prova finale. Pareggiano nell'arco della giornata, non in ogni singola richiesta. Se il suo abbonamento è oltre l'85% le parti restano uguali.
 - **Accordarsi sul piano** usa lo sforzo Basso. I modelli però sono sempre quelli che scegli tu: Council non li sostituisce mai con altri più piccoli.
 - **Nulla si fa due volte:** dopo l'accordo ognuno fa la sua metà, senza controlli o correzioni dell'altro.
 - **Conversazioni lunghe:** ai modelli arrivano al massimo le ultime 20 domande in Chat e gli ultimi 24 messaggi con i bot, meno se sono molto lunghi. Gli allegati si rimandano per poche domande: se servono ancora, ricaricali.
-- **In Code** le sessioni lunghe si riassumono. Se una sessione lunga resta ferma più di un'ora, gli agenti ripartono da un breve riassunto degli ultimi 3 lavori invece di rileggere tutto.
+- **In Code** gli agenti riassumono da soli le sessioni lunghe.
 - **Chat e sessioni nuove** riprendono i modelli dell'ultima, con sforzo almeno Medio. La prima volta sono Sol e Sonnet.
 
 Tu puoi fare due cose:
@@ -283,12 +278,12 @@ Il browser non chiama mai i provider: lo fa il server. Così non ci sono problem
 
 | Fase | Lavoro diviso | Dibattito e sintesi | Avvocato del diavolo |
 |---|---|---|---|
-| 1. Inizio | Uno propone una soluzione e come dividerla, l'altro la approva o la cambia | Entrambi scrivono una proposta, in parallelo | Uno propone, l'altro prepara i criteri di verifica senza vedere la proposta |
-| 2. Lavoro | Ognuno scrive metà della risposta, in parallelo | Ognuno critica la proposta dell'altro | Critica e correzione, finché il critico concorda (massimo 2 giri) |
-| 3. Sintesi | Council mette le due metà una dopo l'altra | Uno scrive la risposta finale | Chi ha proposto scrive la risposta finale |
-| Chiamate | 4, di cui 2 molto brevi. Una per un saluto | 5 | da 4 a 8 |
+| 1. Inizio | Uno decide chi fa cosa. Se si divide, l'altro approva o cambia il piano | Entrambi scrivono una proposta, in parallelo | Uno propone, l'altro prepara i criteri di verifica senza vedere la proposta |
+| 2. Lavoro | Ognuno fa la sua parte, in parallelo. Una cosa sola la fa uno solo | Ognuno critica la proposta dell'altro | Critica e correzione, finché il critico concorda (massimo 2 giri) |
+| 3. Sintesi | Council mostra le risposte così come sono | Uno scrive la risposta finale | Chi ha proposto scrive la risposta finale |
+| Chiamate | 2, oppure 4 se si divide. Una per un saluto | 5 | da 4 a 8 |
 
-**Lavoro diviso** è la scelta di partenza. Lavorano sempre in due: uno solo risponde a un saluto o quando basta una frase. Nulla viene rifatto o ricontrollato: per una domanda delicata, dove vuoi un secondo parere, scegli **Dibattito e sintesi**, che consuma di più. Organizzare usa lo sforzo Basso: quello che scegli tu vale per chi scrive.
+**Lavoro diviso** è la scelta di partenza. Si dividono solo i lavori davvero separati, per esempio due domande: spezzare una risposta sola la rovinerebbe. Nulla viene rifatto o ricontrollato: per una domanda delicata, dove vuoi un secondo parere, scegli **Dibattito e sintesi**, che consuma di più. Organizzare usa lo sforzo Basso: quello che scegli tu vale per chi scrive.
 
 **Web:** con gli abbonamenti, in Chat i modelli cercano sul web quando serve un'informazione aggiornata. Con le chiavi API no, perché ogni ricerca si paga a parte.
 
@@ -335,7 +330,7 @@ src/
     bot-prompts.ts, bot-providers.ts, bot-demo.ts
     code.ts        lavori della modalità Code
     code-agents.ts Claude Agent e Codex
-    code-brief.ts  prepara il prompt prima del lavoro
+    code-brief.ts  decide chi fa cosa prima del lavoro
     code-together.ts, code-step.ts  lavoro a due
     code-prompts.ts  istruzioni date agli agenti
     code-cloud.ts  regia del lavoro nel cloud
@@ -352,7 +347,7 @@ tests/
 
 - **Modelli o prezzi nuovi:** `src/lib/catalog.ts`.
 - **Come ragionano e discutono:** `src/server/prompts.ts`.
-- **Istruzioni degli agenti e del prompt preparato:** `src/server/code-prompts.ts`.
+- **Istruzioni degli agenti:** `src/server/code-prompts.ts`.
 - **Istruzioni dei bot:** `src/server/bot-prompts.ts`. I modelli pronti sono in `src/components/BotDialog.tsx`.
 - **Regola della scelta automatica:** `src/lib/task.ts`. Come si pareggia il lavoro: `src/lib/tokens.ts`.
 - **Ambienti e colori tra cui scegliere:** `src/lib/look.ts`.

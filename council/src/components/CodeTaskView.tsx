@@ -108,7 +108,7 @@ export const CodeTaskView = memo(function CodeTaskView({
 
       {!running && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-sm text-faint">
-          {(task.config.partner ? [provider, otherProvider(provider)] : [provider]).map((p) => {
+          {(task.config.partner ? [provider, otherProvider(provider)].filter((p) => !task.steps?.length || task.steps.some((s) => s.provider === p)) : [provider]).map((p) => {
             const { model, effort } = soloConfig(task.config, p);
             return (
               <span key={p} className="flex items-center gap-2">
@@ -185,7 +185,7 @@ function Items({ items, onOpen }: { items: CodeItem[]; onOpen: () => void }) {
   );
 }
 
-/** Il prompt che un agente da solo prepara prima del lavoro: chiuso, ma sempre consultabile. */
+/** Nei lavori più vecchi, il prompt che un agente da solo preparava prima di cominciare: chiuso, ma sempre consultabile. */
 function Brief({ step, items, onOpen }: { step: CodeStep; items: CodeItem[]; onOpen: () => void }) {
   const running = step.status === 'running';
   const now = useNow(running);
@@ -213,7 +213,7 @@ function Brief({ step, items, onOpen }: { step: CodeStep; items: CodeItem[]; onO
 }
 
 const ABOUT: Record<CodeStep['kind'], string> = {
-  brief: 'prepara il lavoro',
+  brief: 'decide chi fa cosa',
   plan: 'dà il suo parere',
   split: 'aggiorna il piano',
   agree: 'valuta il piano',

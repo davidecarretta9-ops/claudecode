@@ -123,11 +123,11 @@ export type CodeItem = { id: string; status: ItemStatus; /** Intervento di cui f
   | { kind: 'todo'; todos: { text: string; done: boolean }[] }
 );
 
-/** Un intervento: la preparazione del prompt e, se gli agenti sono due, ogni fase del lavoro. */
+/** Un intervento, se gli agenti sono due. */
 export interface CodeStep {
   id: string;
   kind:
-    | 'brief' // prepara il prompt a partire dalla richiesta, anche se l'agente è uno solo
+    | 'brief' // decide chi fa cosa (nei lavori più vecchi preparava anche il prompt)
     | 'plan' // metà di una risposta (nei lavori più vecchi, un parere o il piano di ognuno)
     | 'split' // nuova divisione, se l'altro ha chiesto modifiche
     | 'agree' // l'altro lo approva o chiede modifiche
@@ -185,7 +185,7 @@ export interface CodeTask {
   plan?: boolean;
   status: 'running' | 'done' | 'error' | 'stopped';
   items: CodeItem[];
-  /** Manca nei lavori di un agente solo fatti prima che esistesse la preparazione del prompt. */
+  /** Manca se l'agente è uno solo. */
   steps?: CodeStep[];
   ask?: Ask;
   /** Solo nel cloud: il ramo con il lavoro finito. */
