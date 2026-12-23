@@ -1,4 +1,4 @@
-import type { Behind } from '@/lib/tokens';
+import { roughTokens, type Behind } from '@/lib/tokens';
 import { parseReply, soloBot, type Bot, type BotStep, type EntryKind, type Source } from '@/lib/bots';
 import { lightEffort, otherProvider, PROVIDER_NAME } from '@/lib/catalog';
 import { isShared, parseOpinion, parseSplit, partsOf, withoutSplit } from '@/lib/split';
@@ -73,12 +73,15 @@ export async function answerTogether({ bot, kind, routine, behind, history, task
 
   /** Metà lavoro, meno ricerche. */
   const half = (v: Voice): Voice => ({ ...v, searches: prompts.PART_SEARCHES });
-  const log = (step: BotStep['kind'], provider: Provider, { model }: Voice, more: Partial<BotStep> = {}) =>
-    steps.push({ kind: step, provider, model, ...more });
+  /** Quanto dell'ingresso di ogni risposta è servito a lavorare in due. */
+  const talk = new WeakMap<object, number>();
+  const log = (step: BotStep['kind'], provider: Provider, { model }: Voice, r: BotCallResult | AppError, more: Partial<BotStep> = {}) =>
+    steps.push({ kind: step, provider, model, ...(usable(r) && { usage: r.usage, talk: talk.get(r) }), ...more });
 
   const attempt = async (stage: BotStep['kind'], provider: Provider, voice: Voice, messages: Messages): Promise<BotCallResult | AppError> => {
     try {
       const r = await speak(stage, provider, messages, signal, voice);
+      talk.set(r, roughTokens(messages.at(-1)!.content.length - task.length));
       return r.text.trim() ? r : { code: 'internal', provider, message: `${PROVIDER_NAME[provider]} non ha scritto nulla.` };
     } catch (e) {
       if (signal.aborted) throw new CouncilError({ code: 'stopped', message: 'Interrotto.' });
@@ -118,14 +121,15 @@ export async function answerTogether({ bot, kind, routine, behind, history, task
       done = await attempt('final', author, soloBot(bot, author), ask(task));
     }
     if (!usable(done)) throw new CouncilError(done);
-    log('final', author, soloBot(bot, author));
+    log('split', partner, planner, planned, usable(planned) ? { text: `Se ne occupa ${PROVIDER_NAME[read?.parts[0]?.provider ?? writer]}: è una cosa sola.` } : { failed: true });
+    log('final', author, soloBot(bot, author), done);
     return { text: done.text, truncated: done.truncated, sources: done.sources, steps, notices, model: soloBot(bot, author).model };
   }
   let split = read;
   let idea = usable(planned) ? withoutSplit(planned.text).replace(/<[^>]*>/g, '').trim() : '';
   const share = (p: Provider) => partsOf(split, p);
   const titles = (p: Provider) => share(p).map((x) => x.title).join('; ');
-  log('split', partner, planner, {
+  log('split', partner, planner, planned, {
     text: `${idea || 'Ci dividiamo il lavoro così.'}\n\n- Io: ${titles(partner)}\n- Tu: ${titles(writer)}`,
   });
   if (!routine) {
@@ -138,7 +142,7 @@ export async function answerTogether({ bot, kind, routine, behind, history, task
         split = own.split ?? split;
       }
       const changed = own.split ? `\n\n- Io: ${titles(writer)}\n- Tu: ${titles(partner)}` : '';
-      log('agree', writer, voice, { text: (own.text || 'Va bene così.') + changed, agrees: own.agrees });
+      log('agree', writer, voice, opinion, { text: (own.text || 'Va bene così.') + changed, agrees: own.agrees });
     }
   }
   const job = prompts.withIdea(task, idea);
@@ -152,7 +156,7 @@ export async function answerTogether({ bot, kind, routine, behind, history, task
 
   const empty = (r: BotCallResult | AppError) => (check && usable(r) ? prompts.NOTHING.exec(r.text)?.[1].trim() : undefined);
   const say = (r: BotCallResult | AppError) => (usable(r) ? empty(r) || r.text.replace(prompts.NOTHING, '$1').trim() : '');
-  for (const [p, r] of [[writer, own], [partner, theirs]] as const) log('part', p, soloBot(bot, p), usable(r) ? { text: say(r) } : { failed: true });
+  for (const [p, r] of [[writer, own], [partner, theirs]] as const) log('part', p, soloBot(bot, p), r, usable(r) ? { text: say(r) } : { failed: true });
   const found = [own, theirs].flatMap((r) => (usable(r) ? r.sources : []));
   const reasons = [empty(own), empty(theirs)];
   if (reasons.every((r) => r !== undefined)) {
@@ -179,7 +183,7 @@ export async function answerTogether({ bot, kind, routine, behind, history, task
     final = await attempt('final', author, closer(author), join(author));
   }
   if (!usable(final)) throw new CouncilError(failed && isFatal(failed.error) && !isFatal(final) ? failed.error : final);
-  log('final', author, closer(author));
+  log('final', author, closer(author), final);
 
   // Tra le fonti trovate dai due si mostrano quelle che la risposta usa davvero.
   const all = new Map([...final.sources, ...found].map((s) => [s.url, s]));

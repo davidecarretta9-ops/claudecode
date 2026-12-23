@@ -244,6 +244,8 @@ Con gli abbonamenti, lo stesso riquadro mostra quanto hai già **usato dei limit
 - Si aggiorna quando un lavoro inizia, ogni 45 secondi mentre va avanti e pochi secondi dopo la fine. A riposo, ogni 5 minuti.
 - La parte di Council è una stima: è quanto è salita la percentuale mentre lavorava. Un lavoro breve può non spostarla, perché ChatGPT comunica solo numeri interi. Il lavoro nel cloud non è attribuito a Council.
 
+**Dove vanno, passaggio per passaggio:** quando lavorano in due, sotto ogni messaggio della **Tavola rotonda** vedi quanti token sono entrati e usciti, e salgono mentre lavorano. In fondo, **Dove vanno i token** separa ciò che serve a mettersi d'accordo, a fare il lavoro e a unire il risultato, e dice quanto pesa ciò che si sono scritti (è una stima: quattro caratteri per token). Con i bot si vede a risposta finita; nel cloud non si conosce.
+
 Per nascondere token e percentuali: **Impostazioni → Mostra tempo e token**. Il conteggio continua comunque.
 
 ### Consumare meno
@@ -324,6 +326,7 @@ src/
     demo.ts        discussione simulata
     runs.ts        discussioni in corso
     meter.ts       conta i token in diretta
+    follow.ts      li mostra mentre un intervento lavora
     plan-limits.ts legge i limiti degli abbonamenti
     bots.ts        lavoro dei bot e sveglia
     bot-together.ts  ChatGPT e Claude insieme in un bot

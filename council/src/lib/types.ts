@@ -76,7 +76,10 @@ export interface Step {
   text: string;
   startedAt: number;
   ms?: number;
+  /** Cresce mentre lavora, se chi risponde lo comunica. */
   usage?: Usage;
+  /** Token, circa, di ciò che l'altro ha scritto e delle istruzioni per lavorare in due: fanno parte dell'ingresso. */
+  talk?: number;
   cost?: number;
   /** Il piano comune, oppure ciò che spetta a chi scrive la sua parte. */
   split?: Split;
@@ -150,8 +153,9 @@ export interface User {
 export type TurnEvent =
   | { type: 'step_start'; step: Step }
   | { type: 'delta'; id: string; text: string }
+  | { type: 'usage'; id: string; usage: Usage }
   | { type: 'step_done'; id: string; patch: Partial<Step> }
-  | { type: 'step_error'; id: string; error: AppError; ms: number }
+  | { type: 'step_error'; id: string; error: AppError; ms: number; usage?: Usage; cost?: number }
   | { type: 'writer'; writer: NonNullable<Turn['writer']> }
   | { type: 'notice'; text: string }
   | { type: 'end'; status: Exclude<Turn['status'], 'running'>; error?: AppError; ms: number };

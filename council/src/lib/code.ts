@@ -146,6 +146,10 @@ export interface CodeStep {
   joined?: true;
   /** Solo per 'agree' e 'review': va bene così. */
   agrees?: boolean;
+  /** Cresce mentre lavora. Nel cloud non si conosce. */
+  usage?: Usage;
+  /** Token, circa, di ciò che l'altro ha scritto e delle istruzioni per lavorare in due: fanno parte dell'ingresso. */
+  talk?: number;
   startedAt: number;
   ms?: number;
 }

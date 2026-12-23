@@ -76,7 +76,13 @@ export const metered =
   async (req: Q): Promise<R> => {
     const meter = openMeter(place, req.provider);
     try {
-      const res = await call({ ...req, onUsage: meter.set });
+      const res = await call({
+        ...req,
+        onUsage: (u) => {
+          meter.set(u);
+          req.onUsage?.(u);
+        },
+      });
       meter.set(res.usage);
       return res;
     } finally {

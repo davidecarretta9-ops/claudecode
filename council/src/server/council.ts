@@ -2,10 +2,11 @@ import { ONLY_FILES } from '@/lib/attachments';
 import { estimateCost, lightEffort, modelOf, PROVIDER_NAME } from '@/lib/catalog';
 import { isShared, parseOpinion, parseSplit, partsOf, withoutSplit, type Split } from '@/lib/split';
 import { chooseWriter } from '@/lib/task';
-import type { Behind } from '@/lib/tokens';
+import { roughTokens, type Behind } from '@/lib/tokens';
 import { parseVerdict } from '@/lib/turn';
-import type { AppError, Provider, Step, StepRole, Turn, TurnEvent } from '@/lib/types';
+import type { AppError, Provider, Step, StepRole, Turn, TurnEvent, Usage } from '@/lib/types';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
+import { follow } from './follow';
 import * as prompts from './prompts';
 import type { Part } from './files';
 import type { Caller, Exchange } from './providers';
@@ -73,8 +74,10 @@ export async function deliberate({ turn, history, parts, behind, call, emit, sig
     const startedAt = Date.now();
     emit({
       type: 'step_start',
-      step: { id, phase, role, provider, model, effort, status: 'running', text: '', startedAt, split: opts.split },
+      step: { id, phase, role, provider, model, effort, status: 'running', text: '', startedAt, split: opts.split, talk: roughTokens(instruction.length) },
     });
+    const counted = follow((usage) => !linked.aborted && emit({ type: 'usage', id, usage }));
+    const priced = (usage: Usage) => ({ usage, cost: turn.demo || turn.plan ? 0 : estimateCost(provider, model, usage) });
     try {
       linked.throwIfAborted();
       const res = await call({
@@ -90,6 +93,7 @@ export async function deliberate({ turn, history, parts, behind, call, emit, sig
         parts,
         instruction,
         signal: linked,
+        onUsage: counted.set,
         onText: (text) => {
           if (!linked.aborted) emit({ type: 'delta', id, text });
         },
@@ -107,8 +111,7 @@ export async function deliberate({ turn, history, parts, behind, call, emit, sig
         id,
         patch: {
           ...verdict,
-          usage: res.usage,
-          cost: turn.demo || turn.plan ? 0 : estimateCost(provider, model, res.usage),
+          ...priced(res.usage),
           truncated: res.truncated || undefined,
           servedBy: res.servedBy,
           ms: Date.now() - startedAt,
@@ -119,7 +122,7 @@ export async function deliberate({ turn, history, parts, behind, call, emit, sig
       const error: AppError = linked.aborted
         ? { code: 'stopped', message: 'Intervento interrotto.' }
         : toAppError(e, provider);
-      emit({ type: 'step_error', id, error, ms: Date.now() - startedAt });
+      emit({ type: 'step_error', id, error, ms: Date.now() - startedAt, ...(counted.usage && priced(counted.usage)) });
       lastError = error;
       if (error.code === 'stopped' || (NEEDS_USER.has(error.code) && !opts.tolerant)) throw new CouncilError(error);
       return null;

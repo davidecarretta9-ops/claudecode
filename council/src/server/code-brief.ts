@@ -1,12 +1,13 @@
 import { AGENT_NAME, soloConfig, type CodeConfig, type CodeStep } from '@/lib/code';
 import { lightEffort } from '@/lib/catalog';
 import { parseSplit, withoutSplit, type Split } from '@/lib/split';
-import type { Behind } from '@/lib/tokens';
+import { roughTokens, type Behind } from '@/lib/tokens';
 import type { AppError, Provider, Usage } from '@/lib/types';
 import type { Agent, StageCall } from './code-agents';
 import * as prompts from './code-prompts';
 import { inside, recordStep } from './code-step';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
+import { follow } from './follow';
 
 interface Deps {
   config: CodeConfig;
@@ -40,13 +41,16 @@ export async function prepareBrief({ config, request, signal, behind, run, emit,
   const provider = config.cloud ? 'openai' : config.provider;
   const solo = soloConfig({ ...config, access: 'read' }, provider);
   const effort = lightEffort(solo.effort, 'medium');
-  const step: CodeStep = { id: 'brief', kind: 'brief', provider, model: solo.model, effort, status: 'running', startedAt: Date.now() };
+  const prompt = prompts.brief(request, config, provider, behind);
+  const step: CodeStep = { id: 'brief', kind: 'brief', provider, model: solo.model, effort, status: 'running', talk: roughTokens(prompt.length - request.length), startedAt: Date.now() };
+  const counted = follow((now) => !signal.aborted && emit({ type: 'step', step: { ...step, usage: now } }));
   const finish = (status: CodeStep['status'], split?: Split) =>
-    emit({ type: 'step', step: { ...step, status, ms: Date.now() - step.startedAt, ...(split && { split }) } });
+    emit({ type: 'step', step: { ...step, usage: counted.usage, status, ms: Date.now() - step.startedAt, ...(split && { split }) } });
   let usage: Usage | undefined;
   let cost = 0;
   const record = recordStep(step.id, signal, emit, (u, price) => {
     usage = u;
+    counted.usage = u;
     cost = price;
     emit({ type: 'usage', usage: u, cost: price });
   });
@@ -59,7 +63,7 @@ export async function prepareBrief({ config, request, signal, behind, run, emit,
 
   emit({ type: 'step', step });
   try {
-    await run({ config: { ...solo, effort }, prompt: prompts.brief(request, config, provider, behind), stage: 'brief', signal, ask, emit: record.emit });
+    await run({ config: { ...solo, effort }, prompt, stage: 'brief', signal, ask, emit: record.emit, onUsage: counted.set });
     signal.throwIfAborted();
     const last = record.result();
     const split = (last && inside(config.folder, parseSplit(last.text))) || undefined;

@@ -50,7 +50,7 @@ export interface AgentCall {
 }
 
 /** Ciò che decide chi conduce il lavoro. Il resto (accesso, memoria, conteggi) lo aggiunge `runAgent`. */
-export type StageCall = Omit<AgentCall, 'apiKey' | 'memory' | 'remember' | 'granted' | 'onUsage'>;
+export type StageCall = Omit<AgentCall, 'apiKey' | 'memory' | 'remember' | 'granted'>;
 
 /** Svolge un lavoro. Termina quando ha finito, lancia un errore se qualcosa va storto. */
 export type Agent = (call: AgentCall) => Promise<void>;

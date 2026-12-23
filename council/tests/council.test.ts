@@ -22,6 +22,7 @@ async function run(
   const events: TurnEvent[] = [];
   const call: Caller = async (req) => {
     calls.push(req);
+    req.onUsage?.({ input: 3, cacheRead: 0, cacheWrite: 0, output: 1 });
     const r = reply(req.provider, req.role, req.round);
     if (r === 'hang') await new Promise((_, no) => req.signal.addEventListener('abort', () => no(new Error('abort'))));
     if (Array.isArray(r)) throw new CouncilError({ code: r[0], message: `Errore ${r[0]}.`, provider: req.provider });
@@ -53,6 +54,15 @@ async function run(
 }
 
 describe('dibattito e sintesi', () => {
+  it('ogni intervento dice quanti token usa, anche mentre lavora e se non riesce', async () => {
+    const { turn, events, calls } = await run({ writer: 'openai' }, (p, r) => (p === 'openai' && r === 'synthesis' ? ['timeout'] : 'testo'));
+    expect(events.filter((e) => e.type === 'usage')).toHaveLength(calls.length);
+    expect(turn.steps.find((s) => s.status === 'error')!.usage).toMatchObject({ input: 3 });
+    expect(turn.steps[0].usage).toEqual(usage);
+    // Le istruzioni e ciò che ha scritto l'altro, non la domanda.
+    expect(turn.steps[2].talk).toBe(Math.round(calls[2].instruction.length / 4));
+  });
+
   it('esegue analisi, critica incrociata e sintesi di chi è stato scelto', async () => {
     const { turn, calls, order } = await run({ writer: 'openai' });
     expect(order).toEqual([

@@ -242,7 +242,10 @@ function start(
           if (ev.type === 'usage') meter?.set(ev.usage);
           call.emit(ev);
         },
-        onUsage: meter?.set,
+        onUsage: (u) => {
+          meter?.set(u);
+          call.onUsage?.(u);
+        },
         files: files && { ...files, images: seen.has(provider) ? [] : files.images },
         apiKey: plan ? null : (keys[provider] ?? ''),
         memory,

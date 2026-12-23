@@ -30,6 +30,7 @@ export function Table({
   running,
   auto,
   onInspect,
+  foot,
   children,
 }: {
   status: string;
@@ -38,6 +39,8 @@ export function Table({
   running: boolean;
   auto: boolean;
   onInspect: () => void;
+  /** Sotto i messaggi. */
+  foot?: ReactNode;
   children: ReactNode;
 }) {
   const root = useRef<HTMLElement>(null);
@@ -80,6 +83,7 @@ export function Table({
           )}
         >
           <ol className="space-y-4 px-3 pt-1.5 pb-5 sm:px-5">{children}</ol>
+          {foot}
         </div>
       </section>
     </Flow>
@@ -103,6 +107,7 @@ export function Message({
   quote,
   verdict,
   error,
+  spent,
   children,
 }: {
   provider: Provider;
@@ -119,6 +124,8 @@ export function Message({
   quote?: { provider: Provider; name: string; text: string };
   verdict?: { agrees: boolean; text: string };
   error?: string;
+  /** Quanto è costato, accanto all'ora. */
+  spent?: ReactNode;
   children?: ReactNode;
 }) {
   const right = provider === 'anthropic';
@@ -150,14 +157,15 @@ export function Message({
           )}
         </div>
       </div>
-      {(verdict || at) && (
-        <p className={cx('mt-1.5 flex max-w-full items-center gap-2.5 px-2 text-sm text-faint sm:px-12.5', right && 'flex-row-reverse')}>
+      {(verdict || at || spent) && (
+        <p className={cx('mt-1.5 flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-1 px-2 text-sm text-faint sm:px-12.5', right && 'flex-row-reverse')}>
           {verdict && (
             <span className="chip flex items-center gap-1.5 rounded-full px-3 py-1 font-medium text-text">
               {verdict.agrees ? <Check size={14} /> : <RotateCcw size={14} />} {verdict.text}
             </span>
           )}
           {at && <time dateTime={new Date(at).toISOString()}>{clock(at)}</time>}
+          {spent}
         </p>
       )}
     </li>
@@ -165,11 +173,14 @@ export function Message({
 }
 
 /** Una riga al centro: qualcosa che è successo, non un messaggio. */
-export function Happened({ provider, working, children }: { provider: Provider; working?: boolean; children: ReactNode }) {
+export function Happened({ provider, working, spent, children }: { provider: Provider; working?: boolean; spent?: ReactNode; children: ReactNode }) {
   return (
     <li className="flex items-center justify-center gap-2 px-2 py-1 text-center text-sm text-muted">
       <Mark provider={provider} size={13} working={working} />
-      <span>{children}</span>
+      <span>
+        {children}
+        {spent && <span className="block">{spent}</span>}
+      </span>
     </li>
   );
 }

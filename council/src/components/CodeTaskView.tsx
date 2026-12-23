@@ -6,11 +6,13 @@ import { AGENT_NAME, countLines, soloConfig, type Ask, type CodeItem, type CodeR
 import { effortText, modelName, otherProvider } from '@/lib/catalog';
 import { formatCost, formatDuration } from '@/lib/format';
 import { isShared, partsOf, withoutSplit } from '@/lib/split';
+import type { Purpose } from '@/lib/tokens';
 import type { ErrorCode } from '@/lib/types';
 import { Attachments } from './Attachments';
 import { Diff } from './Diff';
 import { Markdown } from './Markdown';
 import { PartList } from './PartList';
+import { SpentLine, SpentSummary } from './Spent';
 import { Clamp, Message, Table, useNow } from './Talk';
 import { Button, buttonClass, cx, Mark } from './ui';
 
@@ -63,7 +65,7 @@ export const CodeTaskView = memo(function CodeTaskView({
       </div>
 
       {brief && <Brief step={brief} items={task.items.filter((i) => i.step === brief.id)} onOpen={onInspect} />}
-      {together ? <Together task={task} steps={task.steps!} onOpen={onInspect} /> : <Items items={items} onOpen={onInspect} />}
+      {together ? <Together task={task} steps={task.steps!} showMetrics={showMetrics} onOpen={onInspect} /> : <Items items={items} onOpen={onInspect} />}
 
       {task.ask && (
         <AskBox key={task.ask.id} ask={task.ask} name={AGENT_NAME[task.ask.by ?? provider]} onAnswer={(a) => onAnswer(task.id, task.ask!, a)} />
@@ -231,11 +233,15 @@ const VERDICT: Partial<Record<CodeStep['kind'], [yes: string, no: string]>> = {
 /** Interventi che finiscono con il resoconto per l'utente. */
 const REPORTS = new Set<CodeStep['kind']>(['work', 'join', 'answer', 'fix']);
 
+const TALKS = new Set<CodeStep['kind']>(['brief', 'split', 'agree', 'review']);
+/** Chi unisce a volte fa anche la sua parte: allora è lavoro. */
+const purposeOf = (s: CodeStep): Purpose => (TALKS.has(s.kind) ? 'talk' : s.kind === 'join' && !s.split ? 'join' : 'work');
+
 /** Interventi che svolgono una parte del piano. */
 const DOES = new Set<CodeStep['kind']>(['plan', 'work', 'join']);
 
 /** Il lavoro a due, come una chat. Alla fine si chiude e resta il resoconto per l'utente. */
-function Together({ task, steps, onOpen }: { task: CodeTask; steps: CodeStep[]; onOpen: () => void }) {
+function Together({ task, steps, showMetrics, onOpen }: { task: CodeTask; steps: CodeStep[]; showMetrics: boolean; onOpen: () => void }) {
   const running = task.status === 'running';
   const now = useNow(running);
   const itemsOf = (s: CodeStep) => task.items.filter((i) => i.step === s.id);
@@ -258,9 +264,9 @@ function Together({ task, steps, onOpen }: { task: CodeTask; steps: CodeStep[]; 
         : 'Lavoro non completato';
   return (
     <>
-      <Table status={status} elapsed={elapsed} running={running} auto={!report} onInspect={onOpen}>
+      <Table status={status} elapsed={elapsed} running={running} auto={!report} onInspect={onOpen} foot={showMetrics && <SpentSummary steps={steps.map((s) => ({ ...s, purpose: purposeOf(s) }))} />}>
         {steps.filter((s) => !s.joined).map((s) => (
-          <Said key={s.id} step={s} items={itemsOf(s)} live={running} paused={!!task.ask} below={!!report && s === last} onOpen={onOpen} />
+          <Said key={s.id} step={s} items={itemsOf(s)} live={running} paused={!!task.ask} below={!!report && s === last} showMetrics={showMetrics} onOpen={onOpen} />
         ))}
       </Table>
       {report && <Markdown text={report} className="px-1 text-[17px]" />}
@@ -279,6 +285,7 @@ function Said({
   live,
   paused,
   below,
+  showMetrics,
   onOpen,
 }: {
   step: CodeStep;
@@ -288,6 +295,7 @@ function Said({
   paused: boolean;
   /** Il testo è già mostrato sotto, come resoconto. */
   below: boolean;
+  showMetrics: boolean;
   onOpen: () => void;
 }) {
   const running = s.status === 'running';
@@ -306,6 +314,7 @@ function Said({
       about={s.split && (s.kind === 'work' || s.kind === 'plan') ? 'fa la sua parte' : s.split && s.kind === 'join' ? 'fa la sua parte e completa il lavoro' : ABOUT[s.kind]}
       at={running ? undefined : s.startedAt + (s.ms ?? 0)}
       live={live}
+      spent={showMetrics && s.usage && <SpentLine usage={s.usage} />}
       typing={running && !text && !paused}
       verdict={verdict && s.status === 'done' ? { agrees: !!s.agrees, text: verdict[s.agrees ? 0 : 1] } : undefined}
       error={s.status === 'error' ? 'Non è riuscito a finire.' : undefined}

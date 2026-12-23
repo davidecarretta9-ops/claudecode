@@ -43,7 +43,7 @@ export const TurnView = memo(function TurnView({
         )}
       </div>
 
-      <Roundtable turn={turn} onInspect={onInspect} />
+      <Roundtable turn={turn} showMetrics={showMetrics} onInspect={onInspect} />
 
       {turn.notices.length > 0 && (
         <ul data-flow className="space-y-1 px-1">
@@ -158,9 +158,9 @@ function Footer({ turn, answer, showMetrics }: { turn: Turn; answer: Step; showM
                     {modelName(s.provider, s.servedBy ?? s.model)} ({effortText(s.effort)})
                   </td>
                   <td className="text-right">{s.ms === undefined ? '' : formatDuration(s.ms)}</td>
-                  <td className="text-right">{s.usage ? formatInt(inputTokens(s.usage)) : turn.plan ? 'non riuscito' : ''}</td>
+                  <td className="text-right">{s.usage ? formatInt(inputTokens(s.usage)) : turn.plan && !s.joined ? 'non riuscito' : ''}</td>
                   <td className="text-right">{s.usage ? formatInt(s.usage.output) : ''}</td>
-                  {!turn.plan && <td className="text-right">{s.usage ? formatCost(s.cost ?? 0) : 'non riuscito'}</td>}
+                  {!turn.plan && <td className="text-right">{s.usage ? formatCost(s.cost ?? 0) : s.joined ? '' : 'non riuscito'}</td>}
                 </tr>
               ))}
             </tbody>

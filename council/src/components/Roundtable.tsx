@@ -4,9 +4,11 @@ import { modelName, PROVIDER_NAME } from '@/lib/catalog';
 import { formatDuration } from '@/lib/format';
 import { withoutSplit } from '@/lib/split';
 import { finalStep } from '@/lib/turn';
+import type { Purpose } from '@/lib/tokens';
 import type { Step, StepRole, Turn } from '@/lib/types';
 import { Markdown } from './Markdown';
 import { PartList } from './PartList';
+import { SpentLine, SpentSummary } from './Spent';
 import { Clamp, Happened, Message, Table, useNow } from './Talk';
 
 const ABOUT: Record<StepRole, string> = {
@@ -27,6 +29,11 @@ const STATUS = {
   discussion: ['Ognuno prepara la sua proposta', 'Si confrontano', 'Preparano la risposta finale'],
   divided: ['Decidono chi fa cosa', 'Ognuno fa la sua parte', 'Preparano la risposta finale'],
 };
+
+/** Interventi che esistono solo perché sono in due. */
+const TALKS = new Set<StepRole>(['split', 'agree', 'criteria', 'critique', 'review', 'check']);
+const purposeOf = (s: Step, all: Step[]): Purpose =>
+  TALKS.has(s.role) ? 'talk' : s.role === 'synthesis' && all.some((o) => o.role === 'analysis') ? 'join' : 'work';
 
 /** Interventi in cui un modello risponde all'altro con un verdetto. */
 const VERDICT: Partial<Record<StepRole, [yes: string, no: string]>> = {
@@ -52,7 +59,7 @@ export function quoted(steps: Step[], i: number): Step | undefined {
 }
 
 /** Cosa si sono scritti ChatGPT e Claude prima della risposta finale. Si chiude quando la risposta arriva. */
-export function Roundtable({ turn, onInspect }: { turn: Turn; onInspect: () => void }) {
+export function Roundtable({ turn, showMetrics, onInspect }: { turn: Turn; showMetrics: boolean; onInspect: () => void }) {
   const running = turn.status === 'running';
   const answering = !!finalStep(turn)?.text;
   const now = useNow(running);
@@ -73,18 +80,19 @@ export function Roundtable({ turn, onInspect }: { turn: Turn; onInspect: () => v
         : 'Conversazione non completata';
 
   return (
-    <Table status={status} elapsed={elapsed} running={running} auto={!answering} onInspect={onInspect}>
-      {turn.steps.map((s, i) => !s.joined && <Said key={s.id} step={s} quote={quoted(turn.steps, i)} turn={turn} />)}
+    <Table status={status} elapsed={elapsed} running={running} auto={!answering} onInspect={onInspect} foot={showMetrics && <SpentSummary steps={turn.steps.map((s) => ({ ...s, purpose: purposeOf(s, turn.steps) }))} />}>
+      {turn.steps.map((s, i) => !s.joined && <Said key={s.id} step={s} quote={quoted(turn.steps, i)} turn={turn} showMetrics={showMetrics} />)}
     </Table>
   );
 }
 
-function Said({ step: s, quote, turn }: { step: Step; quote?: Step; turn: Turn }) {
+function Said({ step: s, quote, turn, showMetrics }: { step: Step; quote?: Step; turn: Turn; showMetrics: boolean }) {
+  const spent = showMetrics && s.usage && <SpentLine usage={s.usage} />;
   const name = PROVIDER_NAME[s.provider];
   if (s.role === 'synthesis' && s.status !== 'error') {
     const why = turn.writer?.provider === s.provider ? ` (${turn.writer.reason})` : '';
     return (
-      <Happened provider={s.provider} working={s.status === 'running'}>
+      <Happened provider={s.provider} working={s.status === 'running'} spent={spent}>
         {s.status === 'running'
           ? `${name} ${s.split ? 'fa la sua parte e scrive la risposta finale' : 'scrive la risposta finale'}${why}`
           : `${name} ${s.split ? 'ha fatto la sua parte e ha scritto' : 'ha scritto'} la risposta che leggi qui sotto${why}`}
@@ -101,6 +109,7 @@ function Said({ step: s, quote, turn }: { step: Step; quote?: Step; turn: Turn }
       name={name}
       about={(s.role === 'synthesis' ? 'scrive la risposta finale' : s.role === 'part' && s.split ? 'fa la sua parte' : s.role === 'split' && !s.split ? 'comincia' : ABOUT[s.role]) + other}
       at={s.status === 'running' ? undefined : s.startedAt + (s.ms ?? 0)}
+      spent={spent}
       live={turn.status === 'running'}
       typing={s.status === 'running' && !text}
       quote={quote && { provider: quote.provider, name: PROVIDER_NAME[quote.provider], text: withoutSplit(quote.text) }}

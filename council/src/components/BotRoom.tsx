@@ -6,11 +6,13 @@ import { api, ApiError, errorText } from '@/lib/api';
 import { limitReached, whenLabel, type BotEntry, type BotStep, type BotSummary } from '@/lib/bots';
 import { PROVIDER_NAME } from '@/lib/catalog';
 import { formatCost } from '@/lib/format';
+import type { Purpose } from '@/lib/tokens';
 import type { User } from '@/lib/types';
 import { Attachments } from './Attachments';
 import { BotFace } from './BotFace';
 import { Composer } from './Composer';
 import { Markdown } from './Markdown';
+import { SpentLine, SpentSummary } from './Spent';
 import { Clamp, Happened, Message } from './Talk';
 import { Button, cx, IconButton, Logo } from './ui';
 import { useAttachments } from './useAttachments';
@@ -359,7 +361,7 @@ function Row({
                 ))}
               </ul>
             )}
-            {e.steps && <Steps steps={e.steps} onOpen={onOpen} />}
+            {e.steps && <Steps steps={e.steps} showMetrics={showMetrics} onOpen={onOpen} />}
           </>
         )}
         {!running && (
@@ -377,9 +379,12 @@ function Row({
 }
 
 /** Cosa ha detto ognuno dei due prima della risposta finale. */
-function Steps({ steps, onOpen }: { steps: BotStep[]; onOpen: () => void }) {
+function Steps({ steps, showMetrics, onOpen }: { steps: BotStep[]; showMetrics: boolean; onOpen: () => void }) {
   const review = steps.find((s) => s.kind === 'review');
   const fixed = steps.some((s) => s.kind === 'fix' && !s.failed);
+  const joins = steps.some((s) => s.kind === 'part');
+  const purposeOf = ({ kind }: BotStep): Purpose => (kind === 'split' || kind === 'agree' || kind === 'review' ? 'talk' : kind === 'final' && joins ? 'join' : 'work');
+  const spent = (s: BotStep) => showMetrics && s.usage && <SpentLine usage={s.usage} />;
   const outcome = !review || review.failed ? '' : review.agrees ? 'risposta controllata' : fixed ? 'risposta corretta' : 'restano osservazioni';
   return (
     <details className="group pane mt-4 overflow-hidden rounded-[20px]" onToggle={(e) => e.currentTarget.open && onOpen()}>
@@ -398,6 +403,7 @@ function Steps({ steps, onOpen }: { steps: BotStep[]; onOpen: () => void }) {
               provider={s.provider}
               name={PROVIDER_NAME[s.provider]}
               about={ABOUT[s.kind]}
+              spent={spent(s)}
               verdict={s.kind === 'agree' ? { agrees: !!s.agrees, text: s.agrees ? 'Il piano va bene' : 'Ha cambiato il piano' } : s.kind === 'review' ? { agrees: !!s.agrees, text: s.agrees ? 'La risposta va bene' : 'C’è da correggere' } : undefined}
             >
               <Clamp running={false} onOpen={onOpen}>
@@ -405,19 +411,20 @@ function Steps({ steps, onOpen }: { steps: BotStep[]; onOpen: () => void }) {
               </Clamp>
             </Message>
           ) : (
-            <Happened key={i} provider={s.provider}>
-              {PROVIDER_NAME[s.provider]} {happened(s)}
+            <Happened key={i} provider={s.provider} spent={spent(s)}>
+              {PROVIDER_NAME[s.provider]} {happened(s, joins)}
             </Happened>
           ),
         )}
       </ol>
+      {showMetrics && <SpentSummary steps={steps.map((s) => ({ ...s, purpose: purposeOf(s) }))} />}
     </details>
   );
 }
 
 const ABOUT: Record<BotStep['kind'], string> = {
   scout: '',
-  split: 'propone come dividersi il lavoro',
+  split: 'decide chi fa cosa',
   agree: 'valuta il piano',
   part: 'fa la sua parte',
   draft: 'propone una risposta',
@@ -426,10 +433,11 @@ const ABOUT: Record<BotStep['kind'], string> = {
   fix: 'corregge',
 };
 
-function happened(s: BotStep): string {
+function happened(s: BotStep, joins: boolean): string {
+  if (s.kind === 'split') return 'non è riuscito a dividere il lavoro';
   if (s.kind === 'draft') return 'ha preparato la risposta';
   if (s.kind === 'part') return 'non è riuscito a fare la sua parte';
-  if (s.kind === 'final') return 'ha unito le due parti nella risposta';
+  if (s.kind === 'final') return joins ? 'ha unito le due parti nella risposta' : 'ha scritto la risposta';
   if (s.kind === 'fix') return s.failed ? 'non è riuscito a correggere' : 'ha corretto la risposta';
   return s.failed ? 'non è riuscito a controllare' : s.agrees ? 'ha controllato: va bene' : 'ha controllato: c’è da correggere';
 }

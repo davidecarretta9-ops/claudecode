@@ -2,7 +2,8 @@ import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { behindOf, NO_USE, shareRule, tokensOf, usageOf } from '@/lib/tokens';
+import { behindOf, NO_USE, shareRule, spentTable, tokensOf, usageOf } from '@/lib/tokens';
+import { follow } from '@/server/follow';
 import type { Provider, Usage } from '@/lib/types';
 import { claudeSpent } from '@/server/code-agents';
 import * as db from '@/server/db';
@@ -143,5 +144,33 @@ describe('lavoro in parti uguali', () => {
     const names = { openai: 'Codex', anthropic: 'Claude Agent' };
     expect(shareRule({ provider: 'openai', far: true }, names)).toMatch(/Oggi Codex ha lavorato molto meno.*circa il doppio/);
     expect(shareRule(null, names)).toMatch(/pesare uguale/);
+  });
+});
+
+describe('dove vanno i token', () => {
+  const use = (input: number, cacheRead = 0) => ({ input, cacheRead, cacheWrite: 0, output: 1 });
+
+  it('separa il mettersi d’accordo dal lavoro', () => {
+    const table = spentTable([
+      { purpose: 'talk', usage: use(10), talk: 5 },
+      { purpose: 'work', usage: use(100, 40), talk: 2 },
+      { purpose: 'work', usage: use(50), talk: 3 },
+      { purpose: 'join' },
+    ]);
+    expect(table).toEqual({
+      rows: [{ purpose: 'talk', usage: use(10) }, { purpose: 'work', usage: { ...use(150, 40), output: 2 } }],
+      total: { ...use(160, 40), output: 3 },
+      talk: 10,
+    });
+    expect(spentTable([{ purpose: 'work' }, { purpose: 'talk', usage: NO_USE }])).toBeNull();
+  });
+
+  it('segue ogni conteggio ma avvisa solo ogni tanto', () => {
+    const seen: number[] = [];
+    const f = follow((u) => seen.push(u.input));
+    f.set(use(1));
+    f.set(use(2));
+    expect(seen).toEqual([1]);
+    expect(f.usage!.input).toBe(2);
   });
 });

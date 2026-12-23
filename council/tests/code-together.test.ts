@@ -42,6 +42,7 @@ async function play(
         const c: Call = { provider, kind: call.stage!, access: call.config.access, model: call.config.model, prompt: call.prompt, fresh: call.fresh, avoid: call.avoid };
         calls.push(c);
         const r = await reply(c, calls.filter((x) => x.kind === c.kind && x.provider === provider).length);
+        call.onUsage?.({ input: 9, cacheRead: 0, cacheWrite: 0, output: 0 });
         if (r instanceof Error) throw r;
         if (c.kind === 'work' || c.kind === 'join') {
           call.emit({ type: 'item', item: { id: '1', status: 'done', kind: 'edit', files: [{ path: 'login.ts', kind: 'update', diff: '+ok' }] } });
@@ -71,6 +72,14 @@ const IN_TURN = ['openai:agree', 'anthropic:work', 'openai:join'];
 const busy = (p: Provider) => new CouncilError(appError('no_credit', p));
 
 describe('metà lavoro a testa', () => {
+  it('ogni intervento tiene il conto dei suoi token', async () => {
+    const { task } = await play(reply(), { split: BOTH });
+    expect(task.steps!.every((s) => s.usage?.input === 1 && s.talk! > 0)).toBe(true);
+    const lost = await play((c) => (c.provider === 'openai' ? busy('openai') : 'fatto'), { split: plan([['Codex', 'tutto']]) });
+    // Chi non ce la fa ha comunque consumato; a chi lavora da solo non arriva nulla in più.
+    expect(lost.task.steps![0]).toMatchObject({ status: 'error', usage: { input: 9 }, talk: 0 });
+  });
+
   it('si accordano, lavorano nello stesso momento e alla fine uno prova l’insieme', async () => {
     const { calls, flow, task, error, asks } = await play(reply(), { split: BOTH });
     expect(error).toBeUndefined();

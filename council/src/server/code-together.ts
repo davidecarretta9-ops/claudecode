@@ -5,9 +5,10 @@ import type { AppError, Provider, Usage } from '@/lib/types';
 import type { Agent, StageCall } from './code-agents';
 import type { Brief } from './code-brief';
 import * as prompts from './code-prompts';
-import { addUsage } from '@/lib/tokens';
+import { addUsage, roughTokens } from '@/lib/tokens';
 import { inside, recordStep } from './code-step';
 import { CouncilError, NEEDS_USER, toAppError } from './errors';
+import { follow } from './follow';
 
 interface Deps {
   config: CodeConfig;
@@ -63,11 +64,13 @@ export async function workTogether({ config, request, brief, signal, run, emit, 
     // Chi approva il piano ha già tutto davanti: basta poco sforzo, senza i ricordi della sessione.
     const fresh = kind === 'agree';
     const solo = fresh ? { ...chosen, effort: lightEffort(chosen.effort) } : chosen;
-    const step: CodeStep = { id, kind, provider, model: solo.model, effort: solo.effort, status: 'running', split: part, startedAt: Date.now() };
-    const finish = (patch: Partial<CodeStep>) => emit({ type: 'step', step: { ...step, ...patch, ms: Date.now() - step.startedAt } });
+    const step: CodeStep = { id, kind, provider, model: solo.model, effort: solo.effort, status: 'running', split: part, talk: roughTokens(instruction.length - request.length), startedAt: Date.now() };
+    const counted = follow((now) => !linked.aborted && emit({ type: 'step', step: { ...step, usage: now } }));
+    const finish = (patch: Partial<CodeStep>) => emit({ type: 'step', step: { ...step, usage: counted.usage, ...patch, ms: Date.now() - step.startedAt } });
     emit({ type: 'step', step });
 
     const record = recordStep(id, linked, emit, (more, price) => {
+      counted.usage = more;
       usage = addUsage(usage, more);
       cost += price;
       emit({ type: 'usage', usage, cost });
@@ -83,6 +86,7 @@ export async function workTogether({ config, request, brief, signal, run, emit, 
         ...(fresh && { fresh }),
         ask: (question) => ask({ ...question, by: provider }),
         emit: record.emit,
+        onUsage: counted.set,
       });
       linked.throwIfAborted();
       const last = record.result();

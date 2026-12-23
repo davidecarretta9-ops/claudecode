@@ -30,6 +30,37 @@ export const subtractUsage = (a: Usage, b: Usage) => combine(a, b, -1);
 
 export const tokensOf = (u: Usage) => u.input + u.cacheRead + u.cacheWrite + u.output;
 
+/** Token di un testo, a occhio: quattro caratteri l'uno. */
+export const roughTokens = (chars: number) => Math.max(0, Math.round(chars / 4));
+
+/** A cosa serve un intervento, quando sono in due. */
+export type Purpose = 'talk' | 'work' | 'join';
+
+/** Token usati da un intervento. */
+export interface Spent {
+  purpose: Purpose;
+  usage?: Usage;
+  talk?: number;
+}
+
+export interface SpentTable {
+  rows: { purpose: Purpose; usage: Usage }[];
+  total: Usage;
+  /** Quanta parte dell'ingresso è ciò che si sono scritti. */
+  talk: number;
+}
+
+/** Dove sono finiti i token di un lavoro in due. Null se non si sa ancora nulla. */
+export function spentTable(steps: Spent[]): SpentTable | null {
+  const known = steps.filter((s) => s.usage && tokensOf(s.usage) > 0);
+  if (!known.length) return null;
+  const sum = (list: Spent[]) => list.reduce((u, s) => addUsage(u, s.usage!), NO_USE);
+  const rows = (['talk', 'work', 'join'] as const)
+    .map((purpose) => ({ purpose, usage: sum(known.filter((s) => s.purpose === purpose)) }))
+    .filter((r) => tokensOf(r.usage) > 0);
+  return { rows, total: sum(known), talk: known.reduce((n, s) => n + (s.talk ?? 0), 0) };
+}
+
 export const usageOf = (table: TokenTable, provider: Provider) => Object.values(table[provider]).reduce(addUsage, NO_USE);
 
 /** Chi oggi ha lavorato meno, e di quanto. */
